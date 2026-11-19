@@ -1,5 +1,24 @@
-KO TAKIP v4.2 - kullanim
+KO TAKIP v4.3 - kullanim
 ========================
+
+4.3 YENILIKLER
+- BITIS TAHMINI: potlarin tuketim hizi olculur; Potlar kartinda her potun yaninda ne kadar yetecegi
+  yazar (or. 720 HP · ~3 sa 10 dk). Envanter ve agirlik kartinin altinda 'ne zaman dolar' tahmini.
+  Ayarlar > Karakter durumu > 'Bitmeden uyar (dk)': bir pot bu surede bitecekse onceden alarm (varsayilan 30).
+- POT BASINA ESIK: 'Pot basina esik' alanina or. 720 HP=20, 1920 MP=50 yaz; yazilmayanlar icin genel esik.
+- DROP ORANLARI: Drop'lar listesinde 'Oran' sutunu ve raporda 'her ~7 mobda 1' gibi oranlar
+  (parti geneli, en az 20 mob sonra).
+- WHATSAPP BILDIRIMI (Ayarlar > WhatsApp): CallMeBot ile ucretsiz, sadece metin.
+  1) callmebot.com/blog/free-api-whatsapp-messages sayfasindaki numarayi rehbere ekle
+     (sayfada 'bot dolu' yaziyorsa numara yer acilinca gorunur).
+  2) WhatsApp'tan o numaraya: I allow callmebot to send me messages
+  3) Gelen APIKEY'i ve kendi numarani (+905...) yaz, 'Test mesaji'na bas.
+  Sessiz saatlerde sadece olum, DC, oyun kapanmasi ve kendi canin gonderilir. Baska bir servis icin
+  'Adres sablonu' degistirilebilir ({phone} {apikey} {text}).
+- YENI SURUM BILDIRIMI: acilista depodaki son surume bakilir; yeni surum varsa ustte
+  'Yeni surum ... cikti' yazar, tiklayinca indirme sayfasi acilir (Ayarlar > Sistem'den kapatilabilir).
+- Pot okuma: surekli azalan pot sayisi (100 -> 99 -> 98) artik takilmadan izlenir; 81 -> 8 gibi
+  buyuk sicramalar hala 3 kez onay ister.
 
 4.2 YENILIKLER
 - KESILEN MOB: her 'Picked up X Coins' satiri bir mob sayilir (tahmini). Ust kartta, raporda, Gecmis'te

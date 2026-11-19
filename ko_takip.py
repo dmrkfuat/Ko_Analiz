@@ -46,6 +46,7 @@ try:
     import tray as traymod
     import ui
     import ko_telegram as tgmod
+    import ko_whatsapp as wamod
 except Exception:                                    # pragma: no cover - kurulum eksikse
     _tb = traceback.format_exc()
     log_error("başlangıç", _tb)
@@ -320,6 +321,7 @@ class App(tk.Tk):
         self.tg = tgmod.Telegram(self.cfg, status_fn=self._tg_status, shot_fn=self._tg_shot,
                                  log_fn=lambda t: self.q.put(("ui", lambda: self._tg_error(t), None)),
                                  cmd_fn=self._tg_command)
+        self.wa = wamod.WhatsApp(self.cfg, log_fn=lambda t: self.q.put(("ui", lambda: self._tg_error(t), None)))
         self._sum_base = None          # 4.2: Telegram özeti için son özetteki değerler
         self._remind = {}              # 4.2: süren kritik uyarı -> son hatırlatma zamanı
         self._build()
@@ -330,6 +332,7 @@ class App(tk.Tk):
         self.bind("<Unmap>", self._on_unmap)
         self.after(self.POLL_MS, self._poll)
         self.after(1000, self._tick1s)
+        self.after(3000, self._check_update)
         if start_hidden:
             self.after(500, self.hide_to_tray if self.tray else self.iconify)
 
@@ -408,6 +411,9 @@ class App(tk.Tk):
         tk.Label(head, text="v%s" % core.VERSION, bg=ui.BAR, fg=MUTED, font=ui.font(10)).pack(side="left", padx=(6, 12), pady=(4, 0))
         self.pill = tk.Label(head, text="● HAZIR", bg="#2a2112", fg=AMBER, font=ui.font(9, "bold"), padx=10, pady=3)
         self.pill.pack(side="left")
+        self.lbl_update = tk.Label(head, text="", bg=ui.BAR, fg=ui.GOLD, font=ui.font(10, "bold"), cursor="hand2")
+        self.lbl_update.pack(side="left", padx=12)
+        self.lbl_update.bind("<Button-1>", lambda e: self._open_releases())
         self.var_top = tk.BooleanVar(value=bool(self.cfg.get("topmost")))
         tf = tk.Frame(head, bg=ui.BAR)
         tf.pack(side="right", padx=16)
@@ -608,8 +614,8 @@ class App(tk.Tk):
         main.pack(side="left", fill="both", expand=True)
         self.tables = tk.Frame(main, bg=PANEL)
         self.tables.pack(fill="both", expand=True)
-        self.tf_group, self.tree = self._tree(self.tables, ("#0", "adet", "birim", "deger"),
-                                              ("Karakter / Drop", "Adet", "Birim değer", "Toplam"), (300, 90, 110, 120),
+        self.tf_group, self.tree = self._tree(self.tables, ("#0", "adet", "birim", "deger", "oran"),
+                                              ("Karakter / Drop", "Adet", "Birim değer", "Toplam", "Oran"), (280, 80, 100, 110, 140),
                                               stretch_col="#0")
         self.tf_time, self.ttree = self._tree(self.tables, ("saat", "kim", "esya", "birim"),
                                               ("Saat", "Karakter", "Eşya", "Değer"), (90, 150, 320, 110), stretch_col="esya")
@@ -1064,6 +1070,10 @@ class App(tk.Tk):
         row(s, "Ağırlık eşiği (%)", lambda p: self._spin(p, strv("weight_pct"), 50, 100), "bu yüzdeye gelince")
         switch(s, "pots_enabled", "Potları oku (otomatik)",
                "'potlar' klasöründeki simgeler envanterde kendiliğinden bulunur; bölge çizmek gerekmez. Envanter açık olmalı.")
+        row(s, "Pot başına eşik", lambda p: self._entry(p, strv("pots_min_each"), 24),
+            "ör. 720 HP=20, 1920 MP=50 · yazılmayan potlar için aşağıdaki eşik")
+        row(s, "Bitmeden uyar (dk)", lambda p: self._spin(p, strv("pots_eta_min"), 0, 600),
+            "tüketim hızına göre bir pot bu sürede bitecekse önceden uyar · 0 = kapalı")
         row(s, "Pot eşiği (adet)", lambda p: self._spin(p, strv("pots_min"), 0, 9999, 6),
             "herhangi bir pot bunun altına inince uyar · 0 = sadece göster")
 
@@ -1110,6 +1120,27 @@ class App(tk.Tk):
                                         "kendi canın sesli gelir; diğerleri sessiz · boş = kapalı")
         switch(s, "tg_end_summary", "Takip bitince özet gönder")
 
+        s = sec(1, "WhatsApp", "CallMeBot ile metin bildirimi (fotoğraf Telegram'dan gelir)", GREEN)
+        switch(s, "wa_enabled", "WhatsApp bildirimi",
+               "callmebot.com/blog/free-api-whatsapp-messages sayfasındaki numarayı rehbere ekle, WhatsApp'tan "
+               "'I allow callmebot to send me messages' yaz; gelen APIKEY'i aşağıya gir")
+        row(s, "Telefon", lambda p: self._entry(p, strv("wa_phone"), 18), "ülke koduyla, ör. +905xxxxxxxxx")
+        row(s, "APIKEY", lambda p: self._entry(p, strv("wa_apikey"), 18))
+        switch(s, "wa_alarm", "Uyarıları gönder", "sessiz saatlerde sadece ölüm, DC, oyun kapanması ve kendi canın")
+        switch(s, "wa_valuable", "Değerli drop'ları gönder")
+        switch(s, "wa_summary", "Özetleri de gönder", "saatlik özet ve takip bitince özet")
+        row(s, "Adres şablonu", lambda p: self._entry(p, strv("wa_url"), 34),
+            "başka servis için değiştir: {phone} {apikey} {text}")
+
+        def wa_buttons(p):
+            fr = tk.Frame(p, bg=ui.PANEL2)
+            ui.Btn(fr, "Test mesajı", self._wa_test).pack(side="left")
+            return fr
+        row(s, "Deneme", wa_buttons)
+        self.lbl_wa = tk.Label(s, text="Ücretsiz servis: kişisel kullanım içindir, dakikada birkaç mesaj sınırı vardır.",
+                               bg=PANEL, fg=MUTED, font=ui.font(9), wraplength=520, justify="left", anchor="w")
+        self.lbl_wa.pack(fill="x", pady=(6, 0))
+
         def tg_buttons(p):
             fr = tk.Frame(p, bg=ui.PANEL2)
             ui.Btn(fr, "Bağlan", self._tg_connect, kind="blue").pack(side="left")
@@ -1123,6 +1154,7 @@ class App(tk.Tk):
         s = sec(1, "Sistem", "okuma ve uygulama", MUTED)
         switch(s, "tray_enabled", "Küçültünce sistem tepsisine gizle")
         switch(s, "autostart", "Windows açılınca başlat (tepside)")
+        switch(s, "update_check", "Açılışta yeni sürüm var mı bak", "depodaki son sürümle karşılaştırır")
         switch(s, "status_file", "Canlı durum dosyası (durum.json)", "Claude gece takibinde bunu okuyabilir")
         switch(s, "save_lines", "Okunan tüm satırları dosyaya yaz", "teşhis için")
         switch(s, "debug_record", "Teşhis kaydı (mesaj kutusu kareleri)",
@@ -1155,7 +1187,7 @@ class App(tk.Tk):
         try:
             for k in ("ref_party", "genie_minutes", "hp_threshold", "hp_seconds", "stop_after_h", "fps",
                       "inv_free", "inv_cols", "inv_rows", "self_hp_pct", "self_mp_pct", "weight_pct", "pots_min",
-                      "stall_min", "tg_summary_min", "tg_repeat_min"):
+                      "stall_min", "tg_summary_min", "tg_repeat_min", "pots_eta_min"):
                 c[k] = int(str(sv[k].get()).strip() or 0)
             for k in ("sched_start", "sched_stop", "tg_quiet_start", "tg_quiet_end"):
                 v = sv[k].get().strip()
@@ -1168,7 +1200,8 @@ class App(tk.Tk):
         for k, v in sv.items():
             if isinstance(v, tk.BooleanVar):
                 c[k] = bool(v.get())
-        for k in ("main_name", "hp_members", "inv_keywords", "game_title", "party_members", "spots", "tg_token", "tg_chat"):
+        for k in ("main_name", "hp_members", "inv_keywords", "game_title", "party_members", "spots", "tg_token", "tg_chat",
+                  "pots_min_each", "wa_phone", "wa_apikey", "wa_url"):
             c[k] = sv[k].get().strip()
         c["valuable_scope"] = sv["valuable_scope"].get()
         c["capture"] = {t: m for m, t in CAPTURE_MODES}.get(sv["capture"].get(), "auto")
@@ -1447,6 +1480,7 @@ class App(tk.Tk):
         if self.tg.ready() and self.cfg.get("tg_end_summary", True):            # 4.2: bitiş özeti
             try:
                 self.tg.send_text("🏁 Takip bitti\n" + self._session_text(snap), silent=core.in_quiet_hours(self.cfg))
+                self.wa.send_text("🏁 KO Takip bitti\n" + self._session_text(snap), summary=True)
             except Exception:
                 log_error("telegram bitiş özeti", traceback.format_exc())
         if res and show:
@@ -1731,11 +1765,18 @@ class App(tk.Tk):
                 t += " · mana %%%d" % (100.0 * me["mp"][0] / me["mp"][1])
             L.append(t)
         if s.get("weight"):
-            L.append("Ağırlık: %%%d (%s/%s)" % (100.0 * s["weight"][0] / s["weight"][1], s["weight"][0], s["weight"][1]))
+            we = s.get("weight_eta")
+            L.append("Ağırlık: %%%d (%s/%s)%s" % (100.0 * s["weight"][0] / s["weight"][1], s["weight"][0], s["weight"][1],
+                                                 " · ~%s içinde dolar" % core.fmt_eta(we[1]) if we and we[1] > 0 else ""))
+        ie = s.get("inv_eta")
+        if ie and ie[1] > 0:
+            L.append("Envanter: ~%s içinde dolar" % core.fmt_eta(ie[1]))
         p = s.get("pots") or {}
         if any(v is not None for v in p.values()):
             L.append("Potlar:")
-            L += ["   %s: %s" % (k, v if v is not None else "?") for k, v in p.items()]
+            pe = s.get("pots_eta") or {}
+            L += ["   %s: %s%s" % (k, v if v is not None else "?",
+                                   " (~%s yeter)" % core.fmt_eta(pe[k][1]) if pe.get(k) else "") for k, v in p.items()]
         if s.get("last_gain"):
             ago = int(time.time() - s["last_gain"])
             L.append("Son kazanç: %s önce" % ("%d dk" % (ago // 60) if ago >= 60 else "%d sn" % ago))
@@ -1827,13 +1868,15 @@ class App(tk.Tk):
     def _tg_tick(self):
         """Saniyede bir: saatlik özet ve süren kritik uyarıların hatırlatması."""
         w = self.worker
-        if not (w and self.tg.ready()):
+        if not (w and (self.tg.ready() or self.wa.ready())):
             return
         now = time.time()
         smin = int(self.cfg.get("tg_summary_min", 0) or 0)
         base_t = self._sum_base["t"] if self._sum_base else (self.started_at or now)
         if smin and not w.tracker.paused and now - base_t >= smin * 60:
-            self.tg.send_text(self._summary_text(w.tracker.snapshot()), silent=core.in_quiet_hours(self.cfg))
+            txt = self._summary_text(w.tracker.snapshot())
+            self.tg.send_text(txt, silent=core.in_quiet_hours(self.cfg))
+            self.wa.send_text(txt, summary=True)
         rmin = int(self.cfg.get("tg_repeat_min", 0) or 0)
         st = w.tracker.state
         for key, opt, text in self.REMIND:
@@ -1845,6 +1888,52 @@ class App(tk.Tk):
                 self._remind[key] = (first, now)
                 kind = {"game": "oyun", "stall": "takilma"}.get(key, key)
                 self.tg.notify("%s (%d dk'dır)" % (text, (now - first) // 60), "alarm", kind=kind)
+                self.wa.notify("%s (%d dk'dır)" % (text, (now - first) // 60), "alarm", kind=kind)
+
+    # ------------------------------------------------- 4.3: güncelleme, WhatsApp
+    def _check_update(self):
+        """Açılışta depodaki son sürüme bakar (arka planda; hata olursa sessiz)."""
+        if not self.cfg.get("update_check", True):
+            return
+
+        def job():
+            try:
+                import json as _json
+                import urllib.request as _ur
+                rq = _ur.Request(core.RELEASES_API, headers={"User-Agent": "KO-Takip/%s" % core.VERSION})
+                with _ur.urlopen(rq, timeout=10) as r:
+                    tag = (_json.loads(r.read().decode("utf-8")) or {}).get("tag_name", "")
+            except Exception:
+                return
+            if core.version_tuple(tag) > core.version_tuple(core.VERSION):
+                def show():
+                    self.lbl_update.config(text="⬆  Yeni sürüm %s çıktı — indirmek için tıkla" % tag)
+                    self.add_event("Yeni sürüm %s çıktı: %s" % (tag, core.RELEASES_URL), "info")
+                self.q.put(("ui", show, None))
+        threading.Thread(target=job, daemon=True).start()
+
+    def _open_releases(self):
+        try:
+            import webbrowser
+            webbrowser.open(core.RELEASES_URL)
+        except Exception:
+            pass
+
+    def _wa_test(self):
+        if not (self.sv["wa_phone"].get().strip() and self.sv["wa_apikey"].get().strip()):
+            messagebox.showinfo("KO Takip", "Önce telefon numaranı ve CallMeBot'tan gelen APIKEY'i yaz.")
+            return
+        self._settings_save()
+        self.lbl_wa.config(text="Gönderiliyor…", fg=AMBER)
+
+        def job():
+            try:
+                wamod.send(self.cfg, "🔔 KO Takip test mesajı · %s" % datetime.datetime.now().strftime("%H:%M:%S"))
+                res = ("✓ Gönderildi; WhatsApp'a bak.", GOOD)
+            except Exception as e:
+                res = ("⚠ Gönderilemedi: %s" % str(e)[:160], WARN)
+            self.q.put(("ui", lambda: self.lbl_wa.config(text=res[0], fg=res[1]), None))
+        threading.Thread(target=job, daemon=True).start()
 
     def _tg_connect(self):
         token = self.sv["tg_token"].get().strip()
@@ -2098,6 +2187,7 @@ class App(tk.Tk):
                     else:
                         photo_fn = lambda t=text: self._shot_path_for(t)
                     self.tg.notify(text, level, photo_fn=photo_fn, kind=kind)
+                    self.wa.notify(text, level, kind=kind)
 
     def _pill(self, text, fg, bg):
         if self.pill.cget("text") != text:
@@ -2173,7 +2263,9 @@ class App(tk.Tk):
         else:
             free = inv["total"] - inv["used"]
             col = BAD if st.get("inv") else (WARN if free <= int(self.cfg.get("inv_free", 0)) + 2 else GOOD)
-            self.chip_inv.set("%d / %d dolu" % (inv["used"], inv["total"]), col)
+            ie = s.get("inv_eta")
+            self.chip_inv.set("%d / %d dolu" % (inv["used"], inv["total"]), col,
+                              sub="~%s içinde dolar" % core.fmt_eta(ie[1]) if ie and ie[1] > 0 else "")
         self._refresh_extra(s, st)
         src = d.get("source")
         if s.get("paused"):
@@ -2223,8 +2315,10 @@ class App(tk.Tk):
             self.chip_weight.set("izlenmiyor", MUTED)
         elif wt:
             p = 100.0 * wt[0] / wt[1]
+            we = s.get("weight_eta")
             self.chip_weight.set("%%%d" % p, BAD if st.get("weight") else
-                                 (WARN if p >= int(self.cfg.get("weight_pct", 95)) - 10 else GOOD))
+                                 (WARN if p >= int(self.cfg.get("weight_pct", 95)) - 10 else GOOD),
+                                 sub="~%s içinde dolar" % core.fmt_eta(we[1]) if we and we[1] > 0 else "")
         else:
             self.chip_weight.set("envanter kapalı" if self.worker else "—", MUTED)
         pots = s.get("pots") or {}
@@ -2239,8 +2333,10 @@ class App(tk.Tk):
                 else:
                     col = (BLUE, ui.CYAN, PURPLE)[mp % 3]
                     mp += 1
-                low = st.get("pot:" + name)
-                rows.append((name, ("⚠ %d" % v if low else "%d" % v) if v is not None else "?", AMBER if low else col))
+                low = st.get("pot:" + name) or st.get("pote:" + name)
+                pe = (s.get("pots_eta") or {}).get(name)
+                label = name + ("  ·  ~%s" % core.fmt_eta(pe[1]) if pe else "")      # 4.3: bitişe kalan süre
+                rows.append((label, ("⚠ %d" % v if low else "%d" % v) if v is not None else "?", AMBER if low else col))
             self.chip_pot.set_rows(rows, BAD if st.get("pot") else GOOD)
         else:
             self.chip_pot.set_rows([], MUTED, "envanteri aç" if self.worker else "—")
@@ -2311,6 +2407,7 @@ class App(tk.Tk):
         sel_label = t.item(sel[0], "text").rstrip(" ?★").strip() if sel else None
         t.delete(*t.get_children())
         prices = s.get("prices", {})
+        rates = core.drop_rates(s)                  # 4.3: 'her ~N mobda 1' (parti geneli)
         q = self.drop_search.get()
         mine = self._mine()
         for name, total, value, rows in core.report_rows(s):
@@ -2321,7 +2418,7 @@ class App(tk.Tk):
             if not rows and (self.drop_filter != "all" or q):
                 continue
             node = t.insert("", "end", text=name, values=("%d eşya" % total if total else "", "",
-                                                         core.fmt_coin(value) if value else ""),
+                                                         core.fmt_coin(value) if value else "", ""),
                             open=opened.get(name, True), tags=("char",))
             for i, (label, val, unk, v) in enumerate(rows):
                 kind = "coin" if label == "Coin" else self._kind(label, s)
@@ -2329,7 +2426,8 @@ class App(tk.Tk):
                 text = label + ("  ?" if unk else ("  ★" if kind == "valuable" else ""))
                 p = prices.get(label, 0)
                 iid = t.insert(node, "end", text=text, values=(val, core.fmt_coin(p) if p else "—" if label != "Coin" else "",
-                                                              core.fmt_coin(v) if v else ""), tags=tags)
+                                                              core.fmt_coin(v) if v else "",
+                                                              core.rate_text(rates[label]) if label in rates else ""), tags=tags)
                 if label != "Coin":
                     self._tree_rows[iid] = label
                     if label == sel_label:
