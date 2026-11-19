@@ -75,10 +75,6 @@ DEFAULT_CONFIG = {
     "pots_enabled": True, "pots_min": 20,                            # herhangi bir pot bunun altına inince (0 = sadece göster)
     "pots_min_each": "",           # 4.3: pot başına eşik, ör. "720 HP=20, 1920 MP=50" (yazılmayanlar için pots_min)
     "pots_eta_min": 30,            # 4.3: bir pot bu kadar dakika içinde bitecekse önceden uyar (0 = kapalı)
-    # 4.3: WhatsApp (CallMeBot ya da adres şablonu {phone} {apikey} {text} olan başka bir servis)
-    "wa_enabled": False, "wa_phone": "", "wa_apikey": "",
-    "wa_url": "https://api.callmebot.com/whatsapp.php?phone={phone}&text={text}&apikey={apikey}",
-    "wa_alarm": True, "wa_valuable": True, "wa_summary": False,
     # 4.3: açılışta yeni sürüm var mı bak
     "update_check": True,
     # 4.2: takılma uyarısı (X dk coin/drop gelmezse)

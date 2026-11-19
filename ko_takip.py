@@ -46,7 +46,6 @@ try:
     import tray as traymod
     import ui
     import ko_telegram as tgmod
-    import ko_whatsapp as wamod
 except Exception:                                    # pragma: no cover - kurulum eksikse
     _tb = traceback.format_exc()
     log_error("başlangıç", _tb)
@@ -321,7 +320,6 @@ class App(tk.Tk):
         self.tg = tgmod.Telegram(self.cfg, status_fn=self._tg_status, shot_fn=self._tg_shot,
                                  log_fn=lambda t: self.q.put(("ui", lambda: self._tg_error(t), None)),
                                  cmd_fn=self._tg_command)
-        self.wa = wamod.WhatsApp(self.cfg, log_fn=lambda t: self.q.put(("ui", lambda: self._tg_error(t), None)))
         self._sum_base = None          # 4.2: Telegram özeti için son özetteki değerler
         self._remind = {}              # 4.2: süren kritik uyarı -> son hatırlatma zamanı
         self._build()
@@ -1120,36 +1118,6 @@ class App(tk.Tk):
                                         "kendi canın sesli gelir; diğerleri sessiz · boş = kapalı")
         switch(s, "tg_end_summary", "Takip bitince özet gönder")
 
-        s = sec(1, "WhatsApp", "CallMeBot ile metin bildirimi (fotoğraf Telegram'dan gelir)", GREEN)
-        switch(s, "wa_enabled", "WhatsApp bildirimi",
-               "callmebot.com/blog/free-api-whatsapp-messages sayfasındaki numarayı rehbere ekle, WhatsApp'tan "
-               "'I allow callmebot to send me messages' yaz; gelen APIKEY'i aşağıya gir")
-        row(s, "Telefon", lambda p: self._entry(p, strv("wa_phone"), 18), "ülke koduyla, ör. +905xxxxxxxxx")
-        row(s, "APIKEY", lambda p: self._entry(p, strv("wa_apikey"), 18))
-        switch(s, "wa_alarm", "Uyarıları gönder", "sessiz saatlerde sadece ölüm, DC, oyun kapanması ve kendi canın")
-        switch(s, "wa_valuable", "Değerli drop'ları gönder")
-        switch(s, "wa_summary", "Özetleri de gönder", "saatlik özet ve takip bitince özet")
-        row(s, "Adres şablonu", lambda p: self._entry(p, strv("wa_url"), 34),
-            "başka servis için değiştir: {phone} {apikey} {text}")
-
-        def wa_buttons(p):
-            fr = tk.Frame(p, bg=ui.PANEL2)
-            ui.Btn(fr, "Test mesajı", self._wa_test).pack(side="left")
-            return fr
-        row(s, "Deneme", wa_buttons)
-        self.lbl_wa = tk.Label(s, text="Ücretsiz servis: kişisel kullanım içindir, dakikada birkaç mesaj sınırı vardır.",
-                               bg=PANEL, fg=MUTED, font=ui.font(9), wraplength=520, justify="left", anchor="w")
-        self.lbl_wa.pack(fill="x", pady=(6, 0))
-
-        def tg_buttons(p):
-            fr = tk.Frame(p, bg=ui.PANEL2)
-            ui.Btn(fr, "Bağlan", self._tg_connect, kind="blue").pack(side="left")
-            ui.Btn(fr, "Test mesajı", self._tg_test).pack(side="left", padx=(6, 0))
-            return fr
-        row(s, "Kurulum", tg_buttons)
-        self.lbl_tg = tk.Label(s, text="Telegram botları arama yapamaz; bildirim telefonda normal mesaj olarak çalar.",
-                               bg=PANEL, fg=MUTED, font=ui.font(9), wraplength=520, justify="left", anchor="w")
-        self.lbl_tg.pack(fill="x", pady=(6, 0))
 
         s = sec(1, "Sistem", "okuma ve uygulama", MUTED)
         switch(s, "tray_enabled", "Küçültünce sistem tepsisine gizle")
@@ -1201,7 +1169,7 @@ class App(tk.Tk):
             if isinstance(v, tk.BooleanVar):
                 c[k] = bool(v.get())
         for k in ("main_name", "hp_members", "inv_keywords", "game_title", "party_members", "spots", "tg_token", "tg_chat",
-                  "pots_min_each", "wa_phone", "wa_apikey", "wa_url"):
+                  "pots_min_each"):
             c[k] = sv[k].get().strip()
         c["valuable_scope"] = sv["valuable_scope"].get()
         c["capture"] = {t: m for m, t in CAPTURE_MODES}.get(sv["capture"].get(), "auto")
@@ -1480,7 +1448,6 @@ class App(tk.Tk):
         if self.tg.ready() and self.cfg.get("tg_end_summary", True):            # 4.2: bitiş özeti
             try:
                 self.tg.send_text("🏁 Takip bitti\n" + self._session_text(snap), silent=core.in_quiet_hours(self.cfg))
-                self.wa.send_text("🏁 KO Takip bitti\n" + self._session_text(snap), summary=True)
             except Exception:
                 log_error("telegram bitiş özeti", traceback.format_exc())
         if res and show:
@@ -1868,7 +1835,7 @@ class App(tk.Tk):
     def _tg_tick(self):
         """Saniyede bir: saatlik özet ve süren kritik uyarıların hatırlatması."""
         w = self.worker
-        if not (w and (self.tg.ready() or self.wa.ready())):
+        if not (w and self.tg.ready()):
             return
         now = time.time()
         smin = int(self.cfg.get("tg_summary_min", 0) or 0)
@@ -1876,7 +1843,6 @@ class App(tk.Tk):
         if smin and not w.tracker.paused and now - base_t >= smin * 60:
             txt = self._summary_text(w.tracker.snapshot())
             self.tg.send_text(txt, silent=core.in_quiet_hours(self.cfg))
-            self.wa.send_text(txt, summary=True)
         rmin = int(self.cfg.get("tg_repeat_min", 0) or 0)
         st = w.tracker.state
         for key, opt, text in self.REMIND:
@@ -1888,9 +1854,8 @@ class App(tk.Tk):
                 self._remind[key] = (first, now)
                 kind = {"game": "oyun", "stall": "takilma"}.get(key, key)
                 self.tg.notify("%s (%d dk'dır)" % (text, (now - first) // 60), "alarm", kind=kind)
-                self.wa.notify("%s (%d dk'dır)" % (text, (now - first) // 60), "alarm", kind=kind)
 
-    # ------------------------------------------------- 4.3: güncelleme, WhatsApp
+    # ------------------------------------------------- 4.3: güncelleme bildirimi
     def _check_update(self):
         """Açılışta depodaki son sürüme bakar (arka planda; hata olursa sessiz)."""
         if not self.cfg.get("update_check", True):
@@ -1918,22 +1883,6 @@ class App(tk.Tk):
             webbrowser.open(core.RELEASES_URL)
         except Exception:
             pass
-
-    def _wa_test(self):
-        if not (self.sv["wa_phone"].get().strip() and self.sv["wa_apikey"].get().strip()):
-            messagebox.showinfo("KO Takip", "Önce telefon numaranı ve CallMeBot'tan gelen APIKEY'i yaz.")
-            return
-        self._settings_save()
-        self.lbl_wa.config(text="Gönderiliyor…", fg=AMBER)
-
-        def job():
-            try:
-                wamod.send(self.cfg, "🔔 KO Takip test mesajı · %s" % datetime.datetime.now().strftime("%H:%M:%S"))
-                res = ("✓ Gönderildi; WhatsApp'a bak.", GOOD)
-            except Exception as e:
-                res = ("⚠ Gönderilemedi: %s" % str(e)[:160], WARN)
-            self.q.put(("ui", lambda: self.lbl_wa.config(text=res[0], fg=res[1]), None))
-        threading.Thread(target=job, daemon=True).start()
 
     def _tg_connect(self):
         token = self.sv["tg_token"].get().strip()
@@ -2187,7 +2136,6 @@ class App(tk.Tk):
                     else:
                         photo_fn = lambda t=text: self._shot_path_for(t)
                     self.tg.notify(text, level, photo_fn=photo_fn, kind=kind)
-                    self.wa.notify(text, level, kind=kind)
 
     def _pill(self, text, fg, bg):
         if self.pill.cget("text") != text:

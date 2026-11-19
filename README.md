@@ -31,10 +31,6 @@ Sürüm: **4.3**
 - Süren kritik uyarı için hatırlatma.
 - Komutlar: `/durum` `/goruntu` `/ozet` `/rapor` `/duraklat` `/devam` `/yardim`.
 
-**WhatsApp** (CallMeBot, ücretsiz, sadece metin)
-- Uyarılar, değerli drop'lar ve isteğe bağlı özetler; sessiz saatlerde sadece kritik uyarılar.
-- Kurulum: Ayarlar → WhatsApp (ayrıntı `OKU_BENI.txt`).
-
 **Güncelleme:** açılışta yeni sürüm varsa üstte bildirim çıkar, tıklayınca indirme sayfası açılır.
 
 ## Kurulum
