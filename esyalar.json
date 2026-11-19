@@ -184,7 +184,7 @@
   },
   {
    "name": "Assassin Dagger",
-   "price": 53070,
+   "price": 26000,
    "valuable": false,
    "junk": false,
    "aliases": []
@@ -576,7 +576,7 @@
   },
   {
    "name": "Bastard Sword",
-   "price": 0,
+   "price": 248,
    "valuable": false,
    "junk": false,
    "aliases": []
@@ -654,6 +654,27 @@
   {
    "name": "Salamander Staff",
    "price": 0,
+   "valuable": false,
+   "junk": false,
+   "aliases": []
+  },
+  {
+   "name": "Bone Staff",
+   "price": 32000,
+   "valuable": false,
+   "junk": false,
+   "aliases": []
+  },
+  {
+   "name": "Broad Axe",
+   "price": 161980,
+   "valuable": false,
+   "junk": false,
+   "aliases": []
+  },
+  {
+   "name": "Long Sword",
+   "price": 1043,
    "valuable": false,
    "junk": false,
    "aliases": []
