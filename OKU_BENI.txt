@@ -1,5 +1,54 @@
-KO TAKIP v4.3 - kullanim
+KO TAKIP v4.4 - kullanim
 ========================
+
+4.4 YENILIKLER
+- KS UYARISI: sol alttaki 'Location' listesi (etraftaki oyuncular) okunur ve kesilen mob hizin izlenir.
+  Alarm (ekran goruntusu + Telegram) ancak IKISI BIRDEN olunca gelir:
+    1) son 15 dk'da kesilen mob, normalin %60'inin altina indi (yani %40'tan fazla dustu; normal hiz
+       ondan onceki 60 dk'nin 5'er dakikalik dilimlerinin ortancasi, takibin ilk ~45 dk'sinda calismaz), ve
+    2) son 5 dk icinde yakinda tanimadigin biri goruldu.
+  Etraftaki farmcilar kazancini dusurmedikce alarm calmaz; gelenler olay listesine bilgi olarak yazilir.
+  Mob tamamen durduysa (kasaba, takilma) ya da olu / DC iken KS sayilmaz (takilma uyarisi ilgilenir).
+  Not: Location listesi genis bir alani gosterir; 'karakterimin dibinde mi' ekrandan olculemez. Kazancin
+  dusmesi, mob calan birinin yakinda oldugunu gosterir. Gecmis veride: saatte ~220 mobun 140'a dustugu
+  saatte yabanci gruplar gelmisti; benzetimde bu dusus %95 yakalaniyor, sahte alarm 8 saatte ~0,5.
+  Ayarlar > Yabanci oyuncu: 'Ne zaman uyarsin' = Kazancim dusunce (varsayilan) / Her yabanci gelince;
+  dusus yuzdesi ve bakilan sure ayarlanabilir.
+  * Tanidik sayilanlar: kendin, parti uyelerin (Party War Board / drop satirlari / 'Parti uyeleri' ayari),
+    Ayarlar > Yabanci oyuncu > 'Tanidiklar' listesi ve takip baslarken ilk 60 sn etrafta olanlar
+    (kim oldugu olay listesine yazilir; sure ayarlanabilir, 0 = kapali).
+  * Yanlis okumaya karsi ayni ad art arda 2 kez okunmali; OCR'in bozdugu adlar (54adali54 / S4adalis4)
+    ayni kisi sayilir.
+  * 'Her yabanci gelince' modunda: ayni kisi giderse ve 10 dk sonra donerse yeniden uyarir; iki uyari
+    arasinda en az 2 dk beklenir, arada gelenler sonraki mesajda toplanir (ikisi de ayarlanabilir).
+  * Telegram: /yakin (yakindakiler, yabanci olan isaretli, son 15 dk mob / normal), /tanidik Ad (uyari gelmesin),
+    /tanidik hepsi (su an yakindaki butun yabancilar; spotta hep olan farmcilar icin).
+  * 'Bolgeleri Ayarla'ya 11. adim eklendi: listenin solundaki renkli noktalar + adlar. Varsayilan kutu
+    1920x1080 icin hazir; 'Location' sekmesi acik olmali.
+  * 'Her yabanci gelince' modunda kasabada liste yabancilarla dolar; kasabaya giderken takibi duraklat.
+- SLOT (SPOT) OTOMATIK: sol ustteki konum ('El Morad 406, 1685') ~5 sn'de bir okunur. Ayni yerde mob
+  kesince orasi slot sayilir (ilk slot ~90 sn'de; slot degisimi icin yeni yerde 3 dk) ve Spot kutusu kendiliginden dolar (takip baslarken bosalir; elle
+  yazmana gerek yok). Bilinen slotsa onun adi; yeni yerse mob adi (or. 'Uruk Tron', 'Uruk Tron 2').
+  Otomatik acikken Spot listesinde yalnizca algilanan slotlar gorunur.
+  Mob adi (hasar satirlarindan) bulunana kadar 5 sn'de bir aranir.
+  Slot degisince olay listesine 'Slot degisti: A -> B' yazilir. Kasabaya gidip gelmek (mob kesilmiyor)
+  slot degistirmez. Ayarlar > Karakter ve parti > 'Slotlar' alaninda adlari degistirebilirsin
+  (Ad=Bolge:x,y; ...). 'Bolgeleri Ayarla'ya 12. adim eklendi (konum satiri).
+  Bir oturumda slot degistiyse rapora 'Slotlar' bolumu eklenir (slot basina sure, mob, kazanc) ve gecmise
+  her slot AYRI kayit olarak yazilir: Gecmis ve Analiz'deki 'spotlara gore' karsilastirma slot bazli olur.
+- POT UYARILARI: varsayilan olarak yalnizca 1920 MP ve 720 HP (20'ye inince), Wolf (10) ve Genie (1) uyarir.
+  480 MP gibi digerleri sadece gosterilir ('bitmek uzere' uyarisi da yalnizca esigi olan potlarda).
+  Eski varsayilan ayarlari (her pot 20) kullananlar kendiliginden yeni ayara gecer; elle degistirdiysen
+  dokunulmaz. Ayarlar > Karakter durumu > 'Pot basina esik'.
+- FIYATI OLMAYAN ESYALAR: 'Durdur ve Rapor'a basinca bu oturumda dusen ama fiyati olmayan esyalar
+  sorulur. Fiyat yaz (50000, 50k, 1.5m), 'degersiz' isaretle ya da bos birak (sonra sorulur).
+  0 yazarsan fiyatsiz kalir ve bir daha sorulmaz. Rapor yeni fiyatlarla kaydedilir.
+  Zamanlayici / kapatma ile duran takipte sorulmaz. Ayarlar > Sistem'den kapatilabilir.
+- ORTAK ESYA LISTESI: acilista depodaki esyalar.json indirilir ve seninkine katilir: yeni esyalar ve
+  sunucuda degisen fiyatlar gelir; senin degistirdiklerin korunur (ilk seferde yalnizca fiyati 0 olanlar
+  doldurulur). Arkadasinin fiyat guncellemesi birlestirilince herkese bir sonraki acilista gelir.
+  Ayarlar > Sistem'den kapatilabilir.
+- TELEGRAM /pot: potlar ve ne kadar yetecekleri.
 
 4.3 YENILIKLER
 - BITIS TAHMINI: potlarin tuketim hizi olculur; Potlar kartinda her potun yaninda ne kadar yetecegi

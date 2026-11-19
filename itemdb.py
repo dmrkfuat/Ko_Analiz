@@ -108,6 +108,58 @@ class ItemDB(object):
         return out
 
 
+def parse_items_json(data):
+    """esyalar.json içeriği -> {ad: {"price", "valuable", "junk", "aliases"}} (bozuk kayıtlar atlanır)."""
+    out = collections.OrderedDict()
+    if isinstance(data, dict) and isinstance(data.get("items"), list):
+        for it in data["items"]:
+            if isinstance(it, dict) and isinstance(it.get("name"), str) and it["name"].strip():
+                try:
+                    price = max(0, int(it.get("price", 0) or 0))
+                except (TypeError, ValueError):
+                    price = 0
+                al = it.get("aliases") if isinstance(it.get("aliases"), list) else []
+                out[re.sub(r"\s+", " ", it["name"]).strip()] = {
+                    "price": price, "valuable": bool(it.get("valuable")), "junk": bool(it.get("junk")),
+                    "aliases": [a for a in al if isinstance(a, str) and a]}
+    return out
+
+
+def merge_remote(db, remote, base=None):
+    """4.4: Ortak (depodaki) eşya listesini yerel listeye katar. Üç yollu birleştirme:
+    - yerelde olmayan eşya eklenir;
+    - fiyat / değerli / değersiz: sunucuda son eşitlemeden (base) bu yana değiştiyse sunucudaki alınır,
+      değişmediyse yereldeki kalır (kendi düzenlemen ezilmez). İlk eşitlemede (base yok) yalnızca yerelde
+      fiyatı olmayan (0) eşyaya sunucudaki fiyat yazılır;
+    - takma adlar (OCR yazımları) birleştirilir;
+    - sunucudan silinen eşya yerelde kalır.
+    remote, base: parse_items_json çıktısı. Dönüş: (eklenen adlar, güncellenen adlar)."""
+    added, updated = [], []
+    base = base or {}
+    for name, r in remote.items():
+        loc = db.items.get(name)
+        if loc is None:
+            db.set(name, r["price"], r["valuable"], r["aliases"], junk=r["junk"])
+            added.append(name)
+            continue
+        b = base.get(name)
+        new = dict(loc)
+        for f in ("price", "valuable", "junk"):
+            if r[f] == loc[f]:
+                continue
+            if b is not None:
+                if r[f] != b[f]:                     # sunucuda değişmiş
+                    new[f] = r[f]
+            elif f == "price" and not loc["price"]:  # ilk eşitleme: yalnızca fiyatsızı doldur
+                new[f] = r[f]
+        al = list(loc["aliases"]) + [a for a in r["aliases"] if a not in loc["aliases"] and a != name]
+        if new != loc or al != loc["aliases"]:
+            db.set(name, new["price"], new["valuable"], al, junk=new["junk"])
+            if new != loc:
+                updated.append(name)
+    return added, updated
+
+
 class History(object):
     """Oturum geçmişi (gecmis.json)."""
 
@@ -163,6 +215,32 @@ class History(object):
             a["value"] += s.get("value_main", s.get("value_total", 0))
             a["dead"] += s.get("counts", {}).get("dead", 0)
         return agg
+
+
+def session_from_slot(s, g, hours, report_base):
+    """4.4: Slot değişen oturumda bir slotun geçmiş kaydı (analiz slot bazlı olsun)."""
+    counts = collections.Counter()
+    day = datetime.datetime.fromtimestamp(g["start"]).date()
+    for e in s["events"]:
+        if len(e) > 3 and e[3] in ("alarm", "valuable"):
+            try:
+                t = datetime.datetime.combine(day, datetime.datetime.strptime(e[0], "%H:%M:%S").time()).timestamp()
+            except ValueError:
+                continue
+            if t < g["start"]:
+                t += 86400                       # gece yarısını geçen oturum
+            if g["start"] <= t < g["end"]:
+                counts[e[1]] += 1
+    return {
+        "id": datetime.datetime.fromtimestamp(g["start"]).strftime("%Y%m%d_%H%M%S"),
+        "spot": g["name"], "start": g["start"], "end": g["end"], "duration": max(1, int(g["sec"])),
+        "main": s["main"], "coins": g["coins"], "gold_net": None,
+        "kills": g["kills"], "mob": s.get("mob", ""),
+        "value_total": g["value_total"], "value_main": g["value_main"],
+        "items": g["items"], "counts": dict(counts), "report": report_base or "",
+        "hours": hours, "prices": {k: v for k, v in (s.get("prices") or {}).items()},
+        "slot_pos": [g.get("zone"), g.get("x"), g.get("y")],
+    }
 
 
 def session_from_snapshot(s, spot, report_base):

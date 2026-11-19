@@ -16,7 +16,10 @@ import core
 API = "https://api.telegram.org"
 HELP = ("KO Takip komutları:\n"
         "/durum – anlık durum (bağlantı, karakter, parti, envanter, coin, mob)\n"
-        "/goruntu – oyunun şu anki ekran görüntüsü\n"
+        "/goruntu (/ss) – oyunun şu anki ekran görüntüsü\n"
+        "/pot – potlar ve ne kadar yeteceği\n"
+        "/yakin – yakındaki oyuncular (❗ = yabancı)\n"
+        "/tanidik Ad – bu kişiyi tanıdıklara ekle (uyarı gelmesin); /tanidik hepsi – yakındaki bütün yabancılar\n"
         "/ozet – son özetten bu yana kazanç\n"
         "/rapor – oturumun raporu\n"
         "/duraklat – takibi duraklat\n"
@@ -144,12 +147,17 @@ class Telegram(object):
                     msg = u.get("message") or {}
                     if str((msg.get("chat") or {}).get("id")) != self.chat:
                         continue                                   # başkasından gelen komut: yok say
-                    self._command((msg.get("text") or "").strip().split("@")[0].lower())
+                    self._command((msg.get("text") or "").strip())
             except Exception as e:
                 self.last_error = str(e)[:200]
                 self.stop_ev.wait(15)
 
-    def _command(self, cmd):
+    def _command(self, text):
+        parts = text.split(None, 1)
+        if not parts:
+            return
+        cmd = parts[0].split("@")[0].lower()
+        arg = parts[1].strip() if len(parts) > 1 else ""            # 4.4: /tanidik Ad (adın büyük/küçük harfi korunur)
         if cmd in ("/durum", "/status"):
             self.send_text(self.status_fn() if self.status_fn else "Durum alınamadı.")
         elif cmd in ("/goruntu", "/görüntü", "/ss", "/screenshot"):
@@ -168,7 +176,7 @@ class Telegram(object):
             reply = None
             if self.cmd_fn:
                 try:
-                    reply = self.cmd_fn(cmd)
+                    reply = self.cmd_fn(cmd, arg)
                 except Exception as e:
                     reply = "Komut çalıştırılamadı: %s" % str(e)[:150]
             self.send_text(reply or ("Bilinmeyen komut: %s\n\n%s" % (cmd, HELP)))

@@ -7,6 +7,8 @@ gecmis.json
 gecmis.json.tmp
 durum.json
 durum.json.tmp
+# 4.4: son eşitlemedeki ortak eşya listesi (birleştirme tabanı; her bilgisayarda kendisi oluşur)
+esyalar_sunucu.json
 yakalama_teshis.txt
 hata_kaydi.txt
 hata_kaydi.txt.eski

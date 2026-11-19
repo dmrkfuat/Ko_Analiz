@@ -6,7 +6,7 @@ import os, re, sys, json, time, difflib, datetime, html, collections, threading
 import numpy as np
 import cv2
 
-VERSION = "4.3"
+VERSION = "4.4"
 FROZEN = getattr(sys, "frozen", False)
 # Ayarlar, raporlar, geçmiş: exe'nin / betiğin yanında. Gömülü dosyalar (Tesseract): exe'nin içinde.
 APP_DIR = os.path.dirname(os.path.abspath(sys.executable if FROZEN else __file__))
@@ -46,6 +46,9 @@ DEFAULT_CONFIG = {
         # 4.2
         "self_hp": [24, 34, 222, 66],       # sol üst: kendi can ve mana barı (1690/2373, 1186/2804)
         "weight": [1556, 357, 1700, 377],   # envanterdeki 'Weight 1106.1/1850.0'
+        # 4.4
+        "nearby": [24, 700, 190, 985],      # sol alt: 'Location' listesi (etraftaki oyuncular, renkli noktalar dahil)
+        "pos": [40, 74, 210, 92],           # sol üst: bölge ve koordinat ('El Morad 406, 1685') — slot algılama
     },
     "main_name": "",        # boşsa HUD'dan okunur
     "ref_party": 0,         # 0 = otomatik
@@ -72,12 +75,31 @@ DEFAULT_CONFIG = {
     "self_enabled": True, "self_hp_pct": 30, "self_mp_pct": 0,       # kendi can / mana eşiği (% , 0 = kapalı)
     "weight_enabled": True, "weight_pct": 95,                        # ağırlık bu yüzdeye gelince
     # potlar: 'potlar' klasöründeki simgeler (ör. '1920 MP.png') envanterde otomatik aranır, adetleri okunur
-    "pots_enabled": True, "pots_min": 20,                            # diğer potlar bu sayıya inince (0 = sadece göster)
-    "pots_min_each": "Wolf=10, Genie=1",   # 4.3: pot başına eşik (bu sayıya inince uyar); yazılmayanlar için pots_min
+    "pots_enabled": True, "pots_min": 0,                             # diğer potlar bu sayıya inince (0 = sadece göster)
+    # 4.3: pot başına eşik (bu sayıya inince uyar); yazılmayanlar için pots_min. 4.4: 480 MP gibi diğerleri sadece gösterilir
+    "pots_min_each": "1920 MP=20, 720 HP=20, Wolf=10, Genie=1",
     "pots_every": "Wolf=2, Genie=120",      # 4.3: bir kullanımın süresi (dk): kalan süre = adet × süre (ölçmeye gerek yok)
     "pots_eta_min": 30,            # 4.3: bir pot bu kadar dakika içinde bitecekse önceden uyar (0 = kapalı)
     # 4.3: açılışta yeni sürüm var mı bak
     "update_check": True,
+    # 4.4: yakına tanımadığın biri gelince uyar (KS'ye karşı) — 'Location' listesi okunur
+    "stranger_enabled": True,
+    "stranger_known": "",          # tanıdıklar, virgülle (parti üyeleri ve kendin zaten tanıdık)
+    "stranger_learn_sec": 60,      # takip başlarken bu kadar saniye etrafta olanlar tanıdık sayılır (0 = kapalı)
+    "stranger_repeat_min": 10,     # aynı kişi gidip bu kadar dakika sonra dönerse yeniden uyar
+    "stranger_gap_min": 2,         # iki yabancı uyarısı arasında en az (dk); arada gelenler sonraki mesajda toplanır
+    # ne zaman alarm: "ks" = kazancın (mob hızı) düştü VE yakında yabancı var; "all" = her yabancı gelince
+    "stranger_mode": "ks",
+    "ks_drop_pct": 60,             # son pencerede kesilen mob, normalin bu yüzdesinin altına inerse (60 = %40 düşüş)
+    "ks_window_min": 15,           # son kaç dakikaya bakılır (normal hız: ondan önceki 30-60 dk)
+    # 4.4: slot (spot) algılama — sol üstteki konumdan; aynı yerde 3 dk kalıp mob kesince o yer slot sayılır
+    "spot_auto": True,
+    "slots": "",                   # bilinen slotlar: 'Ad=Bölge:x,y; Ad2=Bölge:x,y' (adı buradan değiştirebilirsin)
+    "slot_radius": 150,            # bir slotun yarıçapı (oyun koordinatı)
+    # 4.4: eşya fiyatları
+    "items_sync": True,            # açılışta depodaki ortak esyalar.json'dan yeni eşya / fiyatları al
+    "price_ask": True,             # takip bitince fiyatı olmayan eşyaları sor
+    "price_skip": "",              # 'fiyatı 0 kalsın, sorma' denen eşyalar (virgülle)
     # 4.2: takılma uyarısı (X dk coin/drop gelmezse)
     "stall_enabled": True, "stall_min": 10,
     # 4.2: Telegram ekleri
@@ -96,10 +118,13 @@ DEFAULT_CONFIG = {
 REGION_NAMES = collections.OrderedDict([
     ("log", "mesaj kutusu"), ("board", "parti tablosu"), ("alert", "ekran ortası"), ("hud", "karakter adı"),
     ("chat", "sohbet kutusu"), ("party_hp", "parti paneli (can barları)"), ("inventory", "envanter ızgarası"), ("gold", "envanterdeki altın"),
-    ("self_hp", "kendi can / mana"), ("weight", "ağırlık")])
+    ("self_hp", "kendi can / mana"), ("weight", "ağırlık"), ("nearby", "yakındaki oyuncular"),
+    ("pos", "konum (bölge ve koordinat)")])
 # 4.3: sürümler (yeni sürüm bildirimi)
 RELEASES_URL = "https://git.uxidee.com/dmrkfuat/KO_Takip/releases"
 RELEASES_API = "https://git.uxidee.com/api/v1/repos/dmrkfuat/KO_Takip/releases/latest"
+# 4.4: ortak eşya listesi (main dalı)
+ITEMS_URL = "https://git.uxidee.com/dmrkfuat/KO_Takip/raw/branch/main/esyalar.json"
 
 
 def version_tuple(v):
@@ -206,6 +231,18 @@ def load_config(path):
     cfg["stall_min"] = max(2, min(120, cfg["stall_min"]))
     cfg["tg_summary_min"] = max(0, min(720, cfg["tg_summary_min"]))
     cfg["tg_repeat_min"] = max(0, min(120, cfg["tg_repeat_min"]))
+    cfg["stranger_learn_sec"] = max(0, min(600, cfg["stranger_learn_sec"]))
+    cfg["stranger_repeat_min"] = max(1, min(240, cfg["stranger_repeat_min"]))
+    cfg["stranger_gap_min"] = max(0, min(60, cfg["stranger_gap_min"]))
+    if cfg["stranger_mode"] not in ("ks", "all"):
+        cfg["stranger_mode"] = "ks"
+    cfg["ks_drop_pct"] = max(30, min(95, cfg["ks_drop_pct"]))
+    cfg["ks_window_min"] = max(5, min(60, cfg["ks_window_min"]))
+    cfg["slot_radius"] = max(30, min(1000, cfg["slot_radius"]))
+    # 4.4: eski varsayılan pot eşikleri (her pot 20'de uyarıyordu, 480 MP dahil) -> yalnızca 1920 MP / 720 HP
+    if user.get("pots_min") == 20 and (user.get("pots_min_each") or "").replace(" ", "") in ("", "Wolf=10,Genie=1"):
+        cfg["pots_min"] = 0
+        cfg["pots_min_each"] = DEFAULT_CONFIG["pots_min_each"]
     return cfg
 
 
@@ -417,6 +454,57 @@ def _nk(x):
 
 def _clean_name(s):
     return re.sub(r"[^A-Za-z0-9_]", "", s or "")
+
+
+def same_player(a, b):
+    """İki okunan oyuncu adı aynı kişi mi? (OCR: 54adali54 ~ S4adalis4, Degisikherif ~ Degisikhenf)"""
+    ka, kb = _nk(a), _nk(b)
+    if not ka or not kb:
+        return False
+    if ka == kb:
+        return True
+    n = min(len(ka), len(kb))
+    if n < 5:                                   # kısa adlarda tek harf bile başka kişi demek
+        return False
+    # 5-7 harf: OCR'ın yuttuğu tek harfe izin var (Iglesyo ~ Iglesiyo) ama farklı harfe yok (Avci1 ≠ Avci2)
+    return _ratio(ka, kb) >= (0.86 if n < 8 else 0.8)
+
+
+POS_RE = re.compile(r"([A-Za-z][A-Za-z' ]{1,30}?)\s*(\d{1,4})\s*[,.]\s*(\d{1,4})")
+
+
+def read_pos(frame):
+    """Sol üstteki 'El Morad 406, 1685' -> ('El Morad', 406, 1685) | None"""
+    m = POS_RE.search(ocr_text(prep_white(frame, 4), psm=7))
+    if not m:
+        return None
+    zone = re.sub(r"\s+", " ", m.group(1)).strip()
+    return zone, int(m.group(2)), int(m.group(3))
+
+
+SLOT_RE = re.compile(r"^\s*(.+?)\s*=\s*([^:=]+?)\s*:\s*(\d+)\s*,\s*(\d+)\s*$")
+
+
+def parse_slots(text):
+    """'Uruk Tron 2li=El Morad:430,1690; Sabah=El Morad:97,1201' -> [(ad, bölge, x, y)]"""
+    out = []
+    for part in re.split(r"[;\n]", text or ""):
+        m = SLOT_RE.match(part)
+        if m:
+            out.append((m.group(1), m.group(2), int(m.group(3)), int(m.group(4))))
+    return out
+
+
+def format_slots(slots):
+    return "; ".join("%s=%s:%d,%d" % s for s in slots)
+
+
+def same_zone(a, b):
+    return _ds(a) == _ds(b) or _ratio(_ds(a), _ds(b)) >= 0.8
+
+
+def split_names(text):
+    return [x.strip() for x in re.split(r"[,;\n]", text or "") if x.strip()]
 
 
 def fuzzy_find(text, key, thr=0.78):
@@ -840,7 +928,7 @@ def read_hud(frame):
 EVENT_KINDS = {"dead": "ölüm", "dc": "bağlantı kopması", "parti": "parti uyarısı", "oyun": "oyun kapanması",
                "genie": "Genie uyarısı", "envanter": "envanter dolu", "can": "düşük can", "degerli": "değerli drop",
                "takilma": "kazanç yok (takılma)", "kendi_can": "kendi canın düşük", "mana": "mana az",
-               "agirlik": "ağırlık dolu", "pot": "pot azaldı"}
+               "agirlik": "ağırlık dolu", "pot": "pot azaldı", "yabanci": "yabancı oyuncu"}
 
 
 def drop_rates(s, min_kills=20):
@@ -869,6 +957,21 @@ def kills_line(s, dur):
     if s.get("mob"):
         t += " · %s" % s["mob"]
     return t
+
+
+def slot_lines(s):
+    """Raporun 'Slotlar' bölümü (birden çok slot kesildiyse)."""
+    segs = s.get("slots") or []
+    if len(segs) < 2:
+        return []
+    out = ["Slotlar:"]
+    for g in segs:
+        h = max(1, g["sec"]) / 3600.0
+        out.append("  %-18s %s–%s  %s · %d mob (saatte ~%d) · kazancın %s (saatte ~%s)" % (
+            g["name"], datetime.datetime.fromtimestamp(g["start"]).strftime("%H:%M"),
+            datetime.datetime.fromtimestamp(g["end"]).strftime("%H:%M"), _hms(g["sec"]), g["kills"], g["kills"] / h,
+            fmt_coin(g["value_main"]), fmt_coin(g["value_main"] / h)))
+    return out
 
 
 def report_rows(s):
@@ -948,6 +1051,10 @@ def build_report(t):
     kl = kills_line(s, dur)
     if kl:
         lines.append(kl)
+    sl = slot_lines(s)
+    if sl:
+        lines.append("")
+        lines += sl
     lines.append("")
     for n, total, value, rows in report_rows(s):
         head = n + ("   (%d eşya)" % total if total else "")
@@ -1008,6 +1115,9 @@ def build_html(t, base_dir=None):
     kl = kills_line(s, dur)
     if kl:
         parts.append("<div class='meta'>%s</div>" % e(kl))
+    sl = slot_lines(s)
+    if sl:
+        parts.append("<div class='meta'>%s</div>" % "<br>".join(e(x) for x in sl))
     parts.append("<div class='grid'>")
     for n, total, value, rows in report_rows(s):
         parts.append("<div class='card'><h2>%s%s</h2><table>" % (

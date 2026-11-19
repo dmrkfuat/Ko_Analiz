@@ -634,3 +634,74 @@ class PotReader(object):
                     break
             out[name] = v
         return out
+
+
+# ------------------------------------------------- 4.4: yakındaki oyuncular
+class NearbyReader(object):
+    """Sol alttaki 'Location' listesi (etraftaki oyuncular). Her satırın solunda renkli bir durum noktası var;
+    satırlar bu noktalardan bulunur. Liste alttan yukarı büyür ve en alttaki satır kendi karakterindir.
+    Oyun sahnesindeki renkli pikseller sahte nokta sayılmasın diye satırlar en alttaki noktadan yukarı
+    PITCH aralıklı ızgarayla zincirlenir. Aynı satır pikselleri tekrar OCR'lanmaz (önbellek)."""
+    PITCH = 20
+    DOT_W = 22          # nokta sütununun genişliği (bölgenin solundan)
+    TEXT_X = 37         # isim yazısının başladığı yer (bölgenin solundan; soldaki rozet/simge dışarıda kalır)
+
+    def __init__(self):
+        self.cache = collections.OrderedDict()      # satır imzası -> okunan ad
+
+    def _dots(self, c):
+        a = c[:, :self.DOT_W].astype(np.int16)
+        mx, mn = a.max(2), a.min(2)
+        m = (mx >= 110) & (mx - mn >= 60)           # doygun renkli (yeşil/mavi/kırmızı) nokta
+        ys = np.where(m.sum(1) >= 3)[0]
+        runs = []
+        for y in ys:
+            if runs and y - runs[-1][1] <= 2:
+                runs[-1][1] = y
+            else:
+                runs.append([y, y])
+        return [(a0 + b0) / 2.0 for a0, b0 in runs if 3 <= b0 - a0 + 1 <= 9]
+
+    def rows(self, c):
+        """Satır merkezleri (yukarıdan aşağı)."""
+        cs = sorted(self._dots(c))
+        if not cs:
+            return []
+        out = [cs[-1]]
+        miss = 0
+        y = cs[-1] - self.PITCH
+        while y > 6 and miss < 2:
+            near = [v for v in cs if abs(v - y) <= 3]
+            if near:
+                out.append(near[0])
+                y = near[0] - self.PITCH
+                miss = 0
+            else:                                    # bir nokta okunamadıysa (ör. üstüne imleç gelmiş) atla
+                out.append(y)
+                y -= self.PITCH
+                miss += 1
+        while miss and len(out) > 1:                 # en üstteki boş adımlar satır değil
+            out.pop()
+            miss -= 1
+        return sorted(out)
+
+    def read(self, c):
+        """Listedeki adlar (yukarıdan aşağı). Liste görünmüyorsa []."""
+        if c is None or c.size == 0 or c.shape[1] <= self.TEXT_X + 20:
+            return []
+        names = []
+        for cy in self.rows(c):
+            y0, y1 = int(cy - 9), int(cy + 9)
+            if y0 < 0 or y1 > c.shape[0]:
+                continue
+            r = c[y0:y1, self.TEXT_X:]
+            sig = (core.text_mask(r)[:, ::2]).tobytes()
+            nm = self.cache.get(sig)
+            if nm is None:
+                nm = core._clean_name(core.ocr_text(core.prep_for_ocr(r, 4), psm=7).strip())
+                self.cache[sig] = nm
+                while len(self.cache) > 400:
+                    self.cache.popitem(last=False)
+            if len(nm) >= 3:
+                names.append(nm)
+        return names
