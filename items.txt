@@ -1,0 +1,6 @@
+# Takipte gorulen esya adlarini buraya ekleyebilirsin (satir basina bir tane).
+# OCR hatalari bu listeye bakarak duzeltilir. Raporda '?' ile isaretlenen adlarin dogrusunu ekle.
+Weapon Fragment
+Potion of Sagacity
+Blessed Upgrade Scroll
+Rainworm

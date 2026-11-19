@@ -1,0 +1,7 @@
+numpy
+opencv-python
+mss
+pytesseract
+pillow
+pystray
+windows-capture; sys_platform == "win32"

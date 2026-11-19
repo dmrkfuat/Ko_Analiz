@@ -1,0 +1,8 @@
+# Metin dosyaları depoda LF, çalışma klasöründe sistemin satır sonuyla
+* text=auto
+# Windows betikleri CRLF kalmalı (yoksa cmd.exe satırları bozuk okuyabilir)
+*.bat text eol=crlf
+# İkili dosyalar
+*.png binary
+*.ico binary
+*.jpg binary

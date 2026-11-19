@@ -1,0 +1,33 @@
+# --- Kişisel / gizli: ASLA yükleme ---
+# Ayarlar: Telegram bot token'ı ve sohbet numarası burada (ilk açılışta uygulama kendisi oluşturur)
+ko_takip.json
+ko_takip.json.tmp
+# Oturum geçmişi, canlı durum, teşhis: karakter/parti adları ve bilgisayar yolları içerir
+gecmis.json
+gecmis.json.tmp
+durum.json
+durum.json.tmp
+yakalama_teshis.txt
+hata_kaydi.txt
+hata_kaydi.txt.eski
+Raporlar/
+.kurulum_tamam
+
+# --- Derleme çıktıları (exe ~195 MB: GitHub 100 MB üstünü kabul etmez; Releases'e yükle) ---
+*.exe
+build/
+dist/
+build_tess/
+*.spec
+
+# --- Python ---
+__pycache__/
+*.py[cod]
+
+# --- Sistem / düzenleyici ---
+Thumbs.db
+desktop.ini
+.DS_Store
+.vscode/
+.idea/
+*.tmp

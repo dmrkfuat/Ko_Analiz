@@ -1,0 +1,627 @@
+# -*- coding: utf-8 -*-
+"""Ek algılayıcılar: kayan yazı kutusu okuyucu (log/sohbet), parti can barları, Genie mesajları."""
+import os, re, time, collections
+
+import numpy as np
+import cv2
+
+import core
+
+
+def _noise(text):
+    """Sayılmayan mavi satır (can/mana yenilenmesi): önbellekten verilebilir."""
+    t = re.sub(r"\s+", "", text or "").lower()
+    return "recov" in t or "ecovere" in t
+
+
+def _strict(a, b):
+    """Piksel olarak aynı satır mı? (her 8 piksellik blok yakın olmalı: tek rakam farkı bile ayırır)"""
+    return float(np.abs(a - b).reshape(12, 16, 8).mean(axis=(0, 2)).max())
+
+
+class LineReader(object):
+    """Kayan bir yazı kutusundan (mesaj kutusu, sohbet) yalnızca YENİ satırları okur.
+
+    KO'da satırlar sabit aralıklıdır (1080p'de 15 px). Satırlar bu ızgaraya oturtulur; böylece bir satır
+    bir karede soluk kalıp görünmese bile satır sırası kaymaz. Her ızgara satırı için 'okundu' işareti
+    tutulur ve kutu kaydıkça satırla birlikte taşınır: mavi (coin/drop) bir satır yalnızca bir kez sayılır,
+    ilk karede gözden kaçmışsa bir sonraki karede yine (tek kez) sayılır.
+    Hizalama bulunamazsa birkaç kare beklenir; yine olmazsa görünen satırlar 'okundu' sayılıp devam edilir
+    (çift saymaktansa nadiren bir satır kaçırmak)."""
+    MAX_WAIT = 3
+    HIST = 4                        # önceki kaç karenin mavi satırlarıyla karşılaştırılır
+
+    def __init__(self, crop_right=38):
+        self.crop_right = crop_right
+        self.prev = None                # (imzalar, mavi, okundu, satır_var)
+        self.blue_hist = collections.deque(maxlen=self.HIST)   # [(satır_no, imza)] son karelerin mavi satırları
+        self.recorder = None            # teşhis: fn(kare, karar_sözlüğü)
+        self.diffs = collections.deque(maxlen=400)   # blok başlangıç farkları (aralık tahmini için)
+        self._p, self._p_n = None, 0
+        self._ph = None                 # [sin, cos] toplamı (faz için)
+        self.rows_avg = None
+        self.fails = 0
+        self.gaps = 0
+        self.cache = collections.deque(maxlen=300)        # (imza, metin)
+        self.stats = {"rows": 0, "blue": 0, "ocr": 0, "align_fail": 0, "last": "", "cached": 0,
+                      "skipped": 0, "late": 0, "pitch": 0.0, "veto": 0}
+
+    def reset(self):
+        self.prev = None
+        self.fails = 0
+        self.blue_hist.clear()
+
+    def _cached(self, sig):
+        for s, t in self.cache:
+            d = np.abs(s - sig).reshape(12, 16, 8).mean(axis=(0, 2))
+            if d.max() < 8.0:                                 # sıkı eşleşme: rakam farkı bile eşleşmez
+                return t
+        return None
+
+    def _grid(self, rows):
+        """Satır aralığı ve fazı (kareler boyunca kararlı tahmin).
+        4.2: Aralık, son ~400 blok başlangıç farkının hepsini birden en iyi açıklayan EN BÜYÜK değer olarak seçilir
+        (farklar aralığın tam katlarıdır: 15, 30, 45...). Eskiden tek karedeki farklardan seçiliyordu; ekranda
+        yapışık satır blokları çoğalınca 30 öğreniliyor, satırlar bölünmüyor ve drop'lar kaçıyordu."""
+        starts = [a for a, _b in rows]
+        self.diffs.extend(y - x for x, y in zip(starts, starts[1:]) if 8 <= y - x <= 90)
+        if len(self.diffs) < 12:
+            return None
+        if self._p is None or self._p_n >= 15 or len(self.diffs) < 150:   # veri azken her karede, sonra ~15 karede bir
+            self._p_n = 0
+            D = np.array(self.diffs, np.float64)
+            fits = []
+            for c in np.arange(9.0, 40.01, 0.25):
+                k = np.round(D / c)
+                ok = (k >= 1) & (np.abs(D - k * c) <= 1.0)
+                fits.append((ok.mean(), c))
+            top = max(f for f, _c in fits)
+            c = max(c for f, c in fits if f >= 0.9 * top)    # hepsini açıklayanların en büyüğü (15; 7.5 ya da 30 değil)
+            k = np.round(D / c)
+            ok = (k >= 1) & (np.abs(D - k * c) <= 1.0)
+            self._p = float(np.median(D[ok] / k[ok])) if ok.any() else c
+        self._p_n += 1
+        p = self._p
+        ang = np.array(starts, np.float64) * 2 * np.pi / p
+        sc = np.array([np.sin(ang).sum(), np.cos(ang).sum()])
+        self._ph = sc if self._ph is None else 0.8 * self._ph + sc
+        phase = (np.arctan2(self._ph[0], self._ph[1]) * p / (2 * np.pi)) % p
+        self.stats["pitch"] = round(p, 2)
+        return p, phase
+
+    @classmethod
+    def _align(cls, ps, pb, ph, cs, cb, ch):
+        """Önce piksel-sıkı karşılaştırma (hasar sayıları farklı satırlar karışmaz), olmazsa gevşek."""
+        r = cls._align1(ps, pb, ph, cs, cb, ch, lambda a, b: _strict(a, b) <= 10.0)
+        if r is None:
+            r = cls._align1(ps, pb, ph, cs, cb, ch, lambda a, b: core.sig_dist(a, b) <= 22.0)
+        return r
+
+    @staticmethod
+    def _align1(ps, pb, ph, cs, cb, ch, same, min_ratio=0.85):
+        """Izgara satırlarında kayma miktarı -> yeni satırların başladığı indeks (None: bulunamadı).
+        Sadece iki karede de görünen satırlar karşılaştırılır; eşitlikte daha az kayma seçilir."""
+        N = len(cs)
+        best, bests = None, 0.0
+        for sft in range(0, N):
+            ov = N - sft
+            ok = n = 0
+            for i in range(ov):
+                j = i + sft
+                if not (ph[j] and ch[i]):
+                    continue
+                n += 1
+                if pb[j] == cb[i] and same(ps[j], cs[i]):
+                    ok += 1
+            if n < min(4, max(2, ov // 3)):
+                continue
+            r = ok / float(n)
+            if r >= min_ratio and r > bests + 1e-9:
+                best, bests = ov, r
+        return best
+
+    def _seen_before(self, cur_blue):
+        """Şimdiki mavi satırlardan, son karelerde zaten görünmüş olanlar (satır_no kümesi).
+        Bir satır kutuda sadece yukarı kayar: önceki karedeki konumu >= şimdiki konum. Aynı yazılı
+        satırlar bire bir eşlenir; böylece aynı metinli YENİ bir satır (en altta) eskisiyle karışmaz."""
+        seen = set()
+        for old in self.blue_hist:
+            used = set()
+            for i, sig in sorted(cur_blue):
+                for j, osig in sorted(old):
+                    if j >= i and j not in used and _strict(sig, osig) <= 8.0:
+                        used.add(j)
+                        seen.add(i)
+                        break
+        return seen
+
+    def read(self, frame, want):
+        """want(mavi_mi) -> bool : o satır okunsun mu. Dönüş: [(mavi_mi, metin)]"""
+        if self.crop_right:
+            frame = frame[:, :max(40, frame.shape[1] - self.crop_right)]
+        H = frame.shape[0]
+        mask = core.text_mask(frame)
+        # 4.1.1: bloklar bölünmeden alınır (her blok bir satırın tepesinden başlar: aralık/faz buradan öğrenilir),
+        # sonra satır aralığına göre bölünür (birbirine değen satırlar ayrılır).
+        raw = core.segment_rows(mask, split=False)
+        p0 = self._p
+        rows = core.split_rows(raw, p0) if p0 else core.segment_rows(mask)
+        self.stats["rows"] = len(rows)
+        # kutu bir anlığına örtülmüş (ipucu penceresi vb.): bu kareyi atla, hafızayı bozma
+        if self.rows_avg and len(rows) < 0.6 * self.rows_avg:
+            self.stats["skipped"] += 1
+            return []
+        if rows:
+            self.rows_avg = len(rows) if self.rows_avg is None else 0.9 * self.rows_avg + 0.1 * len(rows)
+        g = self._grid(raw)
+        if g is None:
+            return []
+        p, phase = g
+        rows = core.split_rows(raw, p)
+        N = int((H - phase) / p) + 2
+        empty = np.zeros((12, 128), np.float32)
+        sigs, blue, has, span = [empty] * N, [False] * N, [False] * N, [None] * N
+        ip = int(round(p))
+        for a, _b in rows:
+            k = int(round((a - phase) / p)) + 1
+            if 0 <= k < N and not has[k]:
+                # 4.1.1: her satır ızgaradaki sabit yüksekliğiyle kesilir. Komşusuna değip değmemesine göre satırın
+                # yüksekliği (ve imzası) kareden kareye değişmesin; hizalama aynı satırı her karede aynı görsün.
+                top = int(round(phase + (k - 1) * p))
+                a, b = max(0, top - 1), min(H, top + ip - 1)
+                if b - a < 6:
+                    continue
+                sigs[k] = core.row_sig(mask[a:b])
+                blue[k] = bool(core.row_is_blue(frame[a:b], mask[a:b]))
+                has[k], span[k] = True, (a, b)
+        self.stats["blue"] = sum(blue)
+        cur_blue0 = [(i, sigs[i]) for i in range(N) if has[i] and blue[i]]
+        if self.prev is None or len(self.prev[0]) != N:
+            self.prev = (sigs, blue, list(has), has)          # ilk kare: görünenler okunmuş sayılır
+            self.blue_hist.appendleft(cur_blue0)
+            return []
+        psigs, pblue, pdone, phas = self.prev
+        idx = self._align(psigs, pblue, phas, sigs, blue, has)
+        if idx is None:
+            self.stats["align_fail"] += 1
+            self.gaps += 1
+            self.fails += 1
+            if self.fails <= self.MAX_WAIT:
+                return []                                     # eski hafızayla sonraki kareyi dene
+            self.prev = (sigs, blue, list(has), has)          # vazgeç: görünenleri okunmuş say
+            self.blue_hist.appendleft(cur_blue0)
+            self.fails = 0
+            return []
+        self.fails = 0
+        sft = N - idx
+        done = [pdone[i + sft] if i < idx and i + sft < N else False for i in range(N)]
+        cur_blue = cur_blue0
+        seen = self._seen_before(cur_blue)
+        out = []
+        dec = {"idx": idx, "N": N, "new_blue": [], "veto": []}
+        for i in range(N):
+            if not has[i]:
+                continue
+            if blue[i]:
+                if done[i] or not want(True):
+                    continue
+                if i in seen:                                 # hizalama yanılsa bile: bu satır zaten görülmüştü
+                    done[i] = True
+                    self.stats["veto"] += 1
+                    dec["veto"].append(i)
+                    continue
+                if i < idx:
+                    self.stats["late"] += 1                   # önceki karede soluk kalmış satır
+                dec["new_blue"].append(i)
+            elif i < idx or not want(False):
+                continue
+            text = self._cached(sigs[i])
+            # 4.2 hız: mavi satırlardan sadece 'HP/SP Recovered' gibi sayılmayan satırlar önbellekten gelir;
+            # coin/drop satırları her zaman yeniden okunur.
+            if text is not None and blue[i] and not _noise(text):
+                text = None
+            if text is None:
+                a, b = span[i]
+                text = core.ocr_text(core.prep_for_ocr(frame[max(0, a - 2):b + 2], 4), psm=7).strip()
+                self.stats["ocr"] += 1
+                if not blue[i] or _noise(text):
+                    self.cache.append((sigs[i], text))
+            else:
+                self.stats["cached"] += 1
+            done[i] = True
+            self.stats["last"] = text[:40]
+            out.append((blue[i], text))
+        self.prev = (sigs, blue, done, has)
+        self.blue_hist.appendleft(cur_blue)
+        if self.recorder:
+            dec["out"] = [t for b, t in out if b]
+            self.recorder(frame, dec)
+        return out
+
+
+# ------------------------------------------------------------------ Genie
+GENIE_STOP = re.compile(r"ha?s?st[o0]p+[e3]d?us[i1l]n[gq][gq][e3]n[i1l][e3]", re.I)
+GENIE_START = re.compile(r"us[e3]d[gq][e3]n[i1l][e3]", re.I)
+
+
+def parse_genie(text):
+    """'X has stopped using Genie.' -> ('stop', X) ; 'X used Genie.' -> ('start', X) ; değilse None"""
+    ds = re.sub(r"\s+", "", text or "")
+    m = GENIE_STOP.search(ds)
+    if m:
+        name = core._clean_name(ds[:m.start()])
+        return ("stop", name) if len(name) >= 3 else None
+    m = GENIE_START.search(ds)
+    if m:
+        name = core._clean_name(ds[:m.start()])
+        return ("start", name) if len(name) >= 3 else None
+    return None
+
+
+# ------------------------------------------------------- parti can barları
+class PartyHP(object):
+    """Parti panelindeki kırmızı can barlarının doluluk oranını piksel sayarak ölçer (OCR yok).
+    Panel düzeni: her üye için kırmızı can barı, altında mavi mana barı, altında ad."""
+    NAME_EVERY = 10.0
+
+    def __init__(self):
+        self.tx0 = None           # barın sol başı
+        self.full_end = None      # dolu barın sağ ucu (görülen en uzun kırmızı)
+        self.pitch = None         # üyeler arası dikey aralık
+        self.y0 = None
+        self.bar_h = 8
+        self.names = {}           # slot -> okunan ad
+        self._name_t = 0.0
+        self._nslots = 0
+
+    @staticmethod
+    def red_mask(fr):
+        b, g, r = fr[:, :, 0], fr[:, :, 1], fr[:, :, 2]
+        return (r > 120) & (g < 70) & (b < 70)
+
+    def _bands(self, red):
+        cnt = red.sum(axis=1)
+        bands, s = [], None
+        for y, c in enumerate(cnt):
+            if c >= 6 and s is None:
+                s = y
+            elif c < 6 and s is not None:
+                if y - s >= 3:
+                    bands.append((s, y))
+                s = None
+        if s is not None and len(cnt) - s >= 3:
+            bands.append((s, len(cnt)))
+        return bands
+
+    def analyze(self, fr, max_slots=8):
+        """Dönüş: [{"slot": i, "y": üst, "pct": 0-100, "bar": kırmızı_bar_görüldü_mü}] (en fazla max_slots).
+        Sadece geometrisi tutarlı barlar sayılır (aynı sol kenar, benzer yükseklik, düzenli aralık);
+        böylece oyun dünyasındaki kırmızı şeyler can barı sanılmaz."""
+        H, W = fr.shape[:2]
+        red = self.red_mask(fr)
+        info = []
+        for a, b in self._bands(red):
+            if not 4 <= b - a <= 14:
+                continue
+            xs = np.where(red[(a + b) // 2])[0]
+            if len(xs) < 3:
+                continue
+            # bar soldan başlayan kesintisiz kırmızı bir şerittir
+            run = xs[xs <= xs.min() + len(xs) + 2]
+            if len(run) < 0.85 * (run.max() - run.min() + 1):
+                continue
+            info.append((a, b, int(xs.min()), int(xs.max())))
+        if info:
+            starts = sorted(x[2] for x in info)
+            med = starts[len(starts) // 2]
+            info = [x for x in info if abs(x[2] - med) <= 4]
+        if info:
+            self.tx0 = int(np.median([x[2] for x in info]))
+            self.full_end = max(self.full_end or 0, max(x[3] for x in info))
+            self.bar_h = max(4, int(np.median([b - a for a, b, _, _ in info])))
+            if len(info) >= 2:
+                d = np.diff([x[0] for x in info])
+                d = d[(d > 20) & (d < 120)]
+                if len(d):
+                    self.pitch = int(np.min(d))
+            self.y0 = info[0][0]
+        if not info or self.tx0 is None or self.full_end is None or self.full_end - self.tx0 < 30:
+            return []
+        span = float(self.full_end - self.tx0 + 1)
+        ys = [x[0] for x in info]
+        if self.pitch:
+            ys, y = [], self.y0
+            while y - self.pitch >= 0:
+                y -= self.pitch
+            while y + self.bar_h <= H:
+                ys.append(y)
+                y += self.pitch
+        slots = []
+        for i, y in enumerate(ys):
+            hit = [x for x in info if abs(x[0] - y) <= 3]
+            if hit:
+                slots.append({"slot": i, "y": y, "pct": max(0.0, min(100.0, (hit[0][3] - self.tx0 + 1) / span * 100.0)),
+                              "bar": True})
+                continue
+            row = fr[min(H - 1, y + self.bar_h // 2), self.tx0:self.full_end + 1]
+            if row.size and (row.max(axis=1) < 45).mean() >= 0.85:
+                slots.append({"slot": i, "y": y, "pct": 0.0, "bar": False})     # bar var ama boş: can 0
+        bars = [k for k, s in enumerate(slots) if s["bar"]]
+        if not bars:
+            return []
+        lo, hi = bars[0], bars[-1]
+        # kırmızı barlar arasındaki ve hemen yanındaki boş barlar kalır, uzaktakiler (oyun dünyası) atılır
+        keep = slots[max(0, lo - 1):hi + 2]
+        keep = [s for s in keep if s["bar"] or (lo - 1 <= slots.index(s) <= hi + 1)]
+        return keep[:max_slots]
+
+    def read_names(self, fr, slots, force=False):
+        now = time.time()
+        if not force and now - self._name_t < self.NAME_EVERY and len(slots) == self._nslots:
+            return self.names
+        self._name_t, self._nslots = now, len(slots)
+        H, W = fr.shape[:2]
+        names = {}
+        for s in slots:
+            y0 = s["y"] + int(self.bar_h * 2.9)
+            y1 = min(H, y0 + int(self.bar_h * 2.4))
+            x0 = min(W - 10, (self.tx0 or 0) + 16)
+            if y1 - y0 < 6:
+                continue
+            txt = core.ocr_text(core.prep_for_ocr(fr[y0:y1, x0:W], 4), psm=7)
+            m = re.search(r"[A-Za-z0-9_]{3,}", txt or "")
+            if m:
+                names[s["slot"]] = m.group(0)
+        self.names = names
+        return names
+
+
+# ---------------------------------------------------------------- envanter
+class InventoryReader(object):
+    """Ana envanter ızgarasındaki (varsayılan 7 sütun x 4 satır) dolu/boş slotları piksel ölçerek sayar.
+    Boş slot: neredeyse siyah. Dolu slot: gri çerçeve + simge (koyu eşyalarda bile çerçeve görünür).
+    Envanter penceresi kapalıysa (bölgede oyun dünyası varsa) 'görünmüyor' döner."""
+
+    def __init__(self, cols=7, rows=4):
+        self.cols, self.rows = cols, rows
+
+    def cells(self, fr):
+        H, W = fr.shape[:2]
+        cw, ch = W / float(self.cols), H / float(self.rows)
+        out = []
+        for r in range(self.rows):
+            for c in range(self.cols):
+                x0, y0 = int(c * cw), int(r * ch)
+                x1, y1 = int((c + 1) * cw), int((r + 1) * ch)
+                mx, my = int(cw * 0.12), int(ch * 0.12)      # kenar boşluğu: komşu slot taşmasın
+                out.append(fr[y0 + my:y1 - my, x0 + mx:x1 - mx])
+        return out
+
+    def gutter_level(self, fr):
+        """Slotlar arasındaki aralıkların parlaklığı (envanter açıksa koyu)."""
+        H, W = fr.shape[:2]
+        g = fr.max(axis=2)
+        vals = []
+        for c in range(1, self.cols):
+            x = int(c * W / float(self.cols))
+            vals.append(g[:, max(0, x - 2):x + 2].ravel())
+        for r in range(1, self.rows):
+            y = int(r * H / float(self.rows))
+            vals.append(g[max(0, y - 2):y + 2, :].ravel())
+        v = np.concatenate(vals) if vals else g.ravel()
+        return float(np.percentile(v, 40))
+
+    def read(self, fr):
+        """Dönüş: {"visible": bool, "used": n, "total": n, "cells": [True/False...]}"""
+        total = self.cols * self.rows
+        if fr is None or fr.size == 0 or fr.shape[0] < self.rows * 8 or fr.shape[1] < self.cols * 8:
+            return {"visible": False, "used": 0, "total": total, "cells": []}
+        cells = []
+        for cell in self.cells(fr):
+            g = cell.max(axis=2)
+            bright = (g > 60).mean()
+            cells.append(bool(bright > 0.04 or g.std() > 22))
+        gut = self.gutter_level(fr)
+        visible = gut < 45 and (sum(cells) < total or self._framed(fr))
+        return {"visible": visible, "used": sum(cells), "total": total, "cells": cells, "gutter": gut}
+
+    def _framed(self, fr):
+        """Tamamen doluysa ek kontrol: her slotun kenarında gri çerçeve var mı (oyun dünyasında olmaz)."""
+        ok = 0
+        for cell in self.cells(fr):
+            g = cell.max(axis=2).astype(np.int16)
+            h, w = g.shape
+            if h < 8 or w < 8:
+                continue
+            ring = np.concatenate([g[:3].ravel(), g[-3:].ravel(), g[:, :3].ravel(), g[:, -3:].ravel()])
+            inner_edge = np.abs(np.diff(g, axis=1)).mean()
+            if np.percentile(ring, 50) > 50 or inner_edge > 8:
+                ok += 1
+        return ok >= len(self.cells(fr)) * 0.8
+
+
+# ------------------------------------------------------------------ 4.2: potlar
+# Oyunun slot rakam yazı tipi (5x7 piksel). Envanterdeki gerçek sayılardan çıkarıldı (323, 155, 8, 352, 64, 68, 194, 7, 6014, 40).
+DIGIT_FONT = {
+    "0": [".###.", "##.##", "##.##", "##.##", "##.##", "##.##", ".###."],
+    "1": ["..##.", "####.", "..##.", "..##.", "..##.", "..##.", "#####"],
+    "2": ["####.", "...##", "...##", "...##", "..##.", ".##..", "#####"],
+    "3": ["#####", "#..##", "...##", ".###.", "...##", "#..##", "####."],
+    "4": ["..##.", "..###", ".####", "##.##", "#####", "...##", "...##"],
+    "5": [".####", ".#...", ".####", "...##", "...##", "#..##", "####."],
+    "6": ["..###", ".#...", "#####", "##.##", "##..#", "##.##", ".###."],
+    "7": ["#####", "...##", "...##", "..##.", "..##.", ".##..", ".##.."],
+    "8": [".####", "##.##", "##.##", ".####", "##.##", "##.##", ".####"],
+    "9": [".###.", "##.##", "##.##", "##.##", ".####", "...##", "####."],
+}
+def _trim_glyph(g):
+    """5'ten genişse kenardaki tek pikselli sütunları (taşma / çerçeve) kırpar."""
+    g = np.asarray(g, bool)
+    while g.shape[1] > 5 and (g[:, -1].sum() <= 1 or g[:, 0].sum() <= 1):
+        g = g[:, :-1] if g[:, -1].sum() <= g[:, 0].sum() else g[:, 1:]
+    return g
+
+
+def _canvas(g, dy=0, dx=0):
+    c = np.zeros((9, 9), bool)
+    h, w = min(g.shape[0], 7), min(g.shape[1], 7)
+    c[1 + dy:1 + dy + h, 1 + dx:1 + dx + w] = g[:h, :w]
+    return c
+
+
+_FONT = {d: _canvas(np.array([[ch == "#" for ch in r] for r in rows], bool)) for d, rows in DIGIT_FONT.items()}
+
+
+def classify_glyph(g):
+    """4.2: Rakamı yazı tipiyle karşılaştırır: ±1 piksel kayma ve eksik satıra (ör. alt çizgisi slot çerçevesine
+    değip silinen '1') dayanıklı benzerlik (Dice). Dönüş: (rakam | None, puan). Kararsızsa None."""
+    g = _trim_glyph(g)
+    if not g.any():
+        return None, 0.0
+    shifts = [_canvas(g, dy, dx) for dy in (-1, 0, 1) for dx in (-1, 0, 1)]
+    sc = []
+    for d, f in _FONT.items():
+        fs = f.sum()
+        best = max(2.0 * (c & f).sum() / float(c.sum() + fs) for c in shifts)
+        sc.append((best, d))
+    sc.sort(reverse=True)
+    if sc[0][0] < 0.70 or sc[0][0] - sc[1][0] < 0.03:
+        return None, sc[0][0]
+    return sc[0][1], sc[0][0]
+
+
+def _drop_long_runs(m, maxlen, vertical=False):
+    """maxlen pikselden uzun kesintisiz yatay (ya da dikey) parlak çizgileri siler."""
+    a = m.T.copy() if vertical else m.copy()
+    for row in a:
+        x, n = 0, len(row)
+        while x < n:
+            if row[x]:
+                s = x
+                while x < n and row[x]:
+                    x += 1
+                if x - s > maxlen:
+                    row[s:x] = False
+            else:
+                x += 1
+    return a.T if vertical else a
+
+
+def read_slot_digits(region, thr=135):
+    """Slotun alt kısmındaki beyaz adet rakamını okur (OCR yok: 5x7 yazı tipiyle karşılaştırma).
+    region: simgenin alt ~%45'i, sol ~%80'i. Okunamazsa None."""
+    if region is None or region.size == 0:
+        return None
+    m = region.min(axis=2) >= thr
+    H, W = m.shape
+    if H < 7:
+        return None
+    m = _drop_long_runs(_drop_long_runs(m, 6), 8, vertical=True)   # slot çerçevesi çizgileri (rakam en fazla 5x7)
+    left = m[:, :max(6, int(W * 0.6))]
+    cnt = left.sum(axis=1).astype(np.float32)
+    best, by = -1, None
+    for y in range(0, H - 6):
+        s = cnt[y:y + 7].sum()
+        if s > best:
+            best, by = s, y
+    if by is None or best < 8:
+        return None
+    band = m[by:by + 7]
+    cols = band.any(axis=0)
+    glyphs, x = [], 0
+    while x < W:
+        if not cols[x]:
+            x += 1
+            continue
+        s = x
+        while x < W and cols[x]:
+            x += 1
+        g = band[:, s:x]
+        if x - s > 26:
+            break                                   # simgeye ulaşıldı
+        parts = []
+        while g.shape[1] > 7:                       # rakamlar birbirine / çerçeve parçasına değiyor (ör. 47): en zayıf sütundan böl
+            cs = g.sum(axis=0)
+            k = min(range(4, min(8, g.shape[1] - 2)), key=lambda i: (cs[i], abs(i - 5)))
+            parts.append(g[:, :k])
+            g = g[:, k + 1:] if cs[k] <= 1 else g[:, k:]
+        parts.append(g)
+        stop = False
+        for p in parts:
+            if p.shape[1] >= 2 and p.any(axis=1).sum() >= 5:
+                glyphs.append(p)
+            elif glyphs:
+                stop = True
+        if stop:
+            break
+    out = ""
+    for g in glyphs:
+        d, _sc = classify_glyph(g)
+        if d is None:
+            return None                             # emin olunmayan rakam: okumayı hiç verme (eksik sayı vermektense)
+        out += d
+    return int(out) if out and len(out) <= 5 else None
+
+
+class PotReader(object):
+    """'potlar' klasöründeki pot simgelerini (ör. '1920 MP.png') oyun karesinde bulur ve slottaki adedi okur.
+    Bölge çizmek gerekmez: simge karede şablon eşleştirmeyle aranır (envanter açık olmalı)."""
+    MIN_SCORE = 0.85
+
+    def __init__(self, dirs):
+        self.tpl = collections.OrderedDict()        # ad -> (anahtar_parça, kx, ky, h, w)
+        self.last = {}                              # ad -> son bulunan konum (simge sol üstü)
+        for d in dirs:
+            if not d or not os.path.isdir(d):
+                continue
+            for f in sorted(os.listdir(d)):
+                name, ext = os.path.splitext(f)
+                name = re.sub(r"^\d+\s*[-_.]\s*", "", name).strip()      # '1 - 1920 MP' -> '1920 MP' (sayı = sıra)
+                if ext.lower() not in (".png", ".bmp", ".jpg") or not name or name in self.tpl:
+                    continue
+                img = cv2.imdecode(np.fromfile(os.path.join(d, f), np.uint8), cv2.IMREAD_COLOR)
+                if img is None or img.shape[0] < 24 or img.shape[1] < 24:
+                    continue
+                h, w = img.shape[:2]
+                ky, kx = 2, int(w * 0.30)
+                self.tpl[name] = (np.ascontiguousarray(img[ky:int(h * 0.55), kx:w - 2]), kx, ky, h, w)
+
+    def names(self):
+        return list(self.tpl)
+
+    def _locate(self, frame, name):
+        key, kx, ky, h, w = self.tpl[name]
+        H, W = frame.shape[:2]
+        if name in self.last:                       # önce son konumun çevresi (hızlı)
+            ox, oy = self.last[name]
+            x0, y0 = max(0, ox + kx - 8), max(0, oy + ky - 8)
+            sub = frame[y0:y0 + key.shape[0] + 16, x0:x0 + key.shape[1] + 16]
+            if sub.shape[0] >= key.shape[0] and sub.shape[1] >= key.shape[1]:
+                r = cv2.matchTemplate(sub, key, cv2.TM_CCOEFF_NORMED)
+                _, mv, _, ml = cv2.minMaxLoc(r)
+                if mv >= self.MIN_SCORE:
+                    return x0 + ml[0] - kx, y0 + ml[1] - ky
+        if H < key.shape[0] or W < key.shape[1]:
+            return None
+        r = cv2.matchTemplate(frame, key, cv2.TM_CCOEFF_NORMED)
+        _, mv, _, ml = cv2.minMaxLoc(r)
+        if mv < self.MIN_SCORE:
+            return None
+        return ml[0] - kx, ml[1] - ky
+
+    def read(self, frame):
+        """{ad: adet | None (görünmüyor)}"""
+        out = collections.OrderedDict()
+        for name, (_key, _kx, _ky, h, w) in self.tpl.items():
+            pos = self._locate(frame, name)
+            if pos is None:
+                out[name] = None
+                continue
+            self.last[name] = pos
+            ox, oy = pos
+            reg = frame[max(0, oy + int(h * 0.55)):oy + h + 2, max(0, ox):ox + int(w * 0.8)]
+            reads = [read_slot_digits(reg, t) for t in (125, 145, 165)]
+            v, n = collections.Counter(r for r in reads if r is not None).most_common(1)[0] if any(
+                r is not None for r in reads) else (None, 0)
+            out[name] = v if n >= 2 else None          # 4.2: üç parlaklık eşiğinden en az ikisi aynı okumalı
+        return out
