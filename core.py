@@ -6,7 +6,7 @@ import os, re, sys, json, time, difflib, datetime, html, collections, threading
 import numpy as np
 import cv2
 
-VERSION = "4.2"
+VERSION = "4.3"
 FROZEN = getattr(sys, "frozen", False)
 # Ayarlar, raporlar, geçmiş: exe'nin / betiğin yanında. Gömülü dosyalar (Tesseract): exe'nin içinde.
 APP_DIR = os.path.dirname(os.path.abspath(sys.executable if FROZEN else __file__))
@@ -72,7 +72,12 @@ DEFAULT_CONFIG = {
     "self_enabled": True, "self_hp_pct": 30, "self_mp_pct": 0,       # kendi can / mana eşiği (% , 0 = kapalı)
     "weight_enabled": True, "weight_pct": 95,                        # ağırlık bu yüzdeye gelince
     # potlar: 'potlar' klasöründeki simgeler (ör. '1920 MP.png') envanterde otomatik aranır, adetleri okunur
-    "pots_enabled": True, "pots_min": 20,                            # herhangi bir pot bunun altına inince (0 = sadece göster)
+    "pots_enabled": True, "pots_min": 20,                            # diğer potlar bu sayıya inince (0 = sadece göster)
+    "pots_min_each": "Wolf=10, Genie=1",   # 4.3: pot başına eşik (bu sayıya inince uyar); yazılmayanlar için pots_min
+    "pots_every": "Wolf=2, Genie=120",      # 4.3: bir kullanımın süresi (dk): kalan süre = adet × süre (ölçmeye gerek yok)
+    "pots_eta_min": 30,            # 4.3: bir pot bu kadar dakika içinde bitecekse önceden uyar (0 = kapalı)
+    # 4.3: açılışta yeni sürüm var mı bak
+    "update_check": True,
     # 4.2: takılma uyarısı (X dk coin/drop gelmezse)
     "stall_enabled": True, "stall_min": 10,
     # 4.2: Telegram ekleri
@@ -92,6 +97,42 @@ REGION_NAMES = collections.OrderedDict([
     ("log", "mesaj kutusu"), ("board", "parti tablosu"), ("alert", "ekran ortası"), ("hud", "karakter adı"),
     ("chat", "sohbet kutusu"), ("party_hp", "parti paneli (can barları)"), ("inventory", "envanter ızgarası"), ("gold", "envanterdeki altın"),
     ("self_hp", "kendi can / mana"), ("weight", "ağırlık")])
+# 4.3: sürümler (yeni sürüm bildirimi)
+RELEASES_URL = "https://git.uxidee.com/dmrkfuat/KO_Takip/releases"
+RELEASES_API = "https://git.uxidee.com/api/v1/repos/dmrkfuat/KO_Takip/releases/latest"
+
+
+def version_tuple(v):
+    """'v4.3.1' -> (4, 3, 1)"""
+    return tuple(int(x) for x in re.findall(r"\d+", v or "")[:4])
+
+
+def parse_thresholds(text, cast=int):
+    """'720 HP=20, 1920 MP=50' -> {'720 hp': 20, '1920 mp': 50} (adlar küçük harf; bozuk parçalar atlanır).
+    cast=float ile ondalık da kabul edilir ('Wolf=1.5')."""
+    out = {}
+    for part in re.split(r"[,;\n]", text or ""):
+        if "=" in part:
+            k, v = part.rsplit("=", 1)
+            k, v = k.strip(), v.strip().replace(",", ".")
+            try:
+                n = cast(v)
+            except ValueError:
+                continue
+            if k and n >= 0:
+                out[k.lower()] = n
+    return out
+
+
+def fmt_eta(sec):
+    """Saniye -> '25 dk', '3 sa 10 dk'."""
+    sec = int(max(0, sec))
+    h, m = divmod(sec // 60, 60)
+    if h >= 48:
+        return "%d gün" % (h // 24)
+    return ("%d sa %02d dk" % (h, m)) if h else "%d dk" % max(1, m)
+
+
 POT_DIRS = [os.path.join(APP_DIR, "potlar"), os.path.join(RES_DIR, "potlar")]   # önce exe'nin yanındaki (kullanıcı ekleyebilir)
 
 # Kritik uyarılar: Telegram'ın sessiz saatlerinde de sesli gelir
@@ -161,6 +202,7 @@ def load_config(path):
     cfg["self_mp_pct"] = max(0, min(99, cfg["self_mp_pct"]))
     cfg["weight_pct"] = max(50, min(100, cfg["weight_pct"]))
     cfg["pots_min"] = max(0, min(9999, cfg["pots_min"]))
+    cfg["pots_eta_min"] = max(0, min(600, cfg["pots_eta_min"]))
     cfg["stall_min"] = max(2, min(120, cfg["stall_min"]))
     cfg["tg_summary_min"] = max(0, min(720, cfg["tg_summary_min"]))
     cfg["tg_repeat_min"] = max(0, min(120, cfg["tg_repeat_min"]))
@@ -801,6 +843,21 @@ EVENT_KINDS = {"dead": "ölüm", "dc": "bağlantı kopması", "parti": "parti uy
                "agirlik": "ağırlık dolu", "pot": "pot azaldı"}
 
 
+def drop_rates(s, min_kills=20):
+    """4.3: Parti genelinde her eşya için 'her ~N mobda 1' (N). Mob sayısı azsa boş."""
+    k = s.get("kills") or 0
+    if k < min_kills:
+        return {}
+    tot = collections.Counter()
+    for ctr in s.get("items", {}).values():
+        tot.update(ctr)
+    return {label: k / float(c) for label, c in tot.items() if c}
+
+
+def rate_text(n):
+    return "her ~%d mobda 1" % round(n) if n >= 1.5 else ("her mobda ~%.1f" % (1.0 / n) if n > 0 else "")
+
+
 def kills_line(s, dur):
     """'Kesilen mob (tahmini): 412 · saatte ~290 · Uruk Tron' (veri yoksa None)."""
     k = s.get("kills") or 0
@@ -911,6 +968,11 @@ def build_report(t):
                 lines.append("   %s %s%s%s" % (val, label, " ?" if unk else "", "   ~%s" % fmt_coin(v) if v else ""))
         lines.append("")
     ev, summary = _event_summary(s)
+    dr = drop_rates(s)
+    if dr:
+        lines.append("Drop oranları (parti geneli, %d mob):" % s["kills"])
+        lines += ["   %-28s %s" % (label, rate_text(n)) for label, n in sorted(dr.items(), key=lambda x: x[1])]
+        lines.append("")
     lines.append("Olaylar: " + summary)
     lines += ["   %s  %s%s" % (e[0], e[2], "  [görüntü]" if len(e) > 4 and e[4] else "") for e in ev] or ["   (olay yok)"]
     lines.append("")
@@ -967,6 +1029,11 @@ def build_html(t, base_dir=None):
         if len(x) > 4 and x[4]:
             rel = os.path.relpath(x[4], base_dir).replace("\\", "/") if base_dir else x[4]
             shots.append("<a href='%s'><img src='%s'>%s %s</a>" % (e(rel), e(rel), e(x[0]), e(x[2])))
+    dr = drop_rates(s)
+    if dr:
+        parts.append("<div class='ev'><b>Drop oranları</b> (parti geneli, %d mob)<table>%s</table></div>" % (
+            s["kills"], "".join("<tr><td>%s</td><td class='v'>%s</td></tr>" % (e(l), e(rate_text(n)))
+                                for l, n in sorted(dr.items(), key=lambda x: x[1]))))
     parts.append("<div class='ev'><b>Olaylar:</b> %s<ul>%s</ul></div>" % (e(summary), "".join(items) or "<li>olay yok</li>"))
     if shots:
         parts.append("<div class='shots'>%s</div>" % "".join(shots))

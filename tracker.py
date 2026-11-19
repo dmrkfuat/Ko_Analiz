@@ -18,6 +18,23 @@ SHOT_SLUG = {"oyun": "oyun", "dead": "olum", "dc": "baglanti", "parti": "parti",
              "agirlik": "agirlik", "pot": "pot"}
 
 
+def trend_eta(hist, now, target, rising, window=3600, min_span=600):
+    """4.3: hist [(zaman, değer)] -> (saatlik hız, hedefe kalan sn) | None.
+    Son 'window' sn içindeki noktalara doğru uydurulur (tek okuma hatası sonucu bozmaz). rising: değer artıyor mu
+    (envanter, ağırlık) yoksa azalıyor mu (pot). En az 'min_span' sn veri ve o yönde bir değişim gerekir."""
+    pts = [(t, v) for t, v in hist if now - t <= window]
+    if len(pts) < 3 or pts[-1][0] - pts[0][0] < min_span:
+        return None
+    t = np.array([p[0] for p in pts], np.float64)
+    v = np.array([p[1] for p in pts], np.float64)
+    slope = float(np.polyfit(t - t[0], v, 1)[0])         # birim / sn
+    rate = slope if rising else -slope
+    if rate <= 1e-6:
+        return None
+    remain = (target - v[-1]) if rising else (v[-1] - target)
+    return rate * 3600.0, max(0.0, remain / rate)
+
+
 def default_itemdb(path=None):
     return ItemDB.load(path, core.ITEM_VOCAB + core.load_items_txt())
 
@@ -119,6 +136,10 @@ class Tracker(object):
             self.pots = collections.OrderedDict()             # pot adı -> son okunan adet
             self.pots_t = None                                 # potların en son görüldüğü an
             self._pot_cand = {}                                # pot adı -> (aday değer, art arda okunma sayısı)
+            # 4.3: bitiş tahmini için geçmiş [(zaman, değer)]
+            self.pot_hist = collections.defaultdict(lambda: collections.deque(maxlen=2000))
+            self.inv_hist = collections.deque(maxlen=2000)
+            self.weight_hist = collections.deque(maxlen=2000)
             self._lowcnt = collections.Counter()               # art arda düşük okuma sayısı
             self._gold_cand = None
             self._manual_str = None
@@ -425,6 +446,9 @@ class Tracker(object):
                 self.log("envanter", "Envanter penceresi yeniden görünüyor")
             self._inv_hidden_since, self._inv_hidden_logged = None, False
             self.inv.update(visible=True, used=r["used"], total=r["total"], seen=True)
+            if self.inv_hist and r["used"] < self.inv_hist[-1][1] - 1:
+                self.inv_hist.clear()                    # eşya satıldı / atıldı: hız yeniden ölçülsün
+            self.inv_hist.append((now, r["used"]))
             free = r["total"] - r["used"]
             if free <= lim:
                 self._inv_full_n += 1
@@ -542,25 +566,46 @@ class Tracker(object):
         cur, mx = v[0]
         with self.lock:
             self.weight = (cur, mx)
+            now = time.time()
+            if self.weight_hist and cur < self.weight_hist[-1][1] - 20:
+                self.weight_hist.clear()
+            self.weight_hist.append((now, cur))
             self.version += 1
             lim = int(self.cfg.get("weight_pct", 95))
             pct = 100.0 * cur / mx
             self._low_alarm("weight", pct >= lim, pct < lim - 3, "agirlik",
                             "AĞIRLIK DOLMAK ÜZERE: %%%d (%s/%s)" % (pct, cur, mx), "Ağırlık azaldı (%%%d)" % pct)
 
+    def _pot_eta(self, name, n, every, now):
+        """(saatlik kullanım, kalan sn). Kullanım süresi bilinen (Wolf=2 dk, Genie=120 dk): adet × süre;
+        diğerleri: ölçülen tüketim hızından."""
+        m = every.get(name.lower())
+        if m:
+            return 60.0 / m, n * m * 60.0
+        return trend_eta(self.pot_hist[name], now, 0, rising=False)
+
     def _pot_confirm(self, name, v):
-        """4.2 ek kontrol: okunan pot adedi ancak ARKA ARKAYA aynı okunursa kabul edilir (2 kez; büyük sıçramada
-        — yarısından aza düşme, 3 katından fazla artma ya da hane sayısı değişmesi, ör. 81 -> 8 — 3 kez).
+        """Okunan pot adedinin kabulü (yanlış okumaya karşı):
+        - olağan tüketim (en fazla %15 + 2 adet azalma, ör. 100 -> 99) hemen kabul edilir: pot sürekli azalırken
+          art arda aynı değer gelmeyebilir (4.3 düzeltmesi: eskiden sayı eski değerde takılı kalıyordu);
+        - artış (pot alımı) ve diğer değişimler art arda 2 kez aynı okunmalı;
+        - büyük sıçrama (yarısından aza düşme ya da 3 katından fazla artma, ör. 81 -> 8) art arda 3 kez.
         Dönüş: şu an kabul edilmiş değer (henüz yoksa None)."""
         cur = self.pots.get(name)
         if v == cur:
             self._pot_cand.pop(name, None)
             return cur
+        if cur is not None and cur * 0.85 - 2 <= v < cur:
+            self.pots[name] = v
+            self._pot_cand.pop(name, None)
+            return v
         cv, cnt = self._pot_cand.get(name, (None, 0))
         cnt = cnt + 1 if cv == v else 1
         self._pot_cand[name] = (v, cnt)
-        jump = cur is not None and (v < cur * 0.5 or v > max(cur, 1) * 3 or len(str(v)) != len(str(cur)))
+        jump = cur is not None and (v < cur * 0.5 or v > max(cur, 1) * 3)
         if cnt >= (3 if jump else 2):
+            if cur is not None and v > cur:
+                self.pot_hist[name].clear()              # pot alındı: tüketim hızı yeniden ölçülsün
             self.pots[name] = v
             self._pot_cand.pop(name, None)
             return v
@@ -577,7 +622,11 @@ class Tracker(object):
         seen = {k: v for k, v in res.items() if v is not None}
         if not seen:
             return
-        lim = int(self.cfg.get("pots_min", 20) or 0)
+        lim0 = int(self.cfg.get("pots_min", 20) or 0)
+        each = core.parse_thresholds(self.cfg.get("pots_min_each", ""))
+        every = core.parse_thresholds(self.cfg.get("pots_every", ""), float)
+        eta_min = int(self.cfg.get("pots_eta_min", 0) or 0)
+        now = time.time()
         with self.lock:
             for name in res:
                 self.pots.setdefault(name, None)
@@ -589,11 +638,25 @@ class Tracker(object):
             self.pots_t = time.time()
             self.version += 1
             for name, n in accepted.items():
+                self.pot_hist[name].append((now, n))
+                lim = each.get(name.lower(), lim0)             # 4.3: pot başına eşik
                 key = "pot:" + name
                 self.state.setdefault(key, False)
-                self._low_alarm(key, bool(lim) and n < lim, n >= lim + 5, "pot",
-                                "POT AZALDI: %s — %d adet kaldı (eşik %d)" % (name, n, lim),
-                                "%s potu dolduruldu (%d adet)" % (name, n))
+                eta = self._pot_eta(name, n, every, now)
+                self._low_alarm(key, bool(lim) and n <= lim, n >= lim + 5, "pot",       # 4.3: eşiğe inince (dahil)
+                                "POT AZALDI: %s — %d adet kaldı%s (eşik %d)" % (
+                                    name, n, " (~%s yeter)" % core.fmt_eta(eta[1]) if eta else "", lim),
+                                "%s dolduruldu (%d adet)" % (name, n))
+                # 4.3: bitmeden önce uyar (tüketim hızına göre; kullanım süresi bilinenlerde eşik yeterli)
+                ek = "pote:" + name
+                if name.lower() in every:
+                    continue
+                if eta_min and eta and n > 0 and eta[1] <= eta_min * 60 and not self.state.get(ek):
+                    self.state[ek] = True
+                    self.log("pot", "POT BİTMEK ÜZERE: %s ~%s içinde biter (%d adet, saatte ~%d gidiyor)"
+                             % (name, core.fmt_eta(eta[1]), n, round(eta[0])), "alarm")
+                elif self.state.get(ek) and (not eta or eta[1] > eta_min * 60 * 1.5):
+                    self.state[ek] = False
             self.state["pot"] = any(v for k, v in self.state.items() if k.startswith("pot:"))
 
     # --------------------------------------------------- parti can barları
@@ -865,6 +928,14 @@ class Tracker(object):
                 "kills_hour": self._kills_recent(),
                 "last_gain": self.last_gain_t, "self": dict(self.self_st), "weight": self.weight,
                 "pots": dict(self.pots), "pots_t": self.pots_t,
+                # 4.3: bitiş tahminleri: (saatlik hız, kalan sn) | None
+                "pots_eta": {n: self._pot_eta(n, v, core.parse_thresholds(self.cfg.get("pots_every", ""), float),
+                                              time.time()) for n, v in self.pots.items() if v is not None},
+                "inv_eta": trend_eta(self.inv_hist, time.time(), self.inv.get("total") or 0, rising=True)
+                if self.inv.get("total") else None,
+                "weight_eta": trend_eta(self.weight_hist, time.time(),
+                                        self.weight[1] * int(self.cfg.get("weight_pct", 95)) / 100.0, rising=True)
+                if self.weight else None,
             }
 
     def _kills_recent(self):

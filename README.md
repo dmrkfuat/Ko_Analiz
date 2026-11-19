@@ -4,7 +4,7 @@ Knight Online için **ekran okuyan** drop / uyarı takipçisi (Windows).
 Oyun penceresini Windows Graphics Capture ile okur, yazıları Tesseract OCR ile çözer.
 **Oyuna dokunmaz:** belleğe erişmez, tuşa basmaz, paket göndermez; yalnızca ekrana bakar.
 
-Sürüm: **4.2**
+Sürüm: **4.3**
 
 ## Neler yapar?
 
@@ -12,6 +12,7 @@ Sürüm: **4.2**
 - Drop'lar: kim ne düşürdü, adet ve tahmini değer (Eşyalar sekmesindeki fiyatlarla).
 - Coin ve envanterdeki altın: brüt coin + gerçek bakiye değişimi (Genie potu, tamir gibi harcamalar düşülmüş), başlangıç altını.
 - Kesilen mob sayısı (tahmini; her `Picked up X Coins` satırı bir mob) ve mob adı.
+- Drop oranları: "her ~7 mobda 1" (drop listesinde ve raporda).
 - Saatlik hız, oturum geçmişi, spotlara göre karşılaştırma ve analiz grafikleri.
 - TXT / HTML / CSV rapor.
 
@@ -19,7 +20,8 @@ Sürüm: **4.2**
 - Karakter öldü, bağlantı koptu (DC), oyun penceresi kapandı.
 - Parti kişi sayısı azaldı, parti üyesinin canı düştü.
 - Kendi canın / manan düştü, ağırlık doldu, envanter doldu.
-- Pot azaldı: `potlar/` klasöründeki simgeler envanterde **kendiliğinden bulunur**, adetleri okunur.
+- Pot azaldı: `potlar/` klasöründeki simgeler envanterde **kendiliğinden bulunur**, adetleri okunur; pot başına eşik. Hazır simgeler: 1920 MP, 720 HP, 480 MP, Wolf, Genie (Wolf ve Genie için kalan süre = adet × kullanım süresi).
+- **Bitiş tahmini:** potlar ne kadar yeter, envanter / ağırlık ne zaman dolar; pot bitmeden önce uyarı.
 - Genie durdu, X dakikadır kazanç yok (takılma), değerli drop düştü.
 
 **Telegram**
@@ -28,6 +30,8 @@ Sürüm: **4.2**
 - Sessiz saatler: bu aralıkta sadece kritik uyarılar (ölüm, DC, oyun kapanması, kendi canın) sesli gelir.
 - Süren kritik uyarı için hatırlatma.
 - Komutlar: `/durum` `/goruntu` `/ozet` `/rapor` `/duraklat` `/devam` `/yardim`.
+
+**Güncelleme:** açılışta yeni sürüm varsa üstte bildirim çıkar, tıklayınca indirme sayfası açılır.
 
 ## Kurulum
 

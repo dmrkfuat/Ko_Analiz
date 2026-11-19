@@ -507,12 +507,17 @@ def _drop_long_runs(m, maxlen, vertical=False):
     return a.T if vertical else a
 
 
-def read_slot_digits(region, thr=135):
-    """Slotun alt kısmındaki beyaz adet rakamını okur (OCR yok: 5x7 yazı tipiyle karşılaştırma).
-    region: simgenin alt ~%45'i, sol ~%80'i. Okunamazsa None."""
+def read_slot_digits(region, thr=135, red=False):
+    """Slotun alt kısmındaki adet rakamını okur (OCR yok: 5x7 yazı tipiyle karşılaştırma).
+    region: simgenin alt ~%45'i, sol ~%80'i. red=True: kırmızı rakam (ör. Genie). Okunamazsa None."""
     if region is None or region.size == 0:
         return None
-    m = region.min(axis=2) >= thr
+    if red:
+        r = region[:, :, 2].astype(np.int16)
+        gb = np.maximum(region[:, :, 0], region[:, :, 1]).astype(np.int16)
+        m = (r >= thr) & (r - gb >= 60)
+    else:
+        m = region.min(axis=2) >= thr
     H, W = m.shape
     if H < 7:
         return None
@@ -620,8 +625,12 @@ class PotReader(object):
             self.last[name] = pos
             ox, oy = pos
             reg = frame[max(0, oy + int(h * 0.55)):oy + h + 2, max(0, ox):ox + int(w * 0.8)]
-            reads = [read_slot_digits(reg, t) for t in (125, 145, 165)]
-            v, n = collections.Counter(r for r in reads if r is not None).most_common(1)[0] if any(
-                r is not None for r in reads) else (None, 0)
-            out[name] = v if n >= 2 else None          # 4.2: üç parlaklık eşiğinden en az ikisi aynı okumalı
+            v = None
+            for red in (False, True):                   # 4.3: önce beyaz rakam; yoksa kırmızı (ör. Genie)
+                reads = [read_slot_digits(reg, t, red) for t in ((95, 110, 125) if red else (125, 145, 165))]
+                c = collections.Counter(r for r in reads if r is not None).most_common(1)
+                if c and c[0][1] >= 2:                  # üç parlaklık eşiğinden en az ikisi aynı okumalı
+                    v = c[0][0]
+                    break
+            out[name] = v
         return out

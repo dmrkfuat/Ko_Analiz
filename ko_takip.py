@@ -330,6 +330,7 @@ class App(tk.Tk):
         self.bind("<Unmap>", self._on_unmap)
         self.after(self.POLL_MS, self._poll)
         self.after(1000, self._tick1s)
+        self.after(3000, self._check_update)
         if start_hidden:
             self.after(500, self.hide_to_tray if self.tray else self.iconify)
 
@@ -408,6 +409,9 @@ class App(tk.Tk):
         tk.Label(head, text="v%s" % core.VERSION, bg=ui.BAR, fg=MUTED, font=ui.font(10)).pack(side="left", padx=(6, 12), pady=(4, 0))
         self.pill = tk.Label(head, text="● HAZIR", bg="#2a2112", fg=AMBER, font=ui.font(9, "bold"), padx=10, pady=3)
         self.pill.pack(side="left")
+        self.lbl_update = tk.Label(head, text="", bg=ui.BAR, fg=ui.GOLD, font=ui.font(10, "bold"), cursor="hand2")
+        self.lbl_update.pack(side="left", padx=12)
+        self.lbl_update.bind("<Button-1>", lambda e: self._open_releases())
         self.var_top = tk.BooleanVar(value=bool(self.cfg.get("topmost")))
         tf = tk.Frame(head, bg=ui.BAR)
         tf.pack(side="right", padx=16)
@@ -608,8 +612,8 @@ class App(tk.Tk):
         main.pack(side="left", fill="both", expand=True)
         self.tables = tk.Frame(main, bg=PANEL)
         self.tables.pack(fill="both", expand=True)
-        self.tf_group, self.tree = self._tree(self.tables, ("#0", "adet", "birim", "deger"),
-                                              ("Karakter / Drop", "Adet", "Birim değer", "Toplam"), (300, 90, 110, 120),
+        self.tf_group, self.tree = self._tree(self.tables, ("#0", "adet", "birim", "deger", "oran"),
+                                              ("Karakter / Drop", "Adet", "Birim değer", "Toplam", "Oran"), (280, 80, 100, 110, 140),
                                               stretch_col="#0")
         self.tf_time, self.ttree = self._tree(self.tables, ("saat", "kim", "esya", "birim"),
                                               ("Saat", "Karakter", "Eşya", "Değer"), (90, 150, 320, 110), stretch_col="esya")
@@ -1064,8 +1068,14 @@ class App(tk.Tk):
         row(s, "Ağırlık eşiği (%)", lambda p: self._spin(p, strv("weight_pct"), 50, 100), "bu yüzdeye gelince")
         switch(s, "pots_enabled", "Potları oku (otomatik)",
                "'potlar' klasöründeki simgeler envanterde kendiliğinden bulunur; bölge çizmek gerekmez. Envanter açık olmalı.")
+        row(s, "Pot başına eşik", lambda p: self._entry(p, strv("pots_min_each"), 24),
+            "bu sayıya inince uyar, ör. Wolf=10, Genie=1, 720 HP=20 · yazılmayanlar için aşağıdaki eşik")
+        row(s, "Kullanım süresi (dk)", lambda p: self._entry(p, strv("pots_every"), 24),
+            "bir basışın süresi, ör. Wolf=2, Genie=120 → kalan süre = adet × süre")
+        row(s, "Bitmeden uyar (dk)", lambda p: self._spin(p, strv("pots_eta_min"), 0, 600),
+            "tüketim hızına göre bir pot bu sürede bitecekse önceden uyar · 0 = kapalı")
         row(s, "Pot eşiği (adet)", lambda p: self._spin(p, strv("pots_min"), 0, 9999, 6),
-            "herhangi bir pot bunun altına inince uyar · 0 = sadece göster")
+            "diğer potlar bu sayıya inince uyar · 0 = sadece göster")
 
         s = sec(1, "Uyarılar", "acil durum bildirimleri", ui.RED)
         switch(s, "alarm_dead", "Karakter ölünce", "kırmızı şerit + ses + görev çubuğu")
@@ -1110,19 +1120,11 @@ class App(tk.Tk):
                                         "kendi canın sesli gelir; diğerleri sessiz · boş = kapalı")
         switch(s, "tg_end_summary", "Takip bitince özet gönder")
 
-        def tg_buttons(p):
-            fr = tk.Frame(p, bg=ui.PANEL2)
-            ui.Btn(fr, "Bağlan", self._tg_connect, kind="blue").pack(side="left")
-            ui.Btn(fr, "Test mesajı", self._tg_test).pack(side="left", padx=(6, 0))
-            return fr
-        row(s, "Kurulum", tg_buttons)
-        self.lbl_tg = tk.Label(s, text="Telegram botları arama yapamaz; bildirim telefonda normal mesaj olarak çalar.",
-                               bg=PANEL, fg=MUTED, font=ui.font(9), wraplength=520, justify="left", anchor="w")
-        self.lbl_tg.pack(fill="x", pady=(6, 0))
 
         s = sec(1, "Sistem", "okuma ve uygulama", MUTED)
         switch(s, "tray_enabled", "Küçültünce sistem tepsisine gizle")
         switch(s, "autostart", "Windows açılınca başlat (tepside)")
+        switch(s, "update_check", "Açılışta yeni sürüm var mı bak", "depodaki son sürümle karşılaştırır")
         switch(s, "status_file", "Canlı durum dosyası (durum.json)", "Claude gece takibinde bunu okuyabilir")
         switch(s, "save_lines", "Okunan tüm satırları dosyaya yaz", "teşhis için")
         switch(s, "debug_record", "Teşhis kaydı (mesaj kutusu kareleri)",
@@ -1155,7 +1157,7 @@ class App(tk.Tk):
         try:
             for k in ("ref_party", "genie_minutes", "hp_threshold", "hp_seconds", "stop_after_h", "fps",
                       "inv_free", "inv_cols", "inv_rows", "self_hp_pct", "self_mp_pct", "weight_pct", "pots_min",
-                      "stall_min", "tg_summary_min", "tg_repeat_min"):
+                      "stall_min", "tg_summary_min", "tg_repeat_min", "pots_eta_min"):
                 c[k] = int(str(sv[k].get()).strip() or 0)
             for k in ("sched_start", "sched_stop", "tg_quiet_start", "tg_quiet_end"):
                 v = sv[k].get().strip()
@@ -1168,7 +1170,8 @@ class App(tk.Tk):
         for k, v in sv.items():
             if isinstance(v, tk.BooleanVar):
                 c[k] = bool(v.get())
-        for k in ("main_name", "hp_members", "inv_keywords", "game_title", "party_members", "spots", "tg_token", "tg_chat"):
+        for k in ("main_name", "hp_members", "inv_keywords", "game_title", "party_members", "spots", "tg_token", "tg_chat",
+                  "pots_min_each", "pots_every"):
             c[k] = sv[k].get().strip()
         c["valuable_scope"] = sv["valuable_scope"].get()
         c["capture"] = {t: m for m, t in CAPTURE_MODES}.get(sv["capture"].get(), "auto")
@@ -1731,11 +1734,18 @@ class App(tk.Tk):
                 t += " · mana %%%d" % (100.0 * me["mp"][0] / me["mp"][1])
             L.append(t)
         if s.get("weight"):
-            L.append("Ağırlık: %%%d (%s/%s)" % (100.0 * s["weight"][0] / s["weight"][1], s["weight"][0], s["weight"][1]))
+            we = s.get("weight_eta")
+            L.append("Ağırlık: %%%d (%s/%s)%s" % (100.0 * s["weight"][0] / s["weight"][1], s["weight"][0], s["weight"][1],
+                                                 " · ~%s içinde dolar" % core.fmt_eta(we[1]) if we and we[1] > 0 else ""))
+        ie = s.get("inv_eta")
+        if ie and ie[1] > 0:
+            L.append("Envanter: ~%s içinde dolar" % core.fmt_eta(ie[1]))
         p = s.get("pots") or {}
         if any(v is not None for v in p.values()):
             L.append("Potlar:")
-            L += ["   %s: %s" % (k, v if v is not None else "?") for k, v in p.items()]
+            pe = s.get("pots_eta") or {}
+            L += ["   %s: %s%s" % (k, v if v is not None else "?",
+                                   " (~%s yeter)" % core.fmt_eta(pe[k][1]) if pe.get(k) else "") for k, v in p.items()]
         if s.get("last_gain"):
             ago = int(time.time() - s["last_gain"])
             L.append("Son kazanç: %s önce" % ("%d dk" % (ago // 60) if ago >= 60 else "%d sn" % ago))
@@ -1833,7 +1843,8 @@ class App(tk.Tk):
         smin = int(self.cfg.get("tg_summary_min", 0) or 0)
         base_t = self._sum_base["t"] if self._sum_base else (self.started_at or now)
         if smin and not w.tracker.paused and now - base_t >= smin * 60:
-            self.tg.send_text(self._summary_text(w.tracker.snapshot()), silent=core.in_quiet_hours(self.cfg))
+            txt = self._summary_text(w.tracker.snapshot())
+            self.tg.send_text(txt, silent=core.in_quiet_hours(self.cfg))
         rmin = int(self.cfg.get("tg_repeat_min", 0) or 0)
         st = w.tracker.state
         for key, opt, text in self.REMIND:
@@ -1845,6 +1856,35 @@ class App(tk.Tk):
                 self._remind[key] = (first, now)
                 kind = {"game": "oyun", "stall": "takilma"}.get(key, key)
                 self.tg.notify("%s (%d dk'dır)" % (text, (now - first) // 60), "alarm", kind=kind)
+
+    # ------------------------------------------------- 4.3: güncelleme bildirimi
+    def _check_update(self):
+        """Açılışta depodaki son sürüme bakar (arka planda; hata olursa sessiz)."""
+        if not self.cfg.get("update_check", True):
+            return
+
+        def job():
+            try:
+                import json as _json
+                import urllib.request as _ur
+                rq = _ur.Request(core.RELEASES_API, headers={"User-Agent": "KO-Takip/%s" % core.VERSION})
+                with _ur.urlopen(rq, timeout=10) as r:
+                    tag = (_json.loads(r.read().decode("utf-8")) or {}).get("tag_name", "")
+            except Exception:
+                return
+            if core.version_tuple(tag) > core.version_tuple(core.VERSION):
+                def show():
+                    self.lbl_update.config(text="⬆  Yeni sürüm %s çıktı — indirmek için tıkla" % tag)
+                    self.add_event("Yeni sürüm %s çıktı: %s" % (tag, core.RELEASES_URL), "info")
+                self.q.put(("ui", show, None))
+        threading.Thread(target=job, daemon=True).start()
+
+    def _open_releases(self):
+        try:
+            import webbrowser
+            webbrowser.open(core.RELEASES_URL)
+        except Exception:
+            pass
 
     def _tg_connect(self):
         token = self.sv["tg_token"].get().strip()
@@ -2173,7 +2213,9 @@ class App(tk.Tk):
         else:
             free = inv["total"] - inv["used"]
             col = BAD if st.get("inv") else (WARN if free <= int(self.cfg.get("inv_free", 0)) + 2 else GOOD)
-            self.chip_inv.set("%d / %d dolu" % (inv["used"], inv["total"]), col)
+            ie = s.get("inv_eta")
+            self.chip_inv.set("%d / %d dolu" % (inv["used"], inv["total"]), col,
+                              sub="~%s içinde dolar" % core.fmt_eta(ie[1]) if ie and ie[1] > 0 else "")
         self._refresh_extra(s, st)
         src = d.get("source")
         if s.get("paused"):
@@ -2223,8 +2265,10 @@ class App(tk.Tk):
             self.chip_weight.set("izlenmiyor", MUTED)
         elif wt:
             p = 100.0 * wt[0] / wt[1]
+            we = s.get("weight_eta")
             self.chip_weight.set("%%%d" % p, BAD if st.get("weight") else
-                                 (WARN if p >= int(self.cfg.get("weight_pct", 95)) - 10 else GOOD))
+                                 (WARN if p >= int(self.cfg.get("weight_pct", 95)) - 10 else GOOD),
+                                 sub="~%s içinde dolar" % core.fmt_eta(we[1]) if we and we[1] > 0 else "")
         else:
             self.chip_weight.set("envanter kapalı" if self.worker else "—", MUTED)
         pots = s.get("pots") or {}
@@ -2236,11 +2280,17 @@ class App(tk.Tk):
             for name, v in pots.items():
                 if "HP" in name.upper():
                     col = "#ff6b6b"
+                elif "genie" in name.lower():
+                    col = GREEN
+                elif "wolf" in name.lower():
+                    col = "#ff9f68"
                 else:
                     col = (BLUE, ui.CYAN, PURPLE)[mp % 3]
                     mp += 1
-                low = st.get("pot:" + name)
-                rows.append((name, ("⚠ %d" % v if low else "%d" % v) if v is not None else "?", AMBER if low else col))
+                low = st.get("pot:" + name) or st.get("pote:" + name)
+                pe = (s.get("pots_eta") or {}).get(name)
+                label = name + ("  ·  ~%s" % core.fmt_eta(pe[1]) if pe else "")      # 4.3: bitişe kalan süre
+                rows.append((label, ("⚠ %d" % v if low else "%d" % v) if v is not None else "?", AMBER if low else col))
             self.chip_pot.set_rows(rows, BAD if st.get("pot") else GOOD)
         else:
             self.chip_pot.set_rows([], MUTED, "envanteri aç" if self.worker else "—")
@@ -2311,6 +2361,7 @@ class App(tk.Tk):
         sel_label = t.item(sel[0], "text").rstrip(" ?★").strip() if sel else None
         t.delete(*t.get_children())
         prices = s.get("prices", {})
+        rates = core.drop_rates(s)                  # 4.3: 'her ~N mobda 1' (parti geneli)
         q = self.drop_search.get()
         mine = self._mine()
         for name, total, value, rows in core.report_rows(s):
@@ -2321,7 +2372,7 @@ class App(tk.Tk):
             if not rows and (self.drop_filter != "all" or q):
                 continue
             node = t.insert("", "end", text=name, values=("%d eşya" % total if total else "", "",
-                                                         core.fmt_coin(value) if value else ""),
+                                                         core.fmt_coin(value) if value else "", ""),
                             open=opened.get(name, True), tags=("char",))
             for i, (label, val, unk, v) in enumerate(rows):
                 kind = "coin" if label == "Coin" else self._kind(label, s)
@@ -2329,7 +2380,8 @@ class App(tk.Tk):
                 text = label + ("  ?" if unk else ("  ★" if kind == "valuable" else ""))
                 p = prices.get(label, 0)
                 iid = t.insert(node, "end", text=text, values=(val, core.fmt_coin(p) if p else "—" if label != "Coin" else "",
-                                                              core.fmt_coin(v) if v else ""), tags=tags)
+                                                              core.fmt_coin(v) if v else "",
+                                                              core.rate_text(rates[label]) if label in rates else ""), tags=tags)
                 if label != "Coin":
                     self._tree_rows[iid] = label
                     if label == sel_label:
