@@ -6,6 +6,10 @@ KO TAKIP v4.3 - kullanim
   yazar (or. 720 HP · ~3 sa 10 dk). Envanter ve agirlik kartinin altinda 'ne zaman dolar' tahmini.
   Ayarlar > Karakter durumu > 'Bitmeden uyar (dk)': bir pot bu surede bitecekse onceden alarm (varsayilan 30).
 - POT BASINA ESIK: 'Pot basina esik' alanina or. 720 HP=20, 1920 MP=50 yaz; yazilmayanlar icin genel esik.
+  Uyari, sayi esige INDIGINDE gelir (esik dahil).
+- WOLF ve GENIE: potlar/ klasorune eklendi, envanterde otomatik bulunur. Varsayilan: Wolf 10'a, Genie 1'e
+  inince uyari. 'Kullanim suresi (dk)' alani (varsayilan Wolf=2, Genie=120): kalan sure = adet x sure
+  (or. 16 Wolf = ~32 dk). Kirmizi yazilan adetler (Genie) de okunur.
 - DROP ORANLARI: Drop'lar listesinde 'Oran' sutunu ve raporda 'her ~7 mobda 1' gibi oranlar
   (parti geneli, en az 20 mob sonra).
 - YENI SURUM BILDIRIMI: acilista depodaki son surume bakilir; yeni surum varsa ustte

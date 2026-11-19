@@ -1069,11 +1069,13 @@ class App(tk.Tk):
         switch(s, "pots_enabled", "Potları oku (otomatik)",
                "'potlar' klasöründeki simgeler envanterde kendiliğinden bulunur; bölge çizmek gerekmez. Envanter açık olmalı.")
         row(s, "Pot başına eşik", lambda p: self._entry(p, strv("pots_min_each"), 24),
-            "ör. 720 HP=20, 1920 MP=50 · yazılmayan potlar için aşağıdaki eşik")
+            "bu sayıya inince uyar, ör. Wolf=10, Genie=1, 720 HP=20 · yazılmayanlar için aşağıdaki eşik")
+        row(s, "Kullanım süresi (dk)", lambda p: self._entry(p, strv("pots_every"), 24),
+            "bir basışın süresi, ör. Wolf=2, Genie=120 → kalan süre = adet × süre")
         row(s, "Bitmeden uyar (dk)", lambda p: self._spin(p, strv("pots_eta_min"), 0, 600),
             "tüketim hızına göre bir pot bu sürede bitecekse önceden uyar · 0 = kapalı")
         row(s, "Pot eşiği (adet)", lambda p: self._spin(p, strv("pots_min"), 0, 9999, 6),
-            "herhangi bir pot bunun altına inince uyar · 0 = sadece göster")
+            "diğer potlar bu sayıya inince uyar · 0 = sadece göster")
 
         s = sec(1, "Uyarılar", "acil durum bildirimleri", ui.RED)
         switch(s, "alarm_dead", "Karakter ölünce", "kırmızı şerit + ses + görev çubuğu")
@@ -1169,7 +1171,7 @@ class App(tk.Tk):
             if isinstance(v, tk.BooleanVar):
                 c[k] = bool(v.get())
         for k in ("main_name", "hp_members", "inv_keywords", "game_title", "party_members", "spots", "tg_token", "tg_chat",
-                  "pots_min_each"):
+                  "pots_min_each", "pots_every"):
             c[k] = sv[k].get().strip()
         c["valuable_scope"] = sv["valuable_scope"].get()
         c["capture"] = {t: m for m, t in CAPTURE_MODES}.get(sv["capture"].get(), "auto")
@@ -2278,6 +2280,10 @@ class App(tk.Tk):
             for name, v in pots.items():
                 if "HP" in name.upper():
                     col = "#ff6b6b"
+                elif "genie" in name.lower():
+                    col = GREEN
+                elif "wolf" in name.lower():
+                    col = "#ff9f68"
                 else:
                     col = (BLUE, ui.CYAN, PURPLE)[mp % 3]
                     mp += 1

@@ -576,6 +576,14 @@ class Tracker(object):
             self._low_alarm("weight", pct >= lim, pct < lim - 3, "agirlik",
                             "AĞIRLIK DOLMAK ÜZERE: %%%d (%s/%s)" % (pct, cur, mx), "Ağırlık azaldı (%%%d)" % pct)
 
+    def _pot_eta(self, name, n, every, now):
+        """(saatlik kullanım, kalan sn). Kullanım süresi bilinen (Wolf=2 dk, Genie=120 dk): adet × süre;
+        diğerleri: ölçülen tüketim hızından."""
+        m = every.get(name.lower())
+        if m:
+            return 60.0 / m, n * m * 60.0
+        return trend_eta(self.pot_hist[name], now, 0, rising=False)
+
     def _pot_confirm(self, name, v):
         """Okunan pot adedinin kabulü (yanlış okumaya karşı):
         - olağan tüketim (en fazla %15 + 2 adet azalma, ör. 100 -> 99) hemen kabul edilir: pot sürekli azalırken
@@ -616,6 +624,7 @@ class Tracker(object):
             return
         lim0 = int(self.cfg.get("pots_min", 20) or 0)
         each = core.parse_thresholds(self.cfg.get("pots_min_each", ""))
+        every = core.parse_thresholds(self.cfg.get("pots_every", ""), float)
         eta_min = int(self.cfg.get("pots_eta_min", 0) or 0)
         now = time.time()
         with self.lock:
@@ -633,12 +642,15 @@ class Tracker(object):
                 lim = each.get(name.lower(), lim0)             # 4.3: pot başına eşik
                 key = "pot:" + name
                 self.state.setdefault(key, False)
-                self._low_alarm(key, bool(lim) and n < lim, n >= lim + 5, "pot",
-                                "POT AZALDI: %s — %d adet kaldı (eşik %d)" % (name, n, lim),
-                                "%s potu dolduruldu (%d adet)" % (name, n))
-                # 4.3: bitmeden önce uyar (tüketim hızına göre)
+                eta = self._pot_eta(name, n, every, now)
+                self._low_alarm(key, bool(lim) and n <= lim, n >= lim + 5, "pot",       # 4.3: eşiğe inince (dahil)
+                                "POT AZALDI: %s — %d adet kaldı%s (eşik %d)" % (
+                                    name, n, " (~%s yeter)" % core.fmt_eta(eta[1]) if eta else "", lim),
+                                "%s dolduruldu (%d adet)" % (name, n))
+                # 4.3: bitmeden önce uyar (tüketim hızına göre; kullanım süresi bilinenlerde eşik yeterli)
                 ek = "pote:" + name
-                eta = trend_eta(self.pot_hist[name], now, 0, rising=False)
+                if name.lower() in every:
+                    continue
                 if eta_min and eta and n > 0 and eta[1] <= eta_min * 60 and not self.state.get(ek):
                     self.state[ek] = True
                     self.log("pot", "POT BİTMEK ÜZERE: %s ~%s içinde biter (%d adet, saatte ~%d gidiyor)"
@@ -917,7 +929,8 @@ class Tracker(object):
                 "last_gain": self.last_gain_t, "self": dict(self.self_st), "weight": self.weight,
                 "pots": dict(self.pots), "pots_t": self.pots_t,
                 # 4.3: bitiş tahminleri: (saatlik hız, kalan sn) | None
-                "pots_eta": {n: trend_eta(h, time.time(), 0, rising=False) for n, h in self.pot_hist.items()},
+                "pots_eta": {n: self._pot_eta(n, v, core.parse_thresholds(self.cfg.get("pots_every", ""), float),
+                                              time.time()) for n, v in self.pots.items() if v is not None},
                 "inv_eta": trend_eta(self.inv_hist, time.time(), self.inv.get("total") or 0, rising=True)
                 if self.inv.get("total") else None,
                 "weight_eta": trend_eta(self.weight_hist, time.time(),

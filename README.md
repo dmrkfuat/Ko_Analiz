@@ -20,7 +20,7 @@ Sürüm: **4.3**
 - Karakter öldü, bağlantı koptu (DC), oyun penceresi kapandı.
 - Parti kişi sayısı azaldı, parti üyesinin canı düştü.
 - Kendi canın / manan düştü, ağırlık doldu, envanter doldu.
-- Pot azaldı: `potlar/` klasöründeki simgeler envanterde **kendiliğinden bulunur**, adetleri okunur; pot başına eşik.
+- Pot azaldı: `potlar/` klasöründeki simgeler envanterde **kendiliğinden bulunur**, adetleri okunur; pot başına eşik. Hazır simgeler: 1920 MP, 720 HP, 480 MP, Wolf, Genie (Wolf ve Genie için kalan süre = adet × kullanım süresi).
 - **Bitiş tahmini:** potlar ne kadar yeter, envanter / ağırlık ne zaman dolar; pot bitmeden önce uyarı.
 - Genie durdu, X dakikadır kazanç yok (takılma), değerli drop düştü.
 

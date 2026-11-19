@@ -72,8 +72,9 @@ DEFAULT_CONFIG = {
     "self_enabled": True, "self_hp_pct": 30, "self_mp_pct": 0,       # kendi can / mana eşiği (% , 0 = kapalı)
     "weight_enabled": True, "weight_pct": 95,                        # ağırlık bu yüzdeye gelince
     # potlar: 'potlar' klasöründeki simgeler (ör. '1920 MP.png') envanterde otomatik aranır, adetleri okunur
-    "pots_enabled": True, "pots_min": 20,                            # herhangi bir pot bunun altına inince (0 = sadece göster)
-    "pots_min_each": "",           # 4.3: pot başına eşik, ör. "720 HP=20, 1920 MP=50" (yazılmayanlar için pots_min)
+    "pots_enabled": True, "pots_min": 20,                            # diğer potlar bu sayıya inince (0 = sadece göster)
+    "pots_min_each": "Wolf=10, Genie=1",   # 4.3: pot başına eşik (bu sayıya inince uyar); yazılmayanlar için pots_min
+    "pots_every": "Wolf=2, Genie=120",      # 4.3: bir kullanımın süresi (dk): kalan süre = adet × süre (ölçmeye gerek yok)
     "pots_eta_min": 30,            # 4.3: bir pot bu kadar dakika içinde bitecekse önceden uyar (0 = kapalı)
     # 4.3: açılışta yeni sürüm var mı bak
     "update_check": True,
@@ -106,15 +107,20 @@ def version_tuple(v):
     return tuple(int(x) for x in re.findall(r"\d+", v or "")[:4])
 
 
-def parse_thresholds(text):
-    """'720 HP=20, 1920 MP=50' -> {'720 HP': 20, '1920 MP': 50} (bozuk parçalar atlanır)."""
+def parse_thresholds(text, cast=int):
+    """'720 HP=20, 1920 MP=50' -> {'720 hp': 20, '1920 mp': 50} (adlar küçük harf; bozuk parçalar atlanır).
+    cast=float ile ondalık da kabul edilir ('Wolf=1.5')."""
     out = {}
     for part in re.split(r"[,;\n]", text or ""):
         if "=" in part:
             k, v = part.rsplit("=", 1)
-            k, v = k.strip(), v.strip()
-            if k and v.isdigit():
-                out[k.lower()] = int(v)
+            k, v = k.strip(), v.strip().replace(",", ".")
+            try:
+                n = cast(v)
+            except ValueError:
+                continue
+            if k and n >= 0:
+                out[k.lower()] = n
     return out
 
 
