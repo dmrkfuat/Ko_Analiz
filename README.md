@@ -79,3 +79,7 @@ Uygulamanın çalışırken ürettiği dosyalar depoya **eklenmez** (bkz. `.giti
 | `*.exe` | Derleme çıktısı |
 
 > ⚠️ `ko_takip.json` dosyasını yanlışlıkla bir yere yüklersen, @BotFather'da `/revoke` ile bot token'ını hemen yenile.
+
+## Geliştirme
+
+Birlikte geliştirme, dal ve Değişiklik İsteği akışı ile sürüm yayınlama adımları: **[GELISTIRME.md](GELISTIRME.md)**
