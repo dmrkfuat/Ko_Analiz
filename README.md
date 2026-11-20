@@ -4,7 +4,7 @@ Knight Online için **ekran okuyan** drop / uyarı takipçisi (Windows).
 Oyun penceresini Windows Graphics Capture ile okur, yazıları Tesseract OCR ile çözer.
 **Oyuna dokunmaz:** belleğe erişmez, tuşa basmaz, paket göndermez; yalnızca ekrana bakar.
 
-Sürüm: **4.3**
+Sürüm: **4.4**
 
 ## Neler yapar?
 
@@ -20,16 +20,25 @@ Sürüm: **4.3**
 - Karakter öldü, bağlantı koptu (DC), oyun penceresi kapandı.
 - Parti kişi sayısı azaldı, parti üyesinin canı düştü.
 - Kendi canın / manan düştü, ağırlık doldu, envanter doldu.
-- Pot azaldı: `potlar/` klasöründeki simgeler envanterde **kendiliğinden bulunur**, adetleri okunur; pot başına eşik. Hazır simgeler: 1920 MP, 720 HP, 480 MP, Wolf, Genie (Wolf ve Genie için kalan süre = adet × kullanım süresi).
+- Pot azaldı: `potlar/` klasöründeki simgeler envanterde **kendiliğinden bulunur**, adetleri okunur; pot başına eşik (varsayılan: yalnızca 1920 MP / 720 HP ile Wolf ve Genie uyarır). Hazır simgeler: 1920 MP, 720 HP, 480 MP, Wolf, Genie (Wolf ve Genie için kalan süre = adet × kullanım süresi).
 - **Bitiş tahmini:** potlar ne kadar yeter, envanter / ağırlık ne zaman dolar; pot bitmeden önce uyarı.
 - Genie durdu, X dakikadır kazanç yok (takılma), değerli drop düştü.
+- **KS uyarısı:** son 15 dk'da kesilen mob normalin %60'ının altına inerken sol alttaki `Location` listesinde tanımadığın biri varsa. Etraftaki farmcılar kazancını düşürmedikçe uyarı çalmaz. Tanıdıklar: kendin, parti üyelerin, ayardaki liste ve takip başlarken etrafta olanlar. İstersen "her yabancı gelince" moduna alınır.
 
 **Telegram**
 - Uyarılar ve değerli drop'lar ekran görüntüsüyle gelir.
 - Saatlik özet, takip bitince özet.
 - Sessiz saatler: bu aralıkta sadece kritik uyarılar (ölüm, DC, oyun kapanması, kendi canın) sesli gelir.
 - Süren kritik uyarı için hatırlatma.
-- Komutlar: `/durum` `/goruntu` `/ozet` `/rapor` `/duraklat` `/devam` `/yardim`.
+- Komutlar: `/durum` `/goruntu` (`/ss`) `/pot` `/yakin` `/tanidik Ad` `/ozet` `/rapor` `/duraklat` `/devam` `/yardim`.
+
+**Slot (spot) algılama**
+- Sol üstteki konumdan kestiğin slot bulunur, Spot kutusu kendiliğinden dolar; slot değişince olay listesine yazılır.
+- Slot değişen oturum geçmişe slot başına ayrı kayıt olarak düşer, rapor slot başına süre / mob / kazanç gösterir: analiz slot bazlı.
+
+**Eşya fiyatları**
+- Açılışta depodaki ortak `esyalar.json` indirilir: yeni eşyalar ve değişen fiyatlar gelir, senin değiştirdiklerin korunur.
+- Takip bitince fiyatı olmayan eşyalar sorulur; girdiğin fiyatlar `esyalar.json`'a yazılır.
 
 **Güncelleme:** açılışta yeni sürüm varsa üstte bildirim çıkar, tıklayınca indirme sayfası açılır.
 
@@ -46,7 +55,7 @@ Sürüm: **4.3**
 Exe yaklaşık 195 MB olduğu için depoya eklenmez (GitHub 100 MB üstünü kabul etmez). Paylaşmak için GitHub **Releases** bölümüne yükle.
 
 ## İlk ayar
-1. Oyunu aç (1920×1080 önerilir). **Bölgeleri Ayarla** ile kutuları sırayla çiz: mesaj kutusu, Party War Board, ekran ortası, karakter adı, sohbet, parti paneli, envanter ızgarası, altın, kendi can/mana, ağırlık.
+1. Oyunu aç (1920×1080 önerilir). **Bölgeleri Ayarla** ile kutuları sırayla çiz: mesaj kutusu, Party War Board, ekran ortası, karakter adı, sohbet, parti paneli, envanter ızgarası, altın, kendi can/mana, ağırlık, yakındaki oyuncular (`Location` listesi), konum satırı.
    Varsayılan kutular 1920×1080 istemci için hazırdır; doğru olanları **Enter** ile geç.
 2. **Test Et** ile her bölgenin ne okuduğunu gör.
 3. Spot adını yaz ve **Başlat**'a bas. Pot, ağırlık ve altın okumak için oyunda envanter açık kalmalı.
@@ -80,6 +89,7 @@ Uygulamanın çalışırken ürettiği dosyalar depoya **eklenmez** (bkz. `.giti
 |---|---|
 | `ko_takip.json` | Ayarlar; **Telegram bot token'ı burada**. İlk açılışta otomatik oluşur. |
 | `gecmis.json`, `durum.json`, `Raporlar/` | Oturumlar, raporlar, ekran görüntüleri (karakter/parti adları içerir) |
+| `esyalar_sunucu.json` | Son eşitlemedeki ortak eşya listesi (birleştirme için; her bilgisayarda kendisi oluşur) |
 | `*.exe` | Derleme çıktısı |
 
 > ⚠️ `ko_takip.json` dosyasını yanlışlıkla bir yere yüklersen, @BotFather'da `/revoke` ile bot token'ını hemen yenile.

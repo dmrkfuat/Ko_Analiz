@@ -597,7 +597,7 @@
   },
   {
    "name": "Large Axe",
-   "price": 0,
+   "price": 6664,
    "valuable": false,
    "junk": false,
    "aliases": []
@@ -646,7 +646,7 @@
   },
   {
    "name": "War Club",
-   "price": 0,
+   "price": 18000,
    "valuable": false,
    "junk": false,
    "aliases": []
@@ -677,6 +677,104 @@
    "price": 1043,
    "valuable": false,
    "junk": false,
+   "aliases": []
+  },
+  {
+   "name": "Plate Armor Gauntlets",
+   "price": 10240,
+   "valuable": false,
+   "junk": false,
+   "aliases": []
+  },
+  {
+   "name": "Mage Silk Robe",
+   "price": 57000,
+   "valuable": false,
+   "junk": false,
+   "aliases": []
+  },
+  {
+   "name": "Priest Plate Pants",
+   "price": 26000,
+   "valuable": false,
+   "junk": false,
+   "aliases": []
+  },
+  {
+   "name": "Crossbow",
+   "price": 42000,
+   "valuable": false,
+   "junk": false,
+   "aliases": []
+  },
+  {
+   "name": "Claymore",
+   "price": 67000,
+   "valuable": false,
+   "junk": false,
+   "aliases": []
+  },
+  {
+   "name": "Rogue Plate Gauntlet",
+   "price": 10000,
+   "valuable": false,
+   "junk": false,
+   "aliases": []
+  },
+  {
+   "name": "Mage Hard Leather Gloves",
+   "price": 11000,
+   "valuable": false,
+   "junk": false,
+   "aliases": []
+  },
+  {
+   "name": "Mage Helmet",
+   "price": 23000,
+   "valuable": false,
+   "junk": false,
+   "aliases": []
+  },
+  {
+   "name": "Priest Iron Star",
+   "price": 1700,
+   "valuable": false,
+   "junk": false,
+   "aliases": []
+  },
+  {
+   "name": "Rogue Plate Armor Pants",
+   "price": 30720,
+   "valuable": false,
+   "junk": false,
+   "aliases": []
+  },
+  {
+   "name": "Priest Plate Helmet",
+   "price": 17920,
+   "valuable": false,
+   "junk": false,
+   "aliases": []
+  },
+  {
+   "name": "Plate Armor Helmet",
+   "price": 25600,
+   "valuable": false,
+   "junk": false,
+   "aliases": []
+  },
+  {
+   "name": "Flowing Poison",
+   "price": 250,
+   "valuable": false,
+   "junk": false,
+   "aliases": []
+  },
+  {
+   "name": "Feather of Harpy",
+   "price": 0,
+   "valuable": false,
+   "junk": true,
    "aliases": []
   }
  ]

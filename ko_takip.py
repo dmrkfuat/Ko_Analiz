@@ -1,7 +1,7 @@
 # -*- coding: utf-8 -*-
 """KO Takip - Knight Online ekran takip uygulaması.
 Sadece ekrana bakar (OCR); oyuna dokunmaz, telefon araması yapmaz."""
-import os, sys, time, threading, queue, datetime, traceback, re, collections
+import os, sys, json, time, threading, queue, datetime, traceback, re, collections
 
 FROZEN = getattr(sys, "frozen", False)
 APP_DIR = os.path.dirname(os.path.abspath(sys.executable if FROZEN else __file__))
@@ -66,6 +66,8 @@ REGION_HELP = {
     "gold": "Envanterdeki altın miktarı (ör. 3.703.472): sadece rakamı kapsayan dar bir kutu çiz",
     "self_hp": "Sol üstteki KENDİ can ve mana barların (1690/2373 ve 1186/2804 yazan iki bar)",
     "weight": "Envanterdeki ağırlık yazısı (Weight 1106.1/1850.0)",
+    "nearby": "Sol alttaki 'Location' listesi (etraftaki oyuncular): soldaki renkli noktalar + adlar, en alttaki satıra kadar",
+    "pos": "Sol üstteki konum satırı (El Morad 406, 1685): slot algılama için",
 }
 REGION_STEPS = [(k, "%d/%d  %s" % (i + 1, len(REGION_HELP), REGION_HELP[k])) for i, k in enumerate(core.REGION_NAMES)]
 
@@ -211,7 +213,7 @@ class Worker(threading.Thread):
                         def crop(k):
                             box = core.clamp_box(self.cfg["regions"].get(k), W, H, min_h=6)
                             if box is None:
-                                if k not in ("gold", "weight", "self_hp"):
+                                if k not in ("gold", "weight", "self_hp", "nearby", "pos"):
                                     tr.dbg["warn"] = "'%s' bölgesi oyun görüntüsünün dışında" % core.REGION_NAMES.get(k, k)
                                 return None
                             x0, y0, x1, y1 = box
@@ -239,6 +241,12 @@ class Worker(threading.Thread):
                             jobs.append(("weight", tr.process_weight))
                         if tick % 20 == 11 and self.cfg.get("pots_enabled"):
                             jobs.append(("pots", tr.process_pots))      # tüm kare: simgeler otomatik aranır
+                        # 4.4: yakındaki oyuncular (~2 sn; değişmeyen satırlar yeniden OCR'lanmaz)
+                        if tick % 6 == 4 and self.cfg.get("stranger_enabled"):
+                            jobs.append(("nearby", tr.process_nearby))
+                        # 4.4: konum (~5 sn) — slot algılama
+                        if tick % 15 == 9 and self.cfg.get("spot_auto"):
+                            jobs.append(("pos", tr.process_pos))
                         for name, fn in jobs:
                             if self.stop_ev.is_set():
                                 break
@@ -331,6 +339,7 @@ class App(tk.Tk):
         self.after(self.POLL_MS, self._poll)
         self.after(1000, self._tick1s)
         self.after(3000, self._check_update)
+        self.after(4000, self._sync_items)
         if start_hidden:
             self.after(500, self.hide_to_tray if self.tray else self.iconify)
 
@@ -436,7 +445,7 @@ class App(tk.Tk):
         ctl.pack(fill="x", padx=16, pady=(14, 6))
         self.btn_start = ui.Btn(ctl, "▶  BAŞLAT", self.start, kind="green", big=True)
         self.btn_pause = ui.Btn(ctl, "❚❚  Duraklat", self.toggle_pause, kind="amber", big=True)
-        self.btn_stop = ui.Btn(ctl, "■  Durdur ve Rapor", self.stop, kind="red", big=True)
+        self.btn_stop = ui.Btn(ctl, "■  Durdur ve Rapor", lambda: self.stop(ask=True), kind="red", big=True)
         self.btn_start.pack(side="left", padx=(0, 8))
         self.btn_pause.pack(side="left", padx=(0, 8))
         self.btn_stop.pack(side="left")
@@ -507,6 +516,8 @@ class App(tk.Tk):
     SPOT_PH = "Spot adı yaz veya seç…"
 
     def _spot_values(self):
+        if self.cfg.get("spot_auto", True):          # 4.4: otomatikte yalnızca algılanan slotlar
+            return [x[0] for x in core.parse_slots(self.cfg.get("slots", ""))]
         out = []
         for s in [x.strip() for x in str(self.cfg.get("spots", "")).split(",")] + self.history.spots():
             if s and s.casefold() not in [o.casefold() for o in out]:
@@ -1040,6 +1051,14 @@ class App(tk.Tk):
             "virgülle ayır; bozuk okunan adlar bunlara bağlanır")
         row(s, "Spot listesi", lambda p: self._entry(p, strv("spots"), 26),
             "üstteki Spot kutusunun seçenekleri; virgülle ayır, silmek için buradan çıkar")
+        switch(s, "spot_auto", "Slotu otomatik algıla",
+               "sol üstteki konumdan: aynı yerde 3 dk kalıp mob kesince o yer slot olur, Spot kutusu kendiliğinden "
+               "dolar (takip başlarken boşalır); slot değişince geçmişe slot başına ayrı kayıt düşer "
+               "('Bölgeleri Ayarla' 12. adım) · açıkken Spot listesi yerine algılanan slotlar kullanılır")
+        row(s, "Slotlar", lambda p: self._entry(p, strv("slots"), 26),
+            "Ad=Bölge:x,y; … · yeni slot mob adıyla eklenir, adını buradan değiştir (ör. Uruk Tron 2li=El Morad:430,1690)")
+        row(s, "Slot yarıçapı", lambda p: self._spin(p, strv("slot_radius"), 30, 1000, 6),
+            "bu uzaklığa kadar aynı slot sayılır (oyun koordinatı)")
 
         s = sec(0, "Genie", "durunca uyar", AMBER)
         switch(s, "genie_enabled", "Genie durunca uyar", "'X has stopped using Genie' sonrası süre dolarsa")
@@ -1069,7 +1088,7 @@ class App(tk.Tk):
         switch(s, "pots_enabled", "Potları oku (otomatik)",
                "'potlar' klasöründeki simgeler envanterde kendiliğinden bulunur; bölge çizmek gerekmez. Envanter açık olmalı.")
         row(s, "Pot başına eşik", lambda p: self._entry(p, strv("pots_min_each"), 24),
-            "bu sayıya inince uyar, ör. Wolf=10, Genie=1, 720 HP=20 · yazılmayanlar için aşağıdaki eşik")
+            "bu sayıya inince uyar, ör. 1920 MP=20, 720 HP=20, Wolf=10, Genie=1 · yazılmayanlar için aşağıdaki eşik")
         row(s, "Kullanım süresi (dk)", lambda p: self._entry(p, strv("pots_every"), 24),
             "bir basışın süresi, ör. Wolf=2, Genie=120 → kalan süre = adet × süre")
         row(s, "Bitmeden uyar (dk)", lambda p: self._spin(p, strv("pots_eta_min"), 0, 600),
@@ -1088,6 +1107,29 @@ class App(tk.Tk):
                                                                  [("all", "Partide herkes", "#2f6fed"), ("me", "Sadece ben", "#2f6fed")]))
         switch(s, "stall_enabled", "Kazanç durunca uyar (takılma)", "belirtilen süre hiç coin / drop gelmezse")
         row(s, "Takılma süresi (dk)", lambda p: self._spin(p, strv("stall_min"), 2, 120), "karakter takıldı, mob bitti, Genie durdu…")
+
+        s = sec(1, "Yabancı oyuncu (KS)", "kazancın düşerken yakında tanımadığın biri varsa", AMBER)
+        switch(s, "stranger_enabled", "KS uyarısı",
+               "sol alttaki 'Location' listesi okunur ('Bölgeleri Ayarla' 11. adım) · uyarı ekran görüntüsüyle "
+               "Telegram'a da gider")
+        self.sv["stranger_mode"] = tk.StringVar(value=c.get("stranger_mode", "ks"))
+        row(s, "Ne zaman uyarsın", lambda p: ui.Segmented(p, self.sv["stranger_mode"],
+                                                          [("ks", "Kazancım düşünce", "#2f6fed"),
+                                                           ("all", "Her yabancı gelince", "#2f6fed")]),
+            "Kazancım düşünce: son X dk'da kesilen mob normalin altına inerken yakında yabancı varsa (etraftaki "
+            "farmcılar uyarı çaldırmaz; gelen yabancılar olay listesine yazılır)")
+        row(s, "Kazanç düşüşü (%)", lambda p: self._spin(p, strv("ks_drop_pct"), 30, 95),
+            "son X dk'daki mob sayısı normalin bu yüzdesinin altına inerse · 60 = %40 düşüş")
+        row(s, "Bakılan süre (dk)", lambda p: self._spin(p, strv("ks_window_min"), 5, 60),
+            "son kaç dakikaya bakılır · normal hız ondan önceki 30-60 dk'dan ölçülür (takibin ilk ~45 dk'sında çalışmaz)")
+        row(s, "Tanıdıklar", lambda p: self._entry(p, strv("stranger_known"), 26),
+            "virgülle; kendin ve parti üyelerin zaten tanıdık · Telegram'dan /tanidik Ad ile de eklenir")
+        row(s, "Başlangıçta öğren (sn)", lambda p: self._spin(p, strv("stranger_learn_sec"), 0, 600),
+            "takip başlarken bu süre içinde etrafta olanlar tanıdık sayılır · 0 = kapalı")
+        row(s, "Yeniden uyar (dk)", lambda p: self._spin(p, strv("stranger_repeat_min"), 1, 240),
+            "aynı kişi gidip bu kadar dakika sonra dönerse yeniden uyar")
+        row(s, "Uyarı arası en az (dk)", lambda p: self._spin(p, strv("stranger_gap_min"), 0, 60),
+            "kalabalık spotta mesaj yağmasın: arada gelenler sonraki mesajda toplanır · 0 = hemen")
 
         s = sec(1, "Ekran görüntüsü", "olay anının kaydı", PURPLE)
         switch(s, "shots_enabled", "Uyarı anında kaydet")
@@ -1125,6 +1167,9 @@ class App(tk.Tk):
         switch(s, "tray_enabled", "Küçültünce sistem tepsisine gizle")
         switch(s, "autostart", "Windows açılınca başlat (tepside)")
         switch(s, "update_check", "Açılışta yeni sürüm var mı bak", "depodaki son sürümle karşılaştırır")
+        switch(s, "items_sync", "Eşya fiyatlarını ortak listeden al",
+               "açılışta depodaki esyalar.json'dan yeni eşyalar ve değişen fiyatlar gelir; kendi değiştirdiklerin korunur")
+        switch(s, "price_ask", "Takip bitince fiyatsız eşyaları sor", "'Durdur ve Rapor'a basınca açılır")
         switch(s, "status_file", "Canlı durum dosyası (durum.json)", "Claude gece takibinde bunu okuyabilir")
         switch(s, "save_lines", "Okunan tüm satırları dosyaya yaz", "teşhis için")
         switch(s, "debug_record", "Teşhis kaydı (mesaj kutusu kareleri)",
@@ -1157,7 +1202,8 @@ class App(tk.Tk):
         try:
             for k in ("ref_party", "genie_minutes", "hp_threshold", "hp_seconds", "stop_after_h", "fps",
                       "inv_free", "inv_cols", "inv_rows", "self_hp_pct", "self_mp_pct", "weight_pct", "pots_min",
-                      "stall_min", "tg_summary_min", "tg_repeat_min", "pots_eta_min"):
+                      "stall_min", "tg_summary_min", "tg_repeat_min", "pots_eta_min", "stranger_learn_sec",
+                      "stranger_repeat_min", "stranger_gap_min", "ks_drop_pct", "ks_window_min", "slot_radius"):
                 c[k] = int(str(sv[k].get()).strip() or 0)
             for k in ("sched_start", "sched_stop", "tg_quiet_start", "tg_quiet_end"):
                 v = sv[k].get().strip()
@@ -1171,9 +1217,10 @@ class App(tk.Tk):
             if isinstance(v, tk.BooleanVar):
                 c[k] = bool(v.get())
         for k in ("main_name", "hp_members", "inv_keywords", "game_title", "party_members", "spots", "tg_token", "tg_chat",
-                  "pots_min_each", "pots_every"):
+                  "pots_min_each", "pots_every", "stranger_known", "slots"):
             c[k] = sv[k].get().strip()
         c["valuable_scope"] = sv["valuable_scope"].get()
+        c["stranger_mode"] = sv["stranger_mode"].get()
         c["capture"] = {t: m for m, t in CAPTURE_MODES}.get(sv["capture"].get(), "auto")
         old_auto = self.cfg.get("autostart")
         self.cfg.update(c)                       # aynı sözlük: çalışan takip yeni değerleri hemen görür
@@ -1368,8 +1415,14 @@ class App(tk.Tk):
         if not core.tesseract_version():
             self._warn("Tesseract OCR bulunamadı ya da çalışmıyor. Kur_ve_Baslat.bat'ı tekrar çalıştır.", quiet)
             return False
-        self._spot_commit()
-        self.cfg["spot"] = self._spot_name()
+        if self.cfg.get("spot_auto", True):          # 4.4: Spot boş başlar, slot algılanınca kendiliğinden dolar
+            self._spot_placeholder(False)
+            self.var_spot.set("")
+            self._spot_placeholder(True)
+            self.cfg["spot"] = ""
+        else:
+            self._spot_commit()
+            self.cfg["spot"] = self._spot_name()
         try:
             fr, warn, src, found = grab_game(self.cfg)
         except Exception:
@@ -1427,11 +1480,22 @@ class App(tk.Tk):
                 log_error("durum dosyası", traceback.format_exc())
         return w.tracker
 
-    def stop(self, show=True):
+    def stop(self, show=True, ask=False):
         tr = self._finish_worker()
         if not tr:
             return
         snap = tr.snapshot()
+        # 4.4: fiyatı olmayan eşyaları sor (zamanlayıcı / kapatma gibi kendiliğinden durmalarda sorulmaz)
+        if ask and show and self.cfg.get("price_ask", True):
+            rows = self._unpriced(snap)
+            if rows:
+                try:
+                    if self._ask_prices(rows):
+                        self._items_changed()
+                        tr.update_itemdb(self.itemdb.copy())
+                        snap = tr.snapshot()
+                except Exception:
+                    log_error("fiyat sorma", traceback.format_exc())
         try:
             snap["hours"] = tr.hours_detail()
         except Exception:
@@ -1441,7 +1505,12 @@ class App(tk.Tk):
         self.set_banner("Durduruldu. Rapor hazır.")
         res = self._save_report(tr)
         try:
-            self.history.add(itemdb.session_from_snapshot(snap, self.cfg.get("spot", ""), res[1] if res else ""))
+            segs = snap.get("slots") or []
+            if len(segs) >= 2:                   # 4.4: slot değiştiyse her slot ayrı kayıt (analiz slot bazlı olsun)
+                for g in segs:
+                    self.history.add(itemdb.session_from_slot(snap, g, tr.slot_hours(g), res[1] if res else ""))
+            else:
+                self.history.add(itemdb.session_from_snapshot(snap, self.cfg.get("spot", ""), res[1] if res else ""))
             self._fill_history()
         except Exception:
             log_error("geçmiş", traceback.format_exc())
@@ -1691,7 +1760,7 @@ class App(tk.Tk):
         st = s["state"]
         L = ["KO Takip · %s%s" % (core._hms(s.get("active_sec", 0)), " · DURAKLATILDI" if s.get("paused") else "")]
         if self.cfg.get("spot"):
-            L.append("Spot: %s" % self.cfg["spot"])
+            L.append("Spot: %s%s" % (self.cfg["spot"], " (%s %d, %d)" % s["pos"] if s.get("pos") else ""))
         L.append("Bağlantı: %s" % ("OYUN KAPALI" if st.get("game") else ("KOPTU ❌" if st["dc"] else "bağlı ✅")))
         L.append("Karakter: %s%s" % (s["main"], " — ÖLDÜ ❌" if st["dead"] else " ✅"))
         if s.get("solo"):
@@ -1713,6 +1782,9 @@ class App(tk.Tk):
         L.append("Tahmini kazancın: %s%s" % (core.fmt_coin(s["value_me"]),
                                               " (saatte ~%s)" % core.fmt_coin(s["value_me"] * 3600.0 / act) if act >= 300 else ""))
         L += self._extra_lines(s)
+        if s.get("nearby"):
+            L.append("Yakında: %d kişi%s" % (len(s["nearby"]), " · yabancı: " + ", ".join(s["strangers"])
+                                             if s.get("strangers") else ""))
         if s["active"]:
             L.append("AKTİF UYARI: " + ", ".join(s["active"]))
         return "\n".join(L)
@@ -1805,9 +1877,55 @@ class App(tk.Tk):
             self._sum_base = cur
         return "\n".join(L)
 
-    def _tg_command(self, cmd):
+    def _tg_command(self, cmd, arg=""):
         """Telegram komutları (arka plan iş parçacığından): arayüzü değiştirenler ana iş parçacığına aktarılır."""
         w = self.worker
+        if cmd in ("/pot", "/potlar"):                                   # 4.4
+            if not w:
+                return "Takip çalışmıyor."
+            s = w.tracker.snapshot()
+            p = {k: v for k, v in (s.get("pots") or {}).items() if v is not None}
+            if not p:
+                return "Pot okunamadı (envanter açık mı? 'potlar' klasöründe simge var mı?)"
+            pe = s.get("pots_eta") or {}
+            st = s["state"]
+            L = ["🧪 Potlar" + (" · %d sn önce okundu" % (time.time() - s["pots_t"]) if s.get("pots_t") else "")]
+            for k, v in p.items():
+                L.append("%s %s: %d%s" % ("⚠" if st.get("pot:" + k) else "•", k, v,
+                                          " (~%s yeter)" % core.fmt_eta(pe[k][1]) if pe.get(k) else ""))
+            return "\n".join(L)
+        if cmd in ("/yakin", "/yakın", "/yakindakiler"):                    # 4.4
+            if not w:
+                return "Takip çalışmıyor."
+            s = w.tracker.snapshot()
+            if not s.get("nearby"):
+                return "Yakındakiler listesi okunamadı (sol alttaki 'Location' sekmesi açık mı?)"
+            strange = s.get("strangers") or []
+            L = ["👥 Yakında %d kişi (%d sn önce)" % (len(s["nearby"]), time.time() - (s.get("nearby_t") or time.time()))]
+            L += ["%s %s" % ("❗" if n in strange else "•", n) for n in s["nearby"]]
+            kr = s.get("ks_rate")
+            if kr:
+                L.append("\nSon %d dk: %d mob (normalde ~%d)%s" % (int(self.cfg.get("ks_window_min", 15)), kr[0],
+                                                                  round(kr[1]), " ⚠ KS olabilir" if s["state"].get("ks") else ""))
+            if strange:
+                L.append("\nTanıdıksa: /tanidik %s" % strange[0])
+            return "\n".join(L)
+        if cmd in ("/tanidik", "/tanıdık"):                                 # 4.4
+            if not arg.strip():
+                known = core.split_names(self.cfg.get("stranger_known", ""))
+                return ("Tanıdıklar: %s" % ", ".join(known) if known else "Tanıdık listen boş.") + \
+                    "\nEklemek için: /tanidik Ad  ·  birden çok: /tanidik Ad1, Ad2  ·  yakındaki bütün yabancılar: /tanidik hepsi"
+            if w:
+                added = w.tracker.add_known(arg)
+            else:
+                added = [n for n in (core._clean_name(x) for x in core.split_names(arg)) if len(n) >= 3]
+                cur = core.split_names(self.cfg.get("stranger_known", ""))
+                cur += [n for n in added if not any(core.same_player(n, k) for k in cur)]
+                self.cfg["stranger_known"] = ", ".join(cur)
+            if not added:
+                return "Eklenecek ad yok (şu an yakında yabancı yok ya da ad en az 3 harf olmalı)."
+            self.q.put(("ui", self._known_saved, None))
+            return "✅ Tanıdıklara eklendi: %s — artık uyarı gelmeyecek." % ", ".join(added)
         if cmd in ("/ozet", "/özet", "/summary"):
             return self._summary_text(w.tracker.snapshot(), reset=False) if w else "Takip çalışmıyor."
         if cmd in ("/rapor", "/report"):
@@ -1878,6 +1996,153 @@ class App(tk.Tk):
                     self.add_event("Yeni sürüm %s çıktı: %s" % (tag, core.RELEASES_URL), "info")
                 self.q.put(("ui", show, None))
         threading.Thread(target=job, daemon=True).start()
+
+    def _sync_spot(self):
+        """4.4: takip slotu değiştirdiyse Spot kutusunu güncelle; yeni slot eklendiyse ayarları kaydet."""
+        w = self.worker
+        if not w:
+            return
+        if w.tracker.slots_dirty:
+            w.tracker.slots_dirty = False
+            save_cfg_file(self.cfg)
+            self.cmb_spot.configure(values=self._spot_values())
+            v = getattr(self, "sv", {}).get("slots")
+            if v is not None:
+                v.set(self.cfg.get("slots", ""))
+        cur = self.cfg.get("spot", "")
+        if cur and cur != self._spot_name() and self.focus_get() is not self.cmb_spot:
+            self._spot_placeholder(False)
+            self.var_spot.set(cur)
+
+    def _known_saved(self):
+        """Telegram'dan eklenen tanıdığı ayar dosyasına ve açık ayar ekranına yazar."""
+        save_cfg_file(self.cfg)
+        v = getattr(self, "sv", {}).get("stranger_known")
+        if v is not None:
+            v.set(self.cfg.get("stranger_known", ""))
+
+    # ------------------------------------------------- 4.4: ortak eşya listesi
+    ITEMS_BASE = os.path.join(APP_DIR, "esyalar_sunucu.json")   # son eşitlemedeki sunucu listesi (birleştirme tabanı)
+
+    def _sync_items(self):
+        """Açılışta depodaki esyalar.json'u indirir ve yerel listeye katar (arka planda; hata olursa sessiz)."""
+        if not self.cfg.get("items_sync", True):
+            return
+
+        def job():
+            try:
+                import urllib.request as _ur
+                rq = _ur.Request(core.ITEMS_URL, headers={"User-Agent": "KO-Takip/%s" % core.VERSION})
+                with _ur.urlopen(rq, timeout=15) as r:
+                    data = json.loads(r.read().decode("utf-8-sig"))
+                remote = itemdb.parse_items_json(data)
+            except Exception:
+                return
+            if remote:
+                self.q.put(("ui", lambda: self._apply_items(data, remote), None))
+        threading.Thread(target=job, daemon=True).start()
+
+    def _apply_items(self, data, remote):
+        base = None
+        try:
+            with open(self.ITEMS_BASE, encoding="utf-8") as f:
+                base = itemdb.parse_items_json(json.load(f))
+        except (OSError, ValueError):
+            pass
+        before = json.dumps(self.itemdb.items, sort_keys=True)
+        added, updated = itemdb.merge_remote(self.itemdb, remote, base)
+        if json.dumps(self.itemdb.items, sort_keys=True) != before:
+            self._items_changed()
+        try:
+            with open(self.ITEMS_BASE, "w", encoding="utf-8") as f:
+                json.dump(data, f, ensure_ascii=False, indent=1)
+        except OSError:
+            pass
+        if added or updated:
+            parts = []
+            if added:
+                parts.append("%d yeni eşya (%s%s)" % (len(added), ", ".join(added[:5]), "…" if len(added) > 5 else ""))
+            if updated:
+                parts.append("%d eşya güncellendi (%s%s)" % (len(updated), ", ".join(updated[:5]),
+                                                             "…" if len(updated) > 5 else ""))
+            self.add_event("Ortak eşya listesinden: " + " · ".join(parts), "info")
+
+    # ------------------------------------------------- 4.4: fiyatı olmayan eşyalar
+    def _unpriced(self, s):
+        """Oturumda düşen ama fiyatı olmayan eşyalar: [(ad, adet)] (çoktan aza). Değersizler ve 'sorma' denenler hariç."""
+        skip = {x.lower() for x in core.split_names(self.cfg.get("price_skip", ""))}
+        prices = s.get("prices") or {}
+        cnt = collections.Counter()
+        for _who, ctr in s["items"].items():
+            for label, c in ctr.items():
+                if label != "Coin" and not prices.get(label) and label.lower() not in skip:
+                    cnt[label] += c
+        return cnt.most_common(30)
+
+    def _ask_prices(self, rows):
+        """Fiyat sorma penceresi (modal). Dönüş: değişiklik yapıldıysa True."""
+        win = tk.Toplevel(self)
+        win.title("Fiyatı olmayan eşyalar")
+        win.configure(bg=BG)
+        win.transient(self)
+        tk.Label(win, text="Bu oturumda düşen ama fiyatı olmayan eşyalar", bg=BG, fg=FG,
+                 font=ui.font(12, "bold")).pack(anchor="w", padx=14, pady=(12, 2))
+        tk.Label(win, text="Fiyat: 50000, 50k, 1.5m gibi · boş = sonra sor · 0 = fiyatsız kalsın, bir daha sorma\n"
+                           "Değersiz: sayılmaz, rapora ve drop listesine girmez",
+                 bg=BG, fg=MUTED, font=ui.font(9), justify="left").pack(anchor="w", padx=14, pady=(0, 8))
+        box = tk.Frame(win, bg=PANEL)
+        box.pack(fill="both", expand=True, padx=14)
+        ents = []
+        for i, (name, c) in enumerate(rows):
+            tk.Label(box, text=name, bg=PANEL, fg=FG, anchor="w", font=ui.font(10)).grid(row=i, column=0, sticky="w",
+                                                                                         padx=(10, 6), pady=2)
+            tk.Label(box, text="×%d" % c, bg=PANEL, fg=MUTED, font=ui.font(9)).grid(row=i, column=1, padx=6)
+            pv, jv = tk.StringVar(), tk.BooleanVar(value=False)
+            self._entry(box, pv, 12).grid(row=i, column=2, padx=6, pady=2)
+            tk.Checkbutton(box, text="değersiz", variable=jv, bg=PANEL, fg=FG, selectcolor=PANEL,
+                           activebackground=PANEL, activeforeground=FG).grid(row=i, column=3, padx=(6, 10))
+            ents.append((name, pv, jv))
+        res = {"changed": False}
+
+        def save():
+            skip = core.split_names(self.cfg.get("price_skip", ""))
+            todo = []
+            for name, pv, jv in ents:
+                txt = pv.get().strip()
+                try:
+                    price = itemdb.parse_price(txt) if txt else None
+                except ValueError as e:
+                    messagebox.showerror("KO Takip", str(e), parent=win)
+                    return
+                todo.append((name, price, jv.get()))
+            for name, price, junk in todo:
+                prev = self.itemdb.items.get(name, {})
+                if junk:
+                    self.itemdb.set(name, prev.get("price", 0), False, prev.get("aliases"), junk=True)
+                elif price:
+                    self.itemdb.set(name, price, prev.get("valuable", False), prev.get("aliases"))
+                elif price == 0:
+                    if name not in self.itemdb.items:
+                        self.itemdb.set(name, 0, False)
+                    if name.lower() not in {x.lower() for x in skip}:
+                        skip.append(name)
+                else:
+                    continue
+                res["changed"] = True
+            self.cfg["price_skip"] = ", ".join(skip)
+            save_cfg_file(self.cfg)
+            win.destroy()
+
+        row = tk.Frame(win, bg=BG)
+        row.pack(fill="x", padx=14, pady=12)
+        self._btn(row, "Kaydet ve rapora geç", save, bg="#2f9e5a", bold=True).pack(side="left")
+        self._btn(row, "Atla", win.destroy).pack(side="left", padx=8)
+        win.bind("<Return>", lambda e: save())
+        win.bind("<Escape>", lambda e: win.destroy())
+        win.grab_set()
+        win.focus_set()
+        self.wait_window(win)
+        return res["changed"]
 
     def _open_releases(self):
         try:
@@ -2146,6 +2411,7 @@ class App(tk.Tk):
     def _refresh(self, s, force=False):
         self.last_snap = s
         d = s["dbg"]
+        self._sync_spot()
         overlap = self._overlap_region() if d.get("source") == "ekran" else None
         if self.worker:
             self._running_banner(d.get("source"), d.get("warn"))
