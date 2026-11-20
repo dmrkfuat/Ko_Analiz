@@ -6,7 +6,7 @@ import os, re, sys, json, time, difflib, datetime, html, collections, threading
 import numpy as np
 import cv2
 
-VERSION = "4.6.1"
+VERSION = "4.6.2"
 FROZEN = getattr(sys, "frozen", False)
 # Ayarlar, raporlar, geçmiş: exe'nin / betiğin yanında. Gömülü dosyalar (Tesseract): exe'nin içinde.
 APP_DIR = os.path.dirname(os.path.abspath(sys.executable if FROZEN else __file__))
@@ -77,7 +77,7 @@ DEFAULT_CONFIG = {
     # potlar: 'potlar' klasöründeki simgeler (ör. '1920 MP.png') envanterde otomatik aranır, adetleri okunur
     "pots_enabled": True, "pots_min": 0,                             # diğer potlar bu sayıya inince (0 = sadece göster)
     # 4.3: pot başına eşik (bu sayıya inince uyar); yazılmayanlar için pots_min. 4.4: 480 MP gibi diğerleri sadece gösterilir
-    "pots_min_each": "1920 MP=20, 720 HP=20, Wolf=10, Genie=1",
+    "pots_min_each": "1920 MP+1920 MP DC=20, 720 HP=20, Wolf=10, Genie=1",   # 4.6.2: 'A+B=20' toplam eşik
     "pots_every": "Wolf=2, Genie=120",      # 4.3: bir kullanımın süresi (dk): kalan süre = adet × süre (ölçmeye gerek yok)
     "pots_eta_min": 30,            # 4.3: bir pot bu kadar dakika içinde bitecekse önceden uyar (0 = kapalı)
     # 4.3: açılışta yeni sürüm var mı bak
@@ -262,6 +262,9 @@ def load_config(path):
     # 4.4: eski varsayılan pot eşikleri (her pot 20'de uyarıyordu, 480 MP dahil) -> yalnızca 1920 MP / 720 HP
     if user.get("pots_min") == 20 and (user.get("pots_min_each") or "").replace(" ", "") in ("", "Wolf=10,Genie=1"):
         cfg["pots_min"] = 0
+        cfg["pots_min_each"] = DEFAULT_CONFIG["pots_min_each"]
+    # 4.6.2: iki çeşit 1920 MP (düşen / satın alınan 'DC'): eski varsayılan -> toplam eşik
+    if (cfg.get("pots_min_each") or "").replace(" ", "") == "1920MP=20,720HP=20,Wolf=10,Genie=1":
         cfg["pots_min_each"] = DEFAULT_CONFIG["pots_min_each"]
     return cfg
 
