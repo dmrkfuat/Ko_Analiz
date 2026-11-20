@@ -90,6 +90,7 @@ git push
 | `capture.py` | Oyun penceresinden görüntü alma (WGC / PrintWindow / ekran) |
 | `ko_telegram.py` | Telegram gönderim kuyruğu ve komut dinleme |
 | `itemdb.py` | Eşya listesi (`esyalar.json`) ve oturum geçmişi |
+| `ko_piyasa.py` | Oyun pazarından eşya fiyatı (enucuzgb.com): tekilleştirme, uç değer atma, medyan, önbellek |
 | `analiz.py` | Geçmişten slot karşılaştırması, drop şansı, gün / hafta özeti ve haftalık grafik (arayüzden bağımsız) |
 | `ko_fiyat_pr.py` | Fiyat değişikliklerini depoya PR olarak gönderme |
 | `ui.py`, `tray.py` | Görsel bileşenler, sistem tepsisi |

@@ -263,4 +263,5 @@ def session_from_snapshot(s, spot, report_base):
         "hours": s.get("hours") or [],
         "prices": {k: v for k, v in (s.get("prices") or {}).items()},
         "pot_cost": s.get("pot_cost", 0), "pots_used": dict(s.get("pots_used") or {}),
+        "pot_prices": dict(s.get("pot_prices") or {}),
     }

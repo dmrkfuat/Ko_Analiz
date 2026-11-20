@@ -9,6 +9,9 @@ durum.json
 durum.json.tmp
 # 4.4: son eşitlemedeki ortak eşya listesi (birleştirme tabanı; her bilgisayarda kendisi oluşur)
 esyalar_sunucu.json
+# 4.6.4: pazar fiyatlari onbellegi (her bilgisayarda kendisi olusur)
+piyasa.json
+piyasa.json.tmp
 yakalama_teshis.txt
 hata_kaydi.txt
 hata_kaydi.txt.eski

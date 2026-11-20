@@ -56,6 +56,7 @@ class Tracker(object):
         self.nearby_reader = detectors.NearbyReader()      # 4.4
         self.slots_dirty = False                           # 4.4: yeni slot eklendi -> arayüz ayarı kaydetsin
         self.pot_reader = None                  # 4.2: ilk kullanımda yüklenir (potlar klasörü)
+        self.market_prices = {}                 # 4.6.4: takip başında alınan pazar fiyatları {'genie': 4280000}
         self.reset()
         self._rec_n = 0
         self._rec_dir = None
@@ -672,8 +673,11 @@ class Tracker(object):
             self.pot_use_log.append((time.time(), name, n))
 
     def pot_prices(self):
-        """4.6: Ayarlardaki pot fiyatları {'1920 mp': 1500, ...}."""
-        return core.parse_thresholds(self.cfg.get("pots_price", ""))
+        """4.6: pot fiyatları {'1920 mp': 1500, ...}. 4.6.4: pazar fiyatları (takip başında sabitlenir) +
+        ayardaki fiyatlar (elle yazılan önceliklidir)."""
+        pr = dict(self.market_prices or {})
+        pr.update(core.parse_thresholds(self.cfg.get("pots_price", "")))
+        return pr
 
     def pot_cost(self, a=None, b=None):
         """Harcanan potların değeri (a-b zaman aralığında; verilmezse tamamı)."""
@@ -1396,7 +1400,7 @@ class Tracker(object):
                 "last_gain": self.last_gain_t, "self": dict(self.self_st), "weight": self.weight,
                 "pots": dict(self.pots), "pots_t": self.pots_t,
                 # 4.6: pot masrafı ve net kazanç (yalnızca senin potların, senin kazancından düşülür)
-                "pots_used": dict(self.pots_used), "pot_cost": self.pot_cost(),
+                "pots_used": dict(self.pots_used), "pot_cost": self.pot_cost(), "pot_prices": self.pot_prices(),
                 "net_me": value.get(main, 0) - self.pot_cost(),
                 # 4.4
                 "nearby": list(self.nearby), "nearby_t": self.nearby_t, "strangers": list(self.strangers),

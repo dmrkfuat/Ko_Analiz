@@ -4,7 +4,7 @@ Knight Online için **ekran okuyan** drop / uyarı takipçisi (Windows).
 Oyun penceresini Windows Graphics Capture ile okur, yazıları Tesseract OCR ile çözer.
 **Oyuna dokunmaz:** belleğe erişmez, tuşa basmaz, paket göndermez; yalnızca ekrana bakar.
 
-Sürüm: **4.6.3**
+Sürüm: **4.6.4**
 
 ## Neler yapar?
 
@@ -14,7 +14,7 @@ Sürüm: **4.6.3**
 - Kesilen mob sayısı (tahmini; her `Picked up X Coins` satırı bir mob) ve mob adı.
 - Drop oranları: "her ~7 mobda 1" (drop listesinde ve raporda).
 - Saatlik hız, oturum geçmişi, spotlara göre karşılaştırma ve analiz grafikleri.
-- **Net kazanç:** pot ve Genie (Spirit of Genie, Genie Hammer) fiyatlarını yazarsan harcananlar (okunan adedin azalmasından) kazançtan düşülür.
+- **Net kazanç:** pot ve Genie (Spirit of Genie, Genie Hammer) fiyatlarını yazarsan harcananlar (okunan adedin azalmasından) kazançtan düşülür. Genie fiyatları oyun pazarındaki ilanlardan da alınabilir (Ayarlar > Pazar sunucusu; medyan, uç değerler atılır).
 - **Slot karşılaştırması:** slot başına mob / coin / drop / kazanç / pot / net kazanç (saatlik), KS uyarısı ve en iyi saat.
 - **Drop şansı:** mob başına her eşya kaç mobda bir ve ne sıklıkla düşüyor.
 - TXT / HTML / CSV rapor.
@@ -36,7 +36,7 @@ Sürüm: **4.6.3**
 - Gün sonu özeti ve pazartesi haftalık grafikli özet (program o saatte kapalıysa açılınca gelir).
 - Sessiz saatler: bu aralıkta sadece kritik uyarılar (ölüm, DC, oyun kapanması, kendi canın) sesli gelir.
 - Süren kritik uyarı için hatırlatma.
-- Komutlar: `/durum` `/goruntu` (`/ss`, takip kapalıyken de) `/pot` `/yakin` `/tanidik Ad` `/ozet` `/gun` `/dun` `/hafta` `/rapor` `/duraklat` `/devam` `/yardim`.
+- Komutlar: `/durum` `/goruntu` (`/ss`, takip kapalıyken de) `/pot` `/yakin` `/tanidik Ad` `/ozet` `/gun` `/dun` `/hafta` `/fiyat` `/rapor` `/duraklat` `/devam` `/yardim`.
 
 **Slot (spot) algılama**
 - Sol üstteki konumdan kestiğin slot bulunur, Spot kutusu kendiliğinden dolar; slot değişince olay listesine yazılır.

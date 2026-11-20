@@ -1,5 +1,13 @@
-KO TAKIP v4.6.3 - kullanim
+KO TAKIP v4.6.4 - kullanim
 ==========================
+
+4.6.4
+- GENIE FIYATI PAZARDAN: Ayarlar > Karakter durumu > 'Pazar sunucusu'na sunucunu yaz (or. CARNAC).
+  Spirit of Genie ve Genie Hammer'in coin fiyati oyun pazarindaki satis ilanlarindan (enucuzgb.com, oturum
+  acmadan) hesaplanir: ayni saticinin ayni fiyatli ilanlari teke indirilir, uc degerler (tuzak 800K, 7M gibi)
+  atilir, kalanlarin medyani (ya da ortalamasi) alinir. 6 saatte bir yenilenir; site cevap vermezse son bilinen
+  fiyat kalir. Takip basindaki fiyat o oturum icin sabitlenir (gecmise de yazilir). 'Pot fiyatlari'na elle
+  yazdigin fiyat onceliklidir. Telegram: /fiyat.
 
 4.6.3
 - GENIE MASRAFI: 'Genie Hammer' simgesi eklendi; Genie (Spirit of Genie) ve Genie Hammer da potlar gibi

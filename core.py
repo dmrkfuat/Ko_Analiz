@@ -6,7 +6,7 @@ import os, re, sys, json, time, difflib, datetime, html, collections, threading
 import numpy as np
 import cv2
 
-VERSION = "4.6.3"
+VERSION = "4.6.4"
 FROZEN = getattr(sys, "frozen", False)
 # Ayarlar, raporlar, geçmiş: exe'nin / betiğin yanında. Gömülü dosyalar (Tesseract): exe'nin içinde.
 APP_DIR = os.path.dirname(os.path.abspath(sys.executable if FROZEN else __file__))
@@ -112,6 +112,12 @@ DEFAULT_CONFIG = {
     "dry_enabled": True,           # değerli drop normalden çok uzun süredir gelmediyse bildir
     "dry_value": 100000,           # 'değerli' sayılan fiyat (değerli işaretliler her zaman sayılır)
     "dry_mult": 3,                 # normal aralığın kaç katı geçince
+    # 4.6.4: fiyatı sabit olmayan eşyaların (Genie) coin fiyatı oyun pazarındaki ilanlardan (enucuzgb.com)
+    "market_enabled": True,
+    "market_server": "",           # oyun sunucusu (ör. CARNAC); boşsa pazara bakılmaz
+    "market_items": "Genie=Spirit of Genie, Genie Hammer=Genie Hammer",   # Potlar'daki ad=pazardaki ad
+    "market_mode": "medyan",       # 'medyan' ya da 'ortalama' (uç değerler atıldıktan sonra)
+    "market_hours": 6,             # kaç saatte bir yenilensin
     "price_pr_token": "",          # git.uxidee.com'dan 'repository' yetkili token (bu dosya git'e gönderilmez)
     # 4.2: takılma uyarısı (X dk coin/drop gelmezse)
     "stall_enabled": True, "stall_min": 10,
@@ -248,6 +254,9 @@ def load_config(path):
         cfg["dry_mult"] = max(2, min(10, int(cfg["dry_mult"])))
     except (TypeError, ValueError):
         cfg["dry_value"], cfg["dry_mult"] = 100000, 3
+    if cfg.get("market_mode") not in ("medyan", "ortalama"):           # 4.6.4
+        cfg["market_mode"] = "medyan"
+    cfg["market_hours"] = max(1, min(48, cfg["market_hours"]))
     cfg["stall_min"] = max(2, min(120, cfg["stall_min"]))
     cfg["tg_summary_min"] = max(0, min(720, cfg["tg_summary_min"]))
     cfg["tg_repeat_min"] = max(0, min(120, cfg["tg_repeat_min"]))
