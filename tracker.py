@@ -156,6 +156,9 @@ class Tracker(object):
             self._near_last = 0.0                              # son yabancı uyarısının zamanı
             self.kill_times = collections.deque(maxlen=30000)  # KS / slot: kesilen her mobun zamanı
             self.coin_log = collections.deque(maxlen=30000)    # 4.4: (zaman, coin) — slot bazlı kazanç
+            # 4.5: partide coin ortak — senin aldığın her coini her üye de alır
+            self.coins_shared = 0                              # partideyken aldığın coin (her üyeye de yazılır)
+            self.party_keys = []                               # parti tablosundaki üyeler (sen hariç)
             # 4.4: slot (spot) algılama
             self.pos = None                                    # son okunan (bölge, x, y)
             self._pos_hist = collections.deque(maxlen=400)     # (zaman, bölge, x, y)
@@ -400,6 +403,8 @@ class Tracker(object):
                 self._gain_back()
             if kind == "coin":
                 self.coin_log.append((time.time(), p[1]))
+                if self.party_known():
+                    self.coins_shared += p[1]
                 self.hourly_coin[h] += p[1]
                 self.coins += p[1]
                 self.coin_lines += 1
@@ -889,7 +894,8 @@ class Tracker(object):
                 if a <= t < b and not self.itemdb.junk(label):
                     items[who][label] += 1
             val_main = coins + sum(c * prices.get(l, 0) for l, c in items.get(main, {}).items())
-            val_all = coins + sum(c * prices.get(l, 0) for ctr in items.values() for l, c in ctr.items())
+            share = (self.coins_shared / float(self.coins)) * max(1, len(self.party_keys)) if self.coins else 0
+            val_all = coins * (1 + share) + sum(c * prices.get(l, 0) for ctr in items.values() for l, c in ctr.items())
             out.append({"name": g["name"], "start": a, "end": b, "sec": int(act * (b - a) / total),
                         "zone": g["zone"], "x": g["x"], "y": g["y"], "kills": kills, "coins": coins,
                         "items": {w: dict(c) for w, c in items.items()}, "value_main": val_main, "value_total": val_all})
@@ -1054,7 +1060,14 @@ class Tracker(object):
         with self.lock:
             self._apply_manual()
             if idx:
-                self.names.add_party([idx[k] for k in sorted(idx)])
+                keys = self.names.add_party([idx[k] for k in sorted(idx)])
+                # 4.5: tablonun tamamı okunduysa (her satır bir kişi) parti üyeleri = bu satırlar (sen hariç)
+                if keys and n == len(idx) == len(keys) and n >= 2:
+                    mk = self.main_key[1] if self.main_key else None
+                    me = self.main_display()
+                    pk = [k for k in keys if k != mk and not core.same_player(self.names.display(("p", k)), me)]
+                    if len(pk) == n - 1:
+                        self.party_keys = pk
             self.party_hist.append(n)
             self.dbg["board"] = n
             h = list(self.party_hist)
@@ -1236,14 +1249,26 @@ class Tracker(object):
                         unknown.add(label)
             prices = {n: v["price"] for n, v in self.itemdb.items.items() if v.get("price")}
             items = collections.OrderedDict((n, c) for n, c in items.items() if c or n == main)
+            # 4.5: partide coin ortak: tablodaki her üyeye senin partideyken aldığın coin de yazılır
+            members = [self.names.display(("p", k)) for k in self.party_keys] if self.coins_shared else []
+            for m in members:
+                items.setdefault(m, collections.Counter())
             value = {n: sum(c * prices.get(i, 0) for i, c in ctr.items()) for n, ctr in items.items()}
             value[main] = value.get(main, 0) + self.coins
+            for m in members:
+                value[m] = value.get(m, 0) + self.coins_shared
+            size = max(self.ref, self.party_now or 0) if self.party_known() else 1
+            # tabloda adı okunamayan üyeler de coin alır: toplam = herkesin değeri + adsız üyelerin coini
+            unnamed = max(0, size - 1 - len(members)) if self.coins_shared else 0
             me = self.genie.get(main)
             return {
                 "version": self.version, "main": main, "coins": self.coins,
                 "coin_lines": self.coin_lines, "coin_bad": self.coin_bad,
                 "items": items, "unknown": unknown, "prices": prices,
-                "value": value, "value_total": sum(value.values()), "value_me": value.get(main, 0),
+                "value": value, "value_total": sum(value.values()) + unnamed * self.coins_shared,
+                "value_me": value.get(main, 0),
+                "coins_shared": self.coins_shared, "party_members": members, "party_size": size,
+                "coins_party": self.coins + self.coins_shared * (len(members) + unnamed),
                 "state": dict(self.state), "active": self.active_alarms(),
                 "party_now": self.party_now, "ref": self.ref, "party_hp": [dict(m) for m in self.party_hp],
                 "genie": {k: dict(v) for k, v in self.genie.items()}, "my_genie": dict(me) if me else None,

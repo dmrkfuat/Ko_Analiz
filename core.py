@@ -6,7 +6,7 @@ import os, re, sys, json, time, difflib, datetime, html, collections, threading
 import numpy as np
 import cv2
 
-VERSION = "4.4"
+VERSION = "4.5"
 FROZEN = getattr(sys, "frozen", False)
 # Ayarlar, raporlar, geçmiş: exe'nin / betiğin yanında. Gömülü dosyalar (Tesseract): exe'nin içinde.
 APP_DIR = os.path.dirname(os.path.abspath(sys.executable if FROZEN else __file__))
@@ -100,6 +100,9 @@ DEFAULT_CONFIG = {
     "items_sync": True,            # açılışta depodaki ortak esyalar.json'dan yeni eşya / fiyatları al
     "price_ask": True,             # takip bitince fiyatı olmayan eşyaları sor
     "price_skip": "",              # 'fiyatı 0 kalsın, sorma' denen eşyalar (virgülle)
+    # 4.5: fiyat değişikliklerini depoya PR olarak gönder (takip bitince / kapanırken)
+    "price_pr": False,
+    "price_pr_token": "",          # git.uxidee.com'dan 'repository' yetkili token (bu dosya git'e gönderilmez)
     # 4.2: takılma uyarısı (X dk coin/drop gelmezse)
     "stall_enabled": True, "stall_min": 10,
     # 4.2: Telegram ekleri
@@ -608,6 +611,7 @@ class NameBook(object):
         """rows: parti tablosundaki her satır için o satırın okunan yazımları (liste).
         Aynı satırın farklı okumaları aynı kişiye; farklı satırlar farklı kişilere gider."""
         used = set()
+        keys = []
         for spells in rows:
             if isinstance(spells, str):
                 spells = [spells]
@@ -630,6 +634,8 @@ class NameBook(object):
             for sp in spells:
                 self.party.add(sp, key)
             used.add(key)
+            keys.append(key)
+        return keys                                  # 4.5: satır satır kişi anahtarları
 
     def add_main(self, name, fixed=False):
         nm = _clean_name(name)
@@ -985,6 +991,9 @@ def report_rows(s):
         rows = []
         if n == s["main"] and s["coins"]:
             rows.append(("Coin", fmt_coin(s["coins"]), False, s["coins"]))
+        elif n in (s.get("party_members") or []) and s.get("coins_shared"):
+            # 4.5: partide coin ortak: senin aldığın kadarını o da alır
+            rows.append(("Coin", fmt_coin(s["coins_shared"]), False, s["coins_shared"]))
         ctr = s["items"].get(n, collections.Counter())
         for item, c in sorted(ctr.items(), key=lambda x: (-x[1], x[0])):
             rows.append((item, str(c), item in s["unknown"], c * prices.get(item, 0)))
@@ -1047,6 +1056,8 @@ def build_report(t):
         if dur >= 300:
             v += "  (saatte ~%s)" % fmt_coin(me * 3600.0 / dur)
         v += "   · parti toplamı: %s" % fmt_coin(s["value_total"])
+        if s.get("party_size", 1) > 1:
+            v += " (%d kişi, coin ortak)" % s["party_size"]
         lines.append(v)
     kl = kills_line(s, dur)
     if kl:
@@ -1064,7 +1075,9 @@ def build_report(t):
         if not rows:
             lines.append("   (drop yok)")
         for label, val, unk, v in rows:
-            if label == "Coin":
+            if label == "Coin" and n != s["main"]:
+                lines.append("   %s Coin   (partide ortak: senin aldığın kadar)" % val)
+            elif label == "Coin":
                 extra = "%d satır" % s["coin_lines"]
                 if fmt_coin(s["coins"]) != str(s["coins"]):
                     extra = "%s · %s" % (fmt_int(s["coins"]), extra)

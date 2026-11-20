@@ -4,7 +4,7 @@ Knight Online için **ekran okuyan** drop / uyarı takipçisi (Windows).
 Oyun penceresini Windows Graphics Capture ile okur, yazıları Tesseract OCR ile çözer.
 **Oyuna dokunmaz:** belleğe erişmez, tuşa basmaz, paket göndermez; yalnızca ekrana bakar.
 
-Sürüm: **4.4**
+Sürüm: **4.5**
 
 ## Neler yapar?
 
@@ -39,6 +39,10 @@ Sürüm: **4.4**
 **Eşya fiyatları**
 - Açılışta depodaki ortak `esyalar.json` indirilir: yeni eşyalar ve değişen fiyatlar gelir, senin değiştirdiklerin korunur.
 - Takip bitince fiyatı olmayan eşyalar sorulur; girdiğin fiyatlar `esyalar.json`'a yazılır.
+- İstersen fiyat değişikliklerin takip bitince / program kapanırken depoya **otomatik PR** olarak gider (Ayarlar → Sistem, `repository` yetkili token).
+
+**Parti**
+- Partide coin ortak: senin aldığın coin her üyenin kazancına da yazılır, parti toplamı coin × kişi sayısı + eşyalar.
 
 **Güncelleme:** açılışta yeni sürüm varsa üstte bildirim çıkar, tıklayınca indirme sayfası açılır.
 
@@ -77,6 +81,7 @@ Pot slotunun ekran görüntüsünü (rakam dahil, yaklaşık 45×45 piksel) `pot
 | `core.py` | Ayarlar, OCR, satır çözme, raporlar |
 | `capture.py` | Oyun penceresi yakalama (WGC / PrintWindow / ekran) |
 | `ko_telegram.py` | Telegram Bot API (ek kütüphane yok) |
+| `ko_fiyat_pr.py` | Fiyat değişikliklerini depoya PR olarak gönderme (Forgejo API) |
 | `itemdb.py` | Eşya listesi ve oturum geçmişi |
 | `ui.py`, `tray.py` | Arayüz bileşenleri, sistem tepsisi |
 | `esyalar.json` | Eşya adları, fiyatlar, değerli / değersiz işaretleri |
