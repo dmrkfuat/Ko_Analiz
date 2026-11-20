@@ -720,20 +720,20 @@ class Tracker(object):
                 n = self._pot_confirm(name, v)
                 if n is not None:
                     accepted[name] = n
-            # 4.6.3: biten eşyanın slotu envanterden kalkar (ör. son Genie Hammer). Envanter açıkken (başka potlar
-            # okunuyor) simgesi art arda 3 okumadır (~30 sn) hiç görünmeyen pot 0 sayılır; son 1-2 adet harcama
-            # sayılır, büyük sayıdan 0'a düşüş (ör. imleç simgenin üstünde) sıçrama kuralıyla 3 okuma daha bekler.
-            found = getattr(self.pot_reader, "found", None)
-            if found is not None:
+            # 4.6.3: biten eşyanın slotu envanterden kalkar (ör. son Genie Hammer): 0 sayılır, son adetler harcama.
+            # 4.6.7: yalnızca son görüldüğü slot gerçekten BOŞSA (art arda 2 okuma, ~20 sn). Slotun üstü örtülüyse
+            # (araç ipucu, başka pencere) eski değer kalır (4.6.3-4.6.6'da '0 kaldı' diye yanlış uyarıyordu).
+            gone = getattr(self.pot_reader, "gone", None)
+            if gone is not None:
                 for name in res:
-                    if name in found:
-                        self._pot_absent[name] = 0
-                    elif self.pots.get(name):
+                    if name in gone and self.pots.get(name):
                         self._pot_absent[name] += 1
-                        if self._pot_absent[name] >= 3:
+                        if self._pot_absent[name] >= self.POT_GONE_READS:
                             n = self._pot_confirm(name, 0)
                             if n is not None:
                                 accepted[name] = n
+                    else:
+                        self._pot_absent[name] = 0
             self.pots_t = time.time()
             self.version += 1
             for name, n in accepted.items():
@@ -762,6 +762,8 @@ class Tracker(object):
             self._pot_groups(each, accepted, every, eta_min, now)
             self.state["pot"] = any(v for k, v in self.state.items() if k.startswith("pot:"))
 
+    POT_GONE_READS = 2          # 4.6.7: slotu art arda bu kadar okuma boş olan pot bitti sayılır (~10 sn'de bir okunur)
+
     def _pot_groups(self, each, accepted, every, eta_min, now):
         """4.6.2: toplam eşik, ör. '1920 MP+1920 MP DC=20': grubun TOPLAMI eşiğin altına inince uyar (aynı işi
         gören iki farklı pot). Envanter açıkken simgesi art arda 3 karede hiç görünmeyen grup potu bitmiş sayılır (0)."""
@@ -773,7 +775,7 @@ class Tracker(object):
             members = [byl.get(m.strip(), m.strip()) for m in gk.split("+") if m.strip()]
             if not any(m in accepted for m in members):
                 continue                                    # grubun hiçbir potu bu karede okunmadı (envanter kapalı)
-            vals = {m: 0 if self._pot_absent[m] >= 3 else (self.pots.get(m) or 0) for m in members}
+            vals = {m: 0 if self._pot_absent[m] >= self.POT_GONE_READS else (self.pots.get(m) or 0) for m in members}
             total = sum(vals.values())
             label = " + ".join(members)
             key = "pot:" + "+".join(members)

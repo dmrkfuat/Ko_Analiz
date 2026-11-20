@@ -1,5 +1,11 @@
-KO TAKIP v4.6.6 - kullanim
+KO TAKIP v4.6.7 - kullanim
 ==========================
+
+4.6.7
+- DUZELTME: sohbet / log kutusu, arac ipucu ya da baska bir pencere envanterin alt sirasini ortunce potlar
+  '0 kaldi' sayilip yanlis 'POT AZALDI' uyarisi geliyordu (4.6.3-4.6.6). Artik bir pot ancak son gorundugunde
+  yaninda olan potlarin HEPSI yine gorunurken yalniz onun slotu bos kalirsa (art arda 2 okuma, ~20 sn) bitti
+  sayilir. Birden cok pot birlikte kaybolursa (ortulduyse) son okunan degerler kalir.
 
 4.6.6
 - TELEGRAM'DA MASRAF DOKUMU: bitis ozeti, /durum ve saatlik ozette harcananlar tek tek yazilir:
