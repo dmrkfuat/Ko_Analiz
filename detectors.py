@@ -578,6 +578,8 @@ class PotReader(object):
     def __init__(self, dirs):
         self.tpl = collections.OrderedDict()        # ad -> (anahtar_parça, kx, ky, h, w)
         self.last = {}                              # ad -> son bulunan konum (simge sol üstü)
+        self.seen_with = {}                         # 4.6.7: ad -> son bulunduğu karede yanında bulunan potlar
+        self.found, self.gone = set(), set()
         for d in dirs:
             if not d or not os.path.isdir(d):
                 continue
@@ -620,6 +622,7 @@ class PotReader(object):
         """{ad: adet | None (görünmüyor)}"""
         out = collections.OrderedDict()
         self.found = set()                          # 4.6.2: bu karede simgesi bulunan potlar (rakamı okunamasa da)
+        self.gone = set()                           # 4.6.7: son görüldüğü slot artık BOŞ olan potlar (bitti)
         for name, (_key, _kx, _ky, h, w) in self.tpl.items():
             pos = self._locate(frame, name)
             if pos is None:
@@ -637,7 +640,28 @@ class PotReader(object):
                     v = c[0][0]
                     break
             out[name] = v
+        # 4.6.7: bitti = son görüldüğünde yanında görünen potların HEPSİ şimdi yine görünüyor (envanter açık ve
+        # örtülü değil), yalnız bu potun slotu boş. Birden çok pot birlikte kaybolduysa (sohbet kutusu / araç ipucu /
+        # başka pencere örttü) hiçbiri bitti sayılmaz.
+        for name in self.tpl:
+            if name in self.found:
+                self.seen_with[name] = self.found - {name}
+            elif name in self.last:
+                comp = self.seen_with.get(name) or set()
+                if comp and comp <= self.found and self.slot_empty(frame, name):
+                    self.gone.add(name)
         return out
+
+    def slot_empty(self, frame, name):
+        """4.6.7: potun son görüldüğü slot boş mu (koyu, düz). Üstü örtülüyse (araç ipucu, başka pencere,
+        imleç) ya da envanter kaymışsa boş sayılmaz: yanlışlıkla 'bitti' denmesin."""
+        ox, oy = self.last[name]
+        h, w = self.tpl[name][3], self.tpl[name][4]
+        c = frame[max(0, oy + int(h * 0.2)):oy + int(h * 0.8), max(0, ox + int(w * 0.2)):ox + int(w * 0.8)]
+        if c.size == 0 or c.shape[0] < 5 or c.shape[1] < 5:
+            return False
+        g = cv2.cvtColor(c, cv2.COLOR_BGR2GRAY) if c.ndim == 3 else c
+        return float(g.mean()) < 22 and float(g.std()) < 5
 
 
 # ------------------------------------------------- 4.4: yakındaki oyuncular
