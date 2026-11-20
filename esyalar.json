@@ -916,6 +916,13 @@
    "valuable": false,
    "junk": false,
    "aliases": []
+  },
+  {
+   "name": "Golden Goblet",
+   "price": 250,
+   "valuable": false,
+   "junk": false,
+   "aliases": []
   }
  ]
 }
