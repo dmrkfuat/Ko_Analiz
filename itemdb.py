@@ -241,6 +241,7 @@ def session_from_slot(s, g, hours, report_base):
         "hours": hours, "prices": {k: v for k, v in (s.get("prices") or {}).items()},
         "slot_pos": [g.get("zone"), g.get("x"), g.get("y")],
         "pot_cost": g.get("pot_cost", 0),
+        "pots_used": dict(g.get("pots_used") or {}), "pot_prices": dict(s.get("pot_prices") or {}),   # 4.6.6
     }
 
 

@@ -679,6 +679,14 @@ class Tracker(object):
         pr.update(core.parse_thresholds(self.cfg.get("pots_price", "")))
         return pr
 
+    def pots_used_between(self, a, b):
+        """4.6.6: [a, b) aralığında harcanan adetler {pot adı: adet} (slot kaydı için)."""
+        out = collections.Counter()
+        for t, k, n in self.pot_use_log:
+            if a <= t < b:
+                out[k] += n
+        return dict(out)
+
     def pot_cost(self, a=None, b=None):
         """Harcanan potların değeri (a-b zaman aralığında; verilmezse tamamı)."""
         pr = self.pot_prices()
@@ -978,7 +986,7 @@ class Tracker(object):
             share = (self.coins_shared / float(self.coins)) * max(1, len(self.party_keys)) if self.coins else 0
             val_all = coins * (1 + share) + sum(c * prices.get(l, 0) for ctr in items.values() for l, c in ctr.items())
             out.append({"name": g["name"], "start": a, "end": b, "sec": int(act * (b - a) / total),
-                        "pot_cost": self.pot_cost(a, b),
+                        "pot_cost": self.pot_cost(a, b), "pots_used": self.pots_used_between(a, b),
                         "zone": g["zone"], "x": g["x"], "y": g["y"], "kills": kills, "coins": coins,
                         "items": {w: dict(c) for w, c in items.items()}, "value_main": val_main, "value_total": val_all})
         return out

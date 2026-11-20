@@ -4,7 +4,7 @@ Knight Online için **ekran okuyan** drop / uyarı takipçisi (Windows).
 Oyun penceresini Windows Graphics Capture ile okur, yazıları Tesseract OCR ile çözer.
 **Oyuna dokunmaz:** belleğe erişmez, tuşa basmaz, paket göndermez; yalnızca ekrana bakar.
 
-Sürüm: **4.6.5**
+Sürüm: **4.6.6**
 
 ## Neler yapar?
 
@@ -32,7 +32,7 @@ Sürüm: **4.6.5**
 
 **Telegram**
 - Uyarılar ve değerli drop'lar ekran görüntüsüyle gelir.
-- Saatlik özet, takip bitince özet.
+- Saatlik özet, takip bitince özet; ikisinde ve `/durum`'da masraf dökümü (Genie 2 × 421K = 842K …, toplam masraf, net kazanç).
 - Gün sonu özeti ve pazartesi haftalık grafikli özet (program o saatte kapalıysa açılınca gelir).
 - Sessiz saatler: bu aralıkta sadece kritik uyarılar (ölüm, DC, oyun kapanması, kendi canın) sesli gelir.
 - Süren kritik uyarı için hatırlatma.
