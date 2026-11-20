@@ -6,7 +6,7 @@ import os, re, sys, json, time, difflib, datetime, html, collections, threading
 import numpy as np
 import cv2
 
-VERSION = "4.6.8"
+VERSION = "4.6.9"
 FROZEN = getattr(sys, "frozen", False)
 # Ayarlar, raporlar, geçmiş: exe'nin / betiğin yanında. Gömülü dosyalar (Tesseract): exe'nin içinde.
 APP_DIR = os.path.dirname(os.path.abspath(sys.executable if FROZEN else __file__))
@@ -119,6 +119,8 @@ DEFAULT_CONFIG = {
     "market_items": "Genie=Spirit of Genie/10, Genie Hammer=Genie Hammer/30",
     "market_mode": "medyan",       # 'medyan' ya da 'ortalama' (uç değerler atıldıktan sonra)
     "market_hours": 6,             # kaç saatte bir yenilensin
+    "market_items_auto": True,     # 4.6.9: 'Değerli' işaretli eşyaların fiyatı da pazardan
+    "market_item_mode": "satis",   # drop değeri: 'satis' (en düşük satış), 'alis' (en yüksek alış), 'orta'
     "price_pr_token": "",          # git.uxidee.com'dan 'repository' yetkili token (bu dosya git'e gönderilmez)
     # 4.2: takılma uyarısı (X dk coin/drop gelmezse)
     "stall_enabled": True, "stall_min": 10,
@@ -257,6 +259,8 @@ def load_config(path):
         cfg["dry_value"], cfg["dry_mult"] = 100000, 3
     if (cfg.get("market_items") or "").replace(" ", "") == "Genie=SpiritofGenie,GenieHammer=GenieHammer":
         cfg["market_items"] = DEFAULT_CONFIG["market_items"]           # 4.6.5: paket adetleri eklendi
+    if cfg.get("market_item_mode") not in ("alis", "satis", "orta"):   # 4.6.9
+        cfg["market_item_mode"] = "satis"
     if cfg.get("market_mode") not in ("medyan", "ortalama"):           # 4.6.4
         cfg["market_mode"] = "medyan"
     cfg["market_hours"] = max(1, min(48, cfg["market_hours"]))

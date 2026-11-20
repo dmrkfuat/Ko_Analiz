@@ -606,6 +606,7 @@ class App(tk.Tk):
         self.big_rate = ui.BigStat(top, "Tahmini hız", GREEN)
         self.big_last = ui.BigStat(top, "Son drop", BLUE)
         self.big_last.value.config(font=ui.font(18, "bold", num=True))
+        self.big_last.sub.config(justify="left")                 # 4.6.9: kişi başına bir satır
         for i, w in enumerate((self.big_drops, self.big_value, self.big_rate, self.big_last)):
             w.grid(row=0, column=i, sticky="nsew", padx=(0 if i == 0 else 10, 0))
 
@@ -932,6 +933,9 @@ class App(tk.Tk):
     def _an_price(self, label, s):
         if self.itemdb.junk(label):
             return None
+        m = (s.get("item_market") or {}).get(label)             # 4.6.9: o oturumdaki pazar fiyatı
+        if m:
+            return m
         p = self.itemdb.price(label)
         return p if p else (s.get("prices") or {}).get(label, 0)
 
@@ -1196,6 +1200,15 @@ class App(tk.Tk):
             self.lbl_market = tk.Label(p, text=self._market_label(), bg=ui.PANEL2, fg=FG, font=ui.font(9),
                                        justify="right", anchor="e")
             return self.lbl_market
+        switch(s, "market_items_auto", "Değerli eşyaların fiyatı da pazardan",
+               "'Değerli' işaretli eşyalar için pazardaki en düşük satış ve en yüksek alış ilanı alınır; pazarda yoksa "
+               "listedeki fiyat kalır · takip başındaki fiyat o oturum için sabitlenir")
+        self.sv["market_item_mode"] = tk.StringVar(value=c.get("market_item_mode", "satis"))
+        row(s, "Drop değeri", lambda p: ui.Segmented(p, self.sv["market_item_mode"],
+                                                     [("satis", "Satış", "#2f6fed"), ("alis", "Alış", "#2f6fed"),
+                                                      ("orta", "Orta", "#2f6fed")]),
+            "Satış: en düşük satış ilanı (varsayılan) · Alış: en yüksek alış teklifi (çok düşük teklifler olabilir) · "
+            "Orta: ikisinin ortalaması · pazarda düz adıyla yoksa '(+1)' ilanları kullanılır (silah droplarının çoğu +1)")
         row(s, "Son pazar fiyatları", market_lbl, "kaydedince ~1 dk içinde yenilenir · Telegram: /fiyat")
 
         s = sec(1, "Uyarılar", "acil durum bildirimleri", ui.RED)
@@ -1348,6 +1361,7 @@ class App(tk.Tk):
         c["valuable_scope"] = sv["valuable_scope"].get()
         c["stranger_mode"] = sv["stranger_mode"].get()
         c["market_mode"] = sv["market_mode"].get()
+        c["market_item_mode"] = sv["market_item_mode"].get()
         c["market_server"] = c["market_server"].upper()
         c["capture"] = {t: m for m, t in CAPTURE_MODES}.get(sv["capture"].get(), "auto")
         old_auto = self.cfg.get("autostart")
@@ -1573,6 +1587,7 @@ class App(tk.Tk):
         self.last_version = -1
         self.worker = Worker(self.cfg, self.q, self.itemdb.copy())
         self.worker.tracker.market_prices = self.market.prices(self.cfg) if self.cfg.get("market_enabled") else {}
+        self.worker.tracker.market_item_prices = self._market_items_now()
         self.started_at = time.time()
         self.last_autosave = time.time()
         self._sum_base, self._remind = None, {}
@@ -2254,16 +2269,31 @@ class App(tk.Tk):
                 log_error("gün/hafta özeti", traceback.format_exc())
         save_cfg_file(self.cfg)
 
+    def _valuable_names(self):
+        return sorted(n for n, v in self.itemdb.items.items() if v.get("valuable"))
+
+    def _market_items_now(self):
+        """4.6.9: değerli eşyaların pazardan drop değeri (ayar kapalıysa / sunucu yoksa boş: listedeki fiyat)."""
+        if not (self.cfg.get("market_enabled") and self.cfg.get("market_items_auto", True)
+                and (self.cfg.get("market_server") or "").strip()):
+            return {}
+        return self.market.item_prices(self.cfg, self._valuable_names())
+
     def _market_tick(self):
         """4.6.4: pazar fiyatlarını arka planda yenile (ayar değişince hemen, sonra birkaç saatte bir)."""
-        if not (self.cfg.get("market_server") or "").strip() or not self.market.due(self.cfg):
+        items = self._valuable_names()
+        if not (self.cfg.get("market_server") or "").strip() or not self.market.due(self.cfg, items=items):
             return
-        self.market.refresh_async(dict(self.cfg), done=lambda snap: self.q.put(("ui", self._market_done, None)))
+        self.market.refresh_async(dict(self.cfg), done=lambda snap: self.q.put(("ui", self._market_done, None)),
+                                  items=items)
 
     def _market_done(self):
         w = self.worker
         if w and self.cfg.get("market_enabled") and not w.tracker.market_prices:
             w.tracker.market_prices = self.market.prices(self.cfg)     # takip pazar fiyatı yokken başladıysa
+            self.last_version = -1
+        if w and not w.tracker.market_item_prices:
+            w.tracker.market_item_prices = self._market_items_now()
             self.last_version = -1
         if self.lbl_market is not None:
             try:
@@ -2973,12 +3003,27 @@ class App(tk.Tk):
             self.big_rate.set("~%s" % core.fmt_coin(val * 3600.0 / act), "/ saat", sub)
         else:
             self.big_rate.set("—", "", "2 dakika sonra hesaplanır")
-        dr = [d for d in (s.get("drops") or []) if not mine or d[1] == s["main"]]
+        dr = list(s.get("drops") or [])          # 4.6.9: kart 'Kişi' seçiminden bağımsız: partideki herkes
         if dr:
             t, who, label = dr[-1]
             ago = int(time.time() - t)
+            # 4.6.9: partideki herkesin en son aldığı drop (en yeni en üstte)
+            last = collections.OrderedDict()
+            for t2, w2, l2 in reversed(dr):
+                if w2 not in last:
+                    last[w2] = (t2, l2)
+            names = [s["main"]] + list(s.get("party_members") or [])
+            for n in names:
+                last.setdefault(n, None)
+            L = []
+            for w2, v in last.items():
+                if v is None:
+                    L.append("%s → —" % w2)
+                else:
+                    a2 = int(time.time() - v[0])
+                    L.append("%s → %s · %s" % (w2, v[1], "%d dk" % (a2 // 60) if a2 >= 60 else "%d sn" % a2))
             self.big_last.set("%d dk %02d sn" % (ago // 60, ago % 60) if ago >= 60 else "%d sn" % ago, "önce",
-                              "%s → %s" % (who, label))
+                              "\n".join(L[:8]))
         else:
             self.big_last.set("—", "", "henüz drop yok")
 

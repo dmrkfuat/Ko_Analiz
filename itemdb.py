@@ -242,6 +242,7 @@ def session_from_slot(s, g, hours, report_base):
         "slot_pos": [g.get("zone"), g.get("x"), g.get("y")],
         "pot_cost": g.get("pot_cost", 0),
         "pots_used": dict(g.get("pots_used") or {}), "pot_prices": dict(s.get("pot_prices") or {}),   # 4.6.6
+        "item_market": dict(s.get("item_market") or {}),                                              # 4.6.9
     }
 
 
@@ -265,4 +266,5 @@ def session_from_snapshot(s, spot, report_base):
         "prices": {k: v for k, v in (s.get("prices") or {}).items()},
         "pot_cost": s.get("pot_cost", 0), "pots_used": dict(s.get("pots_used") or {}),
         "pot_prices": dict(s.get("pot_prices") or {}),
+        "item_market": dict(s.get("item_market") or {}),
     }
