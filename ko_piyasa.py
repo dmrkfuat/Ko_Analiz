@@ -15,16 +15,26 @@ MIN_N = 5                   # en az bu kadar tekil ilan yoksa fiyat verilmez (so
 
 
 def parse_items(text):
-    """'Genie=Spirit of Genie, Genie Hammer=Genie Hammer' -> [('Genie', 'Spirit of Genie'), ...]
-    (sol: Potlar'daki ad, sağ: pazardaki eşya adı; sağ boşsa sol kullanılır)."""
+    """'Genie=Spirit of Genie/10, Genie Hammer=Genie Hammer/30' -> [('Genie', 'Spirit of Genie', 10), ...]
+    (sol: Potlar'daki ad, sağ: pazardaki eşya adı; sağ boşsa sol kullanılır). 4.6.5: '/N' = pazardaki ilan N
+    tanelik paket; envanterde tane tane harcandığı için masrafta paket fiyatı N'ye bölünür (yazılmazsa 1)."""
     out = []
     for part in (text or "").replace(";", ",").split(","):
         if not part.strip():
             continue
         k, _, v = part.partition("=")
-        k, v = k.strip(), (v.strip() or k.strip())
+        k, v = k.strip(), v.strip()
+        pack = 1
+        if "/" in v:
+            v, _, n = v.rpartition("/")
+            v = v.strip()
+            try:
+                pack = max(1, int(n.strip()))
+            except ValueError:
+                pack = 1
+        v = v or k
         if k:
-            out.append((k, v))
+            out.append((k, v, pack))
     return out
 
 
@@ -67,8 +77,8 @@ def robust_price(listings, mode="medyan", min_n=MIN_N):
 
 
 class Market(object):
-    """Önbellekli pazar fiyatları. prices(): {'genie': 4280000, ...} (Potlar'daki adın küçük harfi).
-    Önbellek 'piyasa.json': {ad: {'item', 'price', 'n', 'out', 't'}, '_err': ..., '_t': ...}."""
+    """Önbellekli pazar fiyatları. prices(cfg): TANE fiyatı {'genie': 421000, ...} (Potlar'daki adın küçük harfi).
+    Önbellek 'piyasa.json': {ad: {'item', 'price' (ilan / paket fiyatı), 'n', 'out', 't'}, '_err': ..., '_t': ...}."""
     def __init__(self, path, get=_http_get):
         self.path, self.get = path, get
         self.lock = threading.Lock()
@@ -83,11 +93,11 @@ class Market(object):
             pass
 
     def prices(self, cfg=None):
-        """Bilinen pazar fiyatları (yalnızca ayardaki eşyalar; cfg yoksa hepsi)."""
-        want = None if cfg is None else {k.lower() for k, _ in parse_items(cfg.get("market_items", ""))}
+        """Bilinen pazar fiyatları: ayardaki eşyaların TANE fiyatı (paket fiyatı / paket adedi); cfg yoksa ilan fiyatı."""
+        packs = None if cfg is None else {k.lower(): p for k, _, p in parse_items(cfg.get("market_items", ""))}
         with self.lock:
-            return {k: v["price"] for k, v in self.data.items()
-                    if not k.startswith("_") and isinstance(v, dict) and v.get("price") and (want is None or k in want)}
+            return {k: int(round(float(v["price"]) / (packs[k] if packs else 1))) for k, v in self.data.items()
+                    if not k.startswith("_") and isinstance(v, dict) and v.get("price") and (packs is None or k in packs)}
 
     def info(self):
         with self.lock:
@@ -98,7 +108,7 @@ class Market(object):
             return False
         now = now or time.time()
         hours = max(1, int(cfg.get("market_hours", 6) or 6))
-        names = {k.lower() for k, _ in parse_items(cfg.get("market_items", ""))}
+        names = {k.lower() for k, _, _ in parse_items(cfg.get("market_items", ""))}
         with self.lock:
             last = self.data.get("_t") or 0
             have = {k for k in self.data if not k.startswith("_")}
@@ -112,7 +122,7 @@ class Market(object):
         server = (cfg.get("market_server") or "CARNAC").strip()
         mode = cfg.get("market_mode", "medyan")
         new, errs = {}, []
-        for name, item in parse_items(cfg.get("market_items", "")):
+        for name, item, _pack in parse_items(cfg.get("market_items", "")):
             try:
                 r = robust_price(fetch(item, server, self.get), mode)
             except Exception as e:                 # ağ / site hatası: son bilinen fiyat kalır
@@ -156,14 +166,16 @@ class Market(object):
         return True
 
     def text(self, fmt, cfg):
-        """'/fiyat' ve Ayarlar için: 'Genie (Spirit of Genie): 4,28M · 22 ilan · 14:55'."""
+        """'/fiyat' ve Ayarlar için: 'Genie (Spirit of Genie): paket (10) 4,28M → tanesi 428K · 22 ilan · 14:55'."""
         d = self.info()
         L = []
-        for name, item in parse_items(cfg.get("market_items", "")):
+        for name, item, pack in parse_items(cfg.get("market_items", "")):
             v = d.get(name.lower())
             if v and v.get("price"):
+                pr = ("paket (%d) %s → tanesi %s" % (pack, fmt(v["price"]), fmt(v["price"] / float(pack)))
+                      if pack > 1 else fmt(v["price"]))
                 L.append("%s%s: %s · %d ilan%s · %s" % (
-                    name, " (%s)" % item if item.lower() != name.lower() else "", fmt(v["price"]), v.get("n", 0),
+                    name, " (%s)" % item if item.lower() != name.lower() else "", pr, v.get("n", 0),
                     " (%d uç değer atıldı)" % v["out"] if v.get("out") else "",
                     time.strftime("%d.%m %H:%M", time.localtime(v.get("t", 0)))))
             else:

@@ -1,5 +1,11 @@
-KO TAKIP v4.6.4 - kullanim
+KO TAKIP v4.6.5 - kullanim
 ==========================
+
+4.6.5
+- PAKET FIYATI: pazardaki Genie ilanlari paket fiyatidir (Spirit of Genie 10'lu, Genie Hammer 30'lu), envanterde
+  tane tane harcanir. 'Pazar esyalari'nda 'Genie=Spirit of Genie/10, Genie Hammer=Genie Hammer/30': masrafta
+  paket fiyati adede bolunur (tane fiyati). Ayarlar ve /fiyat: 'paket (10) 4,2M -> tanesi 421K'. 4.6.4
+  varsayilanini kullananlarda kendiliginden gecer.
 
 4.6.4
 - GENIE FIYATI PAZARDAN: Ayarlar > Karakter durumu > 'Pazar sunucusu'na sunucunu yaz (or. CARNAC).

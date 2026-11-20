@@ -6,7 +6,7 @@ import os, re, sys, json, time, difflib, datetime, html, collections, threading
 import numpy as np
 import cv2
 
-VERSION = "4.6.4"
+VERSION = "4.6.5"
 FROZEN = getattr(sys, "frozen", False)
 # Ayarlar, raporlar, geçmiş: exe'nin / betiğin yanında. Gömülü dosyalar (Tesseract): exe'nin içinde.
 APP_DIR = os.path.dirname(os.path.abspath(sys.executable if FROZEN else __file__))
@@ -115,7 +115,8 @@ DEFAULT_CONFIG = {
     # 4.6.4: fiyatı sabit olmayan eşyaların (Genie) coin fiyatı oyun pazarındaki ilanlardan (enucuzgb.com)
     "market_enabled": True,
     "market_server": "",           # oyun sunucusu (ör. CARNAC); boşsa pazara bakılmaz
-    "market_items": "Genie=Spirit of Genie, Genie Hammer=Genie Hammer",   # Potlar'daki ad=pazardaki ad
+    # Potlar'daki ad=pazardaki ad/paket adedi (4.6.5: pazardaki ilan paket; masrafta tane fiyatı kullanılır)
+    "market_items": "Genie=Spirit of Genie/10, Genie Hammer=Genie Hammer/30",
     "market_mode": "medyan",       # 'medyan' ya da 'ortalama' (uç değerler atıldıktan sonra)
     "market_hours": 6,             # kaç saatte bir yenilensin
     "price_pr_token": "",          # git.uxidee.com'dan 'repository' yetkili token (bu dosya git'e gönderilmez)
@@ -254,6 +255,8 @@ def load_config(path):
         cfg["dry_mult"] = max(2, min(10, int(cfg["dry_mult"])))
     except (TypeError, ValueError):
         cfg["dry_value"], cfg["dry_mult"] = 100000, 3
+    if (cfg.get("market_items") or "").replace(" ", "") == "Genie=SpiritofGenie,GenieHammer=GenieHammer":
+        cfg["market_items"] = DEFAULT_CONFIG["market_items"]           # 4.6.5: paket adetleri eklendi
     if cfg.get("market_mode") not in ("medyan", "ortalama"):           # 4.6.4
         cfg["market_mode"] = "medyan"
     cfg["market_hours"] = max(1, min(48, cfg["market_hours"]))
