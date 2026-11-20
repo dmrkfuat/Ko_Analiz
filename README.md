@@ -4,7 +4,7 @@ Knight Online için **ekran okuyan** drop / uyarı takipçisi (Windows).
 Oyun penceresini Windows Graphics Capture ile okur, yazıları Tesseract OCR ile çözer.
 **Oyuna dokunmaz:** belleğe erişmez, tuşa basmaz, paket göndermez; yalnızca ekrana bakar.
 
-Sürüm: **4.6.4**
+Sürüm: **4.6.5**
 
 ## Neler yapar?
 
@@ -14,7 +14,7 @@ Sürüm: **4.6.4**
 - Kesilen mob sayısı (tahmini; her `Picked up X Coins` satırı bir mob) ve mob adı.
 - Drop oranları: "her ~7 mobda 1" (drop listesinde ve raporda).
 - Saatlik hız, oturum geçmişi, spotlara göre karşılaştırma ve analiz grafikleri.
-- **Net kazanç:** pot ve Genie (Spirit of Genie, Genie Hammer) fiyatlarını yazarsan harcananlar (okunan adedin azalmasından) kazançtan düşülür. Genie fiyatları oyun pazarındaki ilanlardan da alınabilir (Ayarlar > Pazar sunucusu; medyan, uç değerler atılır).
+- **Net kazanç:** pot ve Genie (Spirit of Genie, Genie Hammer) fiyatlarını yazarsan harcananlar (okunan adedin azalmasından) kazançtan düşülür. Genie fiyatları oyun pazarındaki ilanlardan da alınabilir (Ayarlar > Pazar sunucusu; medyan, uç değerler atılır; paket fiyatı tane fiyatına çevrilir: Spirit of Genie 10'lu, Genie Hammer 30'lu).
 - **Slot karşılaştırması:** slot başına mob / coin / drop / kazanç / pot / net kazanç (saatlik), KS uyarısı ve en iyi saat.
 - **Drop şansı:** mob başına her eşya kaç mobda bir ve ne sıklıkla düşüyor.
 - TXT / HTML / CSV rapor.

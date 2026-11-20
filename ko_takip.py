@@ -1166,7 +1166,8 @@ class App(tk.Tk):
                "Pot fiyatları'na elle yazdığın fiyat önceliklidir")
         row(s, "Pazar sunucusu", lambda p: self._entry(p, strv("market_server"), 12), "ör. CARNAC · boş = pazara bakılmaz")
         row(s, "Pazar eşyaları", lambda p: self._entry(p, strv("market_items"), 26),
-            "Potlar'daki ad=pazardaki ad, ör. Genie=Spirit of Genie, Genie Hammer=Genie Hammer")
+            "Potlar'daki ad=pazardaki ad/paket adedi, ör. Genie=Spirit of Genie/10, Genie Hammer=Genie Hammer/30 · "
+            "pazardaki ilan paket fiyatıdır; tane tane harcandığı için masrafta paket fiyatı adede bölünür")
         self.sv["market_mode"] = tk.StringVar(value=c.get("market_mode", "medyan"))
         row(s, "Pazar fiyatı", lambda p: ui.Segmented(p, self.sv["market_mode"],
                                                       [("medyan", "Medyan", "#2f6fed"), ("ortalama", "Ortalama", "#2f6fed")]),
@@ -2083,8 +2084,8 @@ class App(tk.Tk):
                 L.append("Pazar (%s, %s):" % (self.cfg["market_server"], self.cfg.get("market_mode", "medyan")))
                 L += ["• " + t for t in self.market.text(core.fmt_coin, self.cfg)]
                 if w and w.tracker.market_prices:
-                    nm = {k.lower(): k for k, _ in ko_piyasa.parse_items(self.cfg.get("market_items", ""))}
-                    L.append("Bu oturumda kullanılan: " + ", ".join(
+                    nm = {k.lower(): k for k, _, _ in ko_piyasa.parse_items(self.cfg.get("market_items", ""))}
+                    L.append("Bu oturumda kullanılan (tanesi): " + ", ".join(
                         "%s %s" % (nm.get(k, k), core.fmt_coin(v)) for k, v in w.tracker.market_prices.items()))
             else:
                 L.append("Pazar fiyatı kapalı (Ayarlar > Karakter durumu > Pazar sunucusu).")
