@@ -4,7 +4,7 @@ Knight Online için **ekran okuyan** drop / uyarı takipçisi (Windows).
 Oyun penceresini Windows Graphics Capture ile okur, yazıları Tesseract OCR ile çözer.
 **Oyuna dokunmaz:** belleğe erişmez, tuşa basmaz, paket göndermez; yalnızca ekrana bakar.
 
-Sürüm: **4.6.2**
+Sürüm: **4.6.3**
 
 ## Neler yapar?
 
@@ -14,7 +14,7 @@ Sürüm: **4.6.2**
 - Kesilen mob sayısı (tahmini; her `Picked up X Coins` satırı bir mob) ve mob adı.
 - Drop oranları: "her ~7 mobda 1" (drop listesinde ve raporda).
 - Saatlik hız, oturum geçmişi, spotlara göre karşılaştırma ve analiz grafikleri.
-- **Net kazanç:** pot fiyatlarını yazarsan harcanan potlar (okunan adedin azalmasından) kazançtan düşülür.
+- **Net kazanç:** pot ve Genie (Spirit of Genie, Genie Hammer) fiyatlarını yazarsan harcananlar (okunan adedin azalmasından) kazançtan düşülür.
 - **Slot karşılaştırması:** slot başına mob / coin / drop / kazanç / pot / net kazanç (saatlik), KS uyarısı ve en iyi saat.
 - **Drop şansı:** mob başına her eşya kaç mobda bir ve ne sıklıkla düşüyor.
 - TXT / HTML / CSV rapor.
@@ -23,7 +23,7 @@ Sürüm: **4.6.2**
 - Karakter öldü, bağlantı koptu (DC), oyun penceresi kapandı.
 - Parti kişi sayısı azaldı, parti üyesinin canı düştü.
 - Kendi canın / manan düştü, ağırlık doldu, envanter doldu.
-- Pot azaldı: `potlar/` klasöründeki simgeler envanterde **kendiliğinden bulunur**, adetleri okunur; pot başına eşik (varsayılan: yalnızca 1920 MP / 720 HP ile Wolf ve Genie uyarır). Hazır simgeler: 1920 MP, 1920 MP DC (satın alınan, mor), 720 HP, 480 MP, Wolf, Genie (Wolf ve Genie için kalan süre = adet × kullanım süresi). Toplam eşik: `1920 MP+1920 MP DC=20` iki potun toplamı 20'nin altına inince uyarır.
+- Pot azaldı: `potlar/` klasöründeki simgeler envanterde **kendiliğinden bulunur**, adetleri okunur; pot başına eşik (varsayılan: yalnızca 1920 MP / 720 HP ile Wolf ve Genie uyarır). Hazır simgeler: 1920 MP, 1920 MP DC (satın alınan, mor), 720 HP, 480 MP, Wolf, Genie, Genie Hammer (Wolf ve Genie için kalan süre = adet × kullanım süresi). Toplam eşik: `1920 MP+1920 MP DC=20` iki potun toplamı 20'nin altına inince uyarır.
 - **Bitiş tahmini:** potlar ne kadar yeter, envanter / ağırlık ne zaman dolar; pot bitmeden önce uyarı.
 - Genie durdu, X dakikadır kazanç yok (takılma), değerli drop düştü.
 - Değerli drop normalden çok uzun süredir gelmiyor (geçmişteki sıklığa göre).

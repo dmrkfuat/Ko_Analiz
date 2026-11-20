@@ -1154,8 +1154,8 @@ class App(tk.Tk):
         row(s, "Pot eşiği (adet)", lambda p: self._spin(p, strv("pots_min"), 0, 9999, 6),
             "diğer potlar bu sayıya inince uyar · 0 = sadece göster")
         row(s, "Pot fiyatları", lambda p: self._entry(p, strv("pots_price"), 24),
-            "harcanan pot kazancından düşülür (net kazanç), ör. 1920 MP=1500, 720 HP=900, Wolf=..., Genie=... · "
-            "boş = düşülmez · pot alımı harcama sayılmaz")
+            "harcanan pot / Genie kazancından düşülür (net kazanç), ör. 1920 MP DC=1500, 720 HP=900, Genie=..., "
+            "Genie Hammer=..., Wolf=... · slottan düşen bedava pota fiyat yazma · boş = düşülmez · alım harcama sayılmaz")
 
         s = sec(1, "Uyarılar", "acil durum bildirimleri", ui.RED)
         switch(s, "alarm_dead", "Karakter ölünce", "kırmızı şerit + ses + görev çubuğu")

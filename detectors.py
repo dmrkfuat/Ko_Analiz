@@ -521,7 +521,9 @@ def read_slot_digits(region, thr=135, red=False):
     H, W = m.shape
     if H < 7:
         return None
-    m = _drop_long_runs(_drop_long_runs(m, 6), 8, vertical=True)   # slot çerçevesi çizgileri (rakam en fazla 5x7)
+    # slot çerçevesi çizgileri (rakam en fazla 5x7). 4.6.3: kırmızı maskede çerçeve olmaz; sıkıştırılmış görüntüde
+    # yan yana iki rakamın alt çizgisi birleşir ('21' -> 10 piksel) ve silinirse 2, 7 / 1 okunur
+    m = _drop_long_runs(_drop_long_runs(m, 12 if red else 6), 8, vertical=True)
     left = m[:, :max(6, int(W * 0.6))]
     cnt = left.sum(axis=1).astype(np.float32)
     best, by = -1, None
@@ -629,7 +631,7 @@ class PotReader(object):
             reg = frame[max(0, oy + int(h * 0.55)):oy + h + 2, max(0, ox):ox + int(w * 0.8)]
             v = None
             for red in (False, True):                   # 4.3: önce beyaz rakam; yoksa kırmızı (ör. Genie)
-                reads = [read_slot_digits(reg, t, red) for t in ((95, 110, 125) if red else (125, 145, 165))]
+                reads = [read_slot_digits(reg, t, red) for t in ((110, 125, 140) if red else (125, 145, 165))]   # 4.6.3
                 c = collections.Counter(r for r in reads if r is not None).most_common(1)
                 if c and c[0][1] >= 2:                  # üç parlaklık eşiğinden en az ikisi aynı okumalı
                     v = c[0][0]
