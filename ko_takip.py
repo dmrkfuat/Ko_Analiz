@@ -606,6 +606,7 @@ class App(tk.Tk):
         self.big_rate = ui.BigStat(top, "Tahmini hız", GREEN)
         self.big_last = ui.BigStat(top, "Son drop", BLUE)
         self.big_last.value.config(font=ui.font(18, "bold", num=True))
+        self.big_last.sub.config(justify="left")                 # 4.6.9: kişi başına bir satır
         for i, w in enumerate((self.big_drops, self.big_value, self.big_rate, self.big_last)):
             w.grid(row=0, column=i, sticky="nsew", padx=(0 if i == 0 else 10, 0))
 
@@ -2973,12 +2974,27 @@ class App(tk.Tk):
             self.big_rate.set("~%s" % core.fmt_coin(val * 3600.0 / act), "/ saat", sub)
         else:
             self.big_rate.set("—", "", "2 dakika sonra hesaplanır")
-        dr = [d for d in (s.get("drops") or []) if not mine or d[1] == s["main"]]
+        dr = list(s.get("drops") or [])          # 4.6.9: kart 'Kişi' seçiminden bağımsız: partideki herkes
         if dr:
             t, who, label = dr[-1]
             ago = int(time.time() - t)
+            # 4.6.9: partideki herkesin en son aldığı drop (en yeni en üstte)
+            last = collections.OrderedDict()
+            for t2, w2, l2 in reversed(dr):
+                if w2 not in last:
+                    last[w2] = (t2, l2)
+            names = [s["main"]] + list(s.get("party_members") or [])
+            for n in names:
+                last.setdefault(n, None)
+            L = []
+            for w2, v in last.items():
+                if v is None:
+                    L.append("%s → —" % w2)
+                else:
+                    a2 = int(time.time() - v[0])
+                    L.append("%s → %s · %s" % (w2, v[1], "%d dk" % (a2 // 60) if a2 >= 60 else "%d sn" % a2))
             self.big_last.set("%d dk %02d sn" % (ago // 60, ago % 60) if ago >= 60 else "%d sn" % ago, "önce",
-                              "%s → %s" % (who, label))
+                              "\n".join(L[:8]))
         else:
             self.big_last.set("—", "", "henüz drop yok")
 
