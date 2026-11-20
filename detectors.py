@@ -617,11 +617,13 @@ class PotReader(object):
     def read(self, frame):
         """{ad: adet | None (görünmüyor)}"""
         out = collections.OrderedDict()
+        self.found = set()                          # 4.6.2: bu karede simgesi bulunan potlar (rakamı okunamasa da)
         for name, (_key, _kx, _ky, h, w) in self.tpl.items():
             pos = self._locate(frame, name)
             if pos is None:
                 out[name] = None
                 continue
+            self.found.add(name)
             self.last[name] = pos
             ox, oy = pos
             reg = frame[max(0, oy + int(h * 0.55)):oy + h + 2, max(0, ox):ox + int(w * 0.8)]

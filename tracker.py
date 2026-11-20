@@ -165,6 +165,7 @@ class Tracker(object):
             # 4.6: pot masrafı — harcanan pot adedi (alım sayılmaz) ve zamanı (slot bazlı masraf için)
             self.pots_used = collections.Counter()
             self.pot_use_log = collections.deque(maxlen=30000)    # (zaman, pot adı, adet)
+            self._pot_absent = collections.Counter()                # 4.6.2: envanterde art arda görünmeyen pot
             # 4.4: slot (spot) algılama
             self.pos = None                                    # son okunan (bölge, x, y)
             self._pos_hist = collections.deque(maxlen=400)     # (zaman, bölge, x, y)
@@ -732,7 +733,54 @@ class Tracker(object):
                              % (name, core.fmt_eta(eta[1]), n, round(eta[0])), "alarm")
                 elif self.state.get(ek) and (not eta or eta[1] > eta_min * 60 * 1.5):
                     self.state[ek] = False
+            self._pot_groups(each, accepted, every, eta_min, now)
             self.state["pot"] = any(v for k, v in self.state.items() if k.startswith("pot:"))
+
+    def _pot_groups(self, each, accepted, every, eta_min, now):
+        """4.6.2: toplam eşik, ör. '1920 MP+1920 MP DC=20': grubun TOPLAMI eşiğin altına inince uyar (aynı işi
+        gören iki farklı pot). Envanter açıkken simgesi art arda 3 karede hiç görünmeyen grup potu bitmiş sayılır (0)."""
+        groups = [(k, v) for k, v in each.items() if "+" in k]
+        if not groups:
+            return
+        found = getattr(self.pot_reader, "found", set())
+        byl = {n.lower(): n for n in self.pots}
+        for gk, glim in groups:
+            members = [byl.get(m.strip(), m.strip()) for m in gk.split("+") if m.strip()]
+            if not any(m in accepted for m in members):
+                continue                                    # grubun hiçbir potu bu karede okunmadı (envanter kapalı)
+            vals = {}
+            for m in members:
+                if m in self.pots and m not in found:
+                    self._pot_absent[m] += 1
+                    if self._pot_absent[m] >= 3:
+                        if self.pots.get(m):
+                            self._pot_confirm(m, 0)
+                        vals[m] = 0
+                        continue
+                else:
+                    self._pot_absent[m] = 0
+                vals[m] = self.pots.get(m) or 0
+            total = sum(vals.values())
+            label = " + ".join(members)
+            key = "pot:" + "+".join(members)
+            self.state.setdefault(key, False)
+            detail = ", ".join("%s %d" % (m, vals[m]) for m in members)
+            self._low_alarm(key, total < glim, total >= glim + 5, "pot",
+                            "POT AZALDI: %s — toplam %d kaldı (%s; eşik: %d'nin altı)" % (label, total, detail, glim),
+                            "%s dolduruldu (toplam %d)" % (label, total))
+            ek = "pote:" + "+".join(members)
+            rate = 0.0
+            for m in members:
+                e = self._pot_eta(m, vals[m], every, now) if vals[m] else None
+                if e and e[0] > 0:
+                    rate += e[0]
+            sec = total * 3600.0 / rate if rate > 0 else None
+            if eta_min and sec and total > 0 and sec <= eta_min * 60 and not self.state.get(ek):
+                self.state[ek] = True
+                self.log("pot", "POT BİTMEK ÜZERE: %s toplamı ~%s içinde biter (%d adet, saatte ~%d gidiyor)"
+                         % (label, core.fmt_eta(sec), total, round(rate)), "alarm")
+            elif self.state.get(ek) and (not sec or sec > eta_min * 60 * 1.5):
+                self.state[ek] = False
 
     # ------------------------------------------- 4.4: yakındaki yabancı oyuncular
     def known_players(self):

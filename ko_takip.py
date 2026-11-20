@@ -1145,7 +1145,8 @@ class App(tk.Tk):
         switch(s, "pots_enabled", "Potları oku (otomatik)",
                "'potlar' klasöründeki simgeler envanterde kendiliğinden bulunur; bölge çizmek gerekmez. Envanter açık olmalı.")
         row(s, "Pot başına eşik", lambda p: self._entry(p, strv("pots_min_each"), 24),
-            "bu sayıya inince uyar, ör. 1920 MP=20, 720 HP=20, Wolf=10, Genie=1 · yazılmayanlar için aşağıdaki eşik")
+            "bu sayıya inince uyar, ör. 720 HP=20, Wolf=10, Genie=1 · toplam: 1920 MP+1920 MP DC=20 (toplamı 20'nin "
+            "altına inince) · yazılmayanlar için aşağıdaki eşik")
         row(s, "Kullanım süresi (dk)", lambda p: self._entry(p, strv("pots_every"), 24),
             "bir basışın süresi, ör. Wolf=2, Genie=120 → kalan süre = adet × süre")
         row(s, "Bitmeden uyar (dk)", lambda p: self._spin(p, strv("pots_eta_min"), 0, 600),
@@ -2060,7 +2061,7 @@ class App(tk.Tk):
             L = ["🧪 Potlar" + (" · %d sn önce okundu" % (time.time() - s["pots_t"]) if s.get("pots_t") else "")]
             pu = s.get("pots_used") or {}
             for k, v in p.items():
-                L.append("%s %s: %d%s%s" % ("⚠" if st.get("pot:" + k) else "•", k, v,
+                L.append("%s %s: %d%s%s" % ("⚠" if st.get("pot:" + k) or self._pot_group_low(st, k) else "•", k, v,
                                             " (~%s yeter)" % core.fmt_eta(pe[k][1]) if pe.get(k) else "",
                                             " · %d harcandı" % pu[k] if pu.get(k) else ""))
             pl = core.pot_line(s, max(1, s.get("active_sec", 0)))
@@ -2814,7 +2815,7 @@ class App(tk.Tk):
                 else:
                     col = (BLUE, ui.CYAN, PURPLE)[mp % 3]
                     mp += 1
-                low = st.get("pot:" + name) or st.get("pote:" + name)
+                low = st.get("pot:" + name) or st.get("pote:" + name) or self._pot_group_low(st, name)
                 pe = (s.get("pots_eta") or {}).get(name)
                 label = name + ("  ·  ~%s" % core.fmt_eta(pe[1]) if pe else "")      # 4.3: bitişe kalan süre
                 used = (s.get("pots_used") or {}).get(name)
@@ -2831,6 +2832,12 @@ class App(tk.Tk):
             self.chip_gain.set(txt, BAD if st.get("stall") else (WARN if ago >= lim / 2 else GOOD))
         else:
             self.chip_gain.set("—", MUTED)
+
+    @staticmethod
+    def _pot_group_low(st, name):
+        """4.6.2: pot, uyarısı açık bir toplam eşik grubunda mı ('pot:1920 MP+1920 MP DC')."""
+        return any(v and k.split(":", 1)[0] in ("pot", "pote") and "+" in k and name in k.split(":", 1)[1].split("+")
+                   for k, v in st.items())
 
     def _kind(self, label, s):
         if label in s.get("unknown", ()):

@@ -1,5 +1,12 @@
-KO TAKIP v4.6.1 - kullanim
+KO TAKIP v4.6.2 - kullanim
 ==========================
+
+4.6.2
+- IKI CESIT 1920 MP: slottan dusen '1920 MP' ve satin alinan, arkasi mor '1920 MP DC' ayri okunur, ayri
+  gosterilir (harcanan adet ve pot fiyati da ayri: or. Pot fiyatlari '1920 MP DC=1500', dusen bedava).
+- TOPLAM ESIK: 'Pot basina esik'e 'A+B=20' yazilirsa iki potun TOPLAMI 20'nin altina inince uyarir.
+  Varsayilan: 1920 MP+1920 MP DC=20 (eski varsayilani kullananlarda kendiliginden degisir). Envanter
+  aciksa simgesi hic gorunmeyen grup potu bitmis (0) sayilir. 'Bitmeden uyar' da toplam hiza gore calisir.
 
 4.6.1
 - Harcanan pot adedi pot fiyati yazilmadan da gorunur: ana ekrandaki Potlar kartinda ('15 harcandi'),
