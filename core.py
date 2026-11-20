@@ -6,7 +6,7 @@ import os, re, sys, json, time, difflib, datetime, html, collections, threading
 import numpy as np
 import cv2
 
-VERSION = "4.5"
+VERSION = "4.6"
 FROZEN = getattr(sys, "frozen", False)
 # Ayarlar, raporlar, geçmiş: exe'nin / betiğin yanında. Gömülü dosyalar (Tesseract): exe'nin içinde.
 APP_DIR = os.path.dirname(os.path.abspath(sys.executable if FROZEN else __file__))
@@ -102,6 +102,16 @@ DEFAULT_CONFIG = {
     "price_skip": "",              # 'fiyatı 0 kalsın, sorma' denen eşyalar (virgülle)
     # 4.5: fiyat değişikliklerini depoya PR olarak gönder (takip bitince / kapanırken)
     "price_pr": False,
+    # 4.6
+    "pots_price": "",              # pot fiyatları (ör. '1920 MP=1500, 720 HP=900'): harcanan pot kazançtan düşülür
+    "party_change_enabled": True,  # parti üyesi katılınca / ayrılınca bildir (Telegram'a da)
+    "tg_daily": True,              # her gün belirlenen saatte bir önceki günün özeti
+    "tg_weekly": True,             # pazartesi: geçen haftanın grafikli özeti
+    "tg_daily_time": "00:00",
+    "tg_daily_last": "", "tg_weekly_last": "",      # gönderilen son gün / hafta (tekrar gönderilmesin)
+    "dry_enabled": True,           # değerli drop normalden çok uzun süredir gelmediyse bildir
+    "dry_value": 100000,           # 'değerli' sayılan fiyat (değerli işaretliler her zaman sayılır)
+    "dry_mult": 3,                 # normal aralığın kaç katı geçince
     "price_pr_token": "",          # git.uxidee.com'dan 'repository' yetkili token (bu dosya git'e gönderilmez)
     # 4.2: takılma uyarısı (X dk coin/drop gelmezse)
     "stall_enabled": True, "stall_min": 10,
@@ -231,6 +241,13 @@ def load_config(path):
     cfg["weight_pct"] = max(50, min(100, cfg["weight_pct"]))
     cfg["pots_min"] = max(0, min(9999, cfg["pots_min"]))
     cfg["pots_eta_min"] = max(0, min(600, cfg["pots_eta_min"]))
+    if not re.match(r"^([01]?\d|2[0-3]):[0-5]\d$", cfg.get("tg_daily_time") or ""):     # 4.6
+        cfg["tg_daily_time"] = "00:00"
+    try:
+        cfg["dry_value"] = max(0, int(cfg["dry_value"]))
+        cfg["dry_mult"] = max(2, min(10, int(cfg["dry_mult"])))
+    except (TypeError, ValueError):
+        cfg["dry_value"], cfg["dry_mult"] = 100000, 3
     cfg["stall_min"] = max(2, min(120, cfg["stall_min"]))
     cfg["tg_summary_min"] = max(0, min(720, cfg["tg_summary_min"]))
     cfg["tg_repeat_min"] = max(0, min(120, cfg["tg_repeat_min"]))
@@ -523,6 +540,8 @@ def fuzzy_find(text, key, thr=0.78):
 
 def fmt_coin(n):
     n = int(n)
+    if n < 0:                                    # 4.6: net kazanç eksi olabilir (pot masrafı > kazanç)
+        return "−" + fmt_coin(-n)
     m, r = divmod(n, 1000000)
     k = r // 1000
     if m:
@@ -965,6 +984,19 @@ def kills_line(s, dur):
     return t
 
 
+def pot_line(s, dur):
+    """4.6: 'Pot masrafı: −120K (1920 MP ×60, 720 HP ×20) → net kazancın 2,1M (saatte ~700K)'."""
+    cost = s.get("pot_cost") or 0
+    if not cost:
+        return ""
+    used = ", ".join("%s ×%d" % (k, n) for k, n in (s.get("pots_used") or {}).items() if n)
+    net = s.get("net_me", s.get("value_me", 0) - cost)
+    t = "Pot masrafı: −%s%s → net kazancın %s" % (fmt_coin(cost), " (%s)" % used if used else "", fmt_coin(net))
+    if dur >= 300:
+        t += " (saatte ~%s)" % fmt_coin(net * 3600.0 / dur)
+    return t
+
+
 def slot_lines(s):
     """Raporun 'Slotlar' bölümü (birden çok slot kesildiyse)."""
     segs = s.get("slots") or []
@@ -976,7 +1008,8 @@ def slot_lines(s):
         out.append("  %-18s %s–%s  %s · %d mob (saatte ~%d) · kazancın %s (saatte ~%s)" % (
             g["name"], datetime.datetime.fromtimestamp(g["start"]).strftime("%H:%M"),
             datetime.datetime.fromtimestamp(g["end"]).strftime("%H:%M"), _hms(g["sec"]), g["kills"], g["kills"] / h,
-            fmt_coin(g["value_main"]), fmt_coin(g["value_main"] / h)))
+            fmt_coin(g["value_main"]), fmt_coin(g["value_main"] / h)) +
+                   (" · pot −%s" % fmt_coin(g["pot_cost"]) if g.get("pot_cost") else ""))
     return out
 
 
@@ -1059,6 +1092,9 @@ def build_report(t):
         if s.get("party_size", 1) > 1:
             v += " (%d kişi, coin ortak)" % s["party_size"]
         lines.append(v)
+    pl = pot_line(s, dur)
+    if pl:
+        lines.append(pl)
     kl = kills_line(s, dur)
     if kl:
         lines.append(kl)
@@ -1125,6 +1161,9 @@ def build_html(t, base_dir=None):
         me = s.get("value_me", s["value_total"])
         parts.append("<div class='big'>Tahmini kazancın: %s%s <small>(parti toplamı %s)</small></div>" % (
             fmt_coin(me), " · saatte ~%s" % fmt_coin(me * 3600.0 / dur) if dur >= 300 else "", fmt_coin(s["value_total"])))
+    pl = pot_line(s, dur)
+    if pl:
+        parts.append("<div class='meta'>%s</div>" % e(pl))
     kl = kills_line(s, dur)
     if kl:
         parts.append("<div class='meta'>%s</div>" % e(kl))

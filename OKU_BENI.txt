@@ -1,5 +1,27 @@
-KO TAKIP v4.5 - kullanim
+KO TAKIP v4.6 - kullanim
 ========================
+
+4.6 YENILIKLER
+- NET KAZANC (POT MASRAFI): Ayarlar > Karakter durumu > 'Pot fiyatlari' (or. 1920 MP=1500, 720 HP=900).
+  Okunan pot adedi azaldikca harcanan potlar sayilir (pot alimi harcama sayilmaz, bankaya koyma gibi buyuk
+  sicramalar da sayilmaz) ve kazancindan dusulur: kazanc kartinda 'pot -X', saatlik kartta 'net ~Y / sa',
+  raporda, Telegram /durum'da ve bitis ozetinde 'Pot masrafi: -X (1920 MP x60 ...) -> net kazancin Y'.
+  Fiyat yazilmazsa hicbir sey dusulmez. Gecmise de yazilir; Analiz'de net kazanc gorunur.
+- SLOT KARSILASTIRMASI (Analiz sekmesi): secilen donemdeki her slot icin oturum, sure, mob/sa, coin/sa,
+  drop/sa, kazanc/sa, pot/sa, net/sa, KS/yabanci uyarisi sayisi ve o slotun en cok kazandiran gunun saati.
+  Net kazanca gore siralidir (en verimli slot en ustte).
+- DROP SANSI (Analiz sekmesi): mob basina her esya kac mobda bir ve ne siklikla dusuyor (pahalidan ucuza).
+  Mob sayisi senin kestiklerin; partide esyalar uyelere dagildigi icin 'Kisi' secimine gore hesaplanir.
+- DEGERLI DROP GELMIYOR: gecmise gore bu mobda degerli drop (fiyati >= 100K ya da Degerli isaretli) normalde
+  ne siklikla dusuyorsa, o surenin 3 kati gecince (en az 30 dk) bildirir; Telegram'a da gider. O mobda en az
+  5 degerli drop kaydi gerekir. Ayarlar > Uyarilar'dan fiyat esigi ve kat ayarlanir / kapatilir.
+- PARTI DEGISIMI: parti uyesi ayrilinca / katilinca adiyla bildirir ('Partiden ayrildi: X - parti artik 2 kisi');
+  alarm calmaz, Telegram'a bilgi olarak gider. Okuma hatasina karsi yeni liste art arda 3 kez okunmali.
+- TELEGRAM GUN / HAFTA OZETI: her gece 00:00'da bir onceki gunun ozeti (sure, coin, kazanc, pot, net,
+  mob, drop, KS uyarisi, en iyi slot ve saati, en cok kazandiran esyalar); pazartesi gecen haftanin gun gun
+  kazanc grafigi + ozeti. Program o saatte kapaliysa acilinca gelir (her biri bir kez). Saat ayarlanir.
+  Komutlar: /gun (bugun, suren takip dahil), /dun, /hafta (son 7 gun, grafikli).
+- /goruntu (/ss) artik takip calismiyorken de oyun ekranini gonderir.
 
 4.5 YENILIKLER
 - PARTIDE COIN ORTAK: partideyken senin aldigin her coini parti uyeleri de aliyor. Artik parti tablosunda

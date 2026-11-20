@@ -47,6 +47,7 @@ try:
     import ui
     import ko_telegram as tgmod
     import ko_fiyat_pr
+    import analiz
 except Exception:                                    # pragma: no cover - kurulum eksikse
     _tb = traceback.format_exc()
     log_error("başlangıç", _tb)
@@ -330,6 +331,8 @@ class App(tk.Tk):
                                  log_fn=lambda t: self.q.put(("ui", lambda: self._tg_error(t), None)),
                                  cmd_fn=self._tg_command)
         self._sum_base = None          # 4.2: Telegram özeti için son özetteki değerler
+        self._min_t = time.time() - 50     # 4.6: dakikalık işler (açılıştan ~10 sn sonra ilk kez)
+        self._dry_cache, self._dry_note = None, None
         self._remind = {}              # 4.2: süren kritik uyarı -> son hatırlatma zamanı
         self._build()
         self.attributes("-topmost", bool(self.cfg.get("topmost")))
@@ -868,6 +871,22 @@ class App(tk.Tk):
             cv.pack(fill="both", expand=True)
             cv.bind("<Configure>", lambda e: self._draw_analysis())
             self.an_cv.append(cv)
+        # 4.6: slot karşılaştırması ve drop şansı
+        c = ui.Card(f, "Slot karşılaştırması", subtitle="seçilen dönemdeki bütün slotlar, saatlik ortalama · net = kazanç − pot "
+                                                         "masrafı · en iyi saat: en az 1 saatlik veri olan saatler", accent=GOLD)
+        c.pack(fill="x", padx=16, pady=(0, 12))
+        fr, self.an_slots = self._tree(c.body, ("slot", "ses", "sure", "mob", "coin", "drop", "kaz", "pot", "net", "ks", "best"),
+                                       ("Slot", "Oturum", "Süre", "Mob/sa", "Coin/sa", "Drop/sa", "Kazanç/sa", "Pot/sa",
+                                        "Net/sa", "KS/yabancı", "En iyi saat"),
+                                       (170, 60, 90, 70, 90, 70, 100, 80, 100, 85, 110), height=7, stretch_col="slot")
+        fr.pack(fill="x")
+        c = ui.Card(f, "Drop şansı", subtitle="mob başına: her eşya kaç mobda bir ve ne sıklıkla düşüyor (senin kestiğin "
+                                              "moblar; partide eşyalar üyelere dağılır) · pahalıdan ucuza", accent=PURPLE)
+        c.pack(fill="x", padx=16, pady=(0, 16))
+        fr, self.an_drops = self._tree(c.body, ("#0", "adet", "her", "sure", "fiyat"),
+                                       ("Mob / eşya", "Adet", "Kaç mobda 1", "Ortalama aralık", "Fiyat"),
+                                       (260, 70, 110, 130, 100), height=12, stretch_col="#0")
+        fr.pack(fill="x")
         self._an = None
         self.nb.bind("<<TabChanged>>", lambda e: self.nb.current() == "Analiz" and self._fill_analysis(), add="+")
 
@@ -962,7 +981,44 @@ class App(tk.Tk):
             who, self.an_spot.get()))
         self.lbl_an.config(text="Kaynak: Geçmiş sekmesindeki %d oturum (%d tanesinde saat saat veri var). "
                                 "Çalışan takip, durdurulunca eklenir." % (len(ses), with_hours))
+        tot_pot = sum(analiz.session_value(s, who, self._an_price)[3] for s in ses)
+        if tot_pot:
+            self.an_k[2].set(core.fmt_coin(tot_val), "", "pot −%s → net %s" % (core.fmt_coin(tot_pot),
+                                                                                  core.fmt_coin(tot_val - tot_pot)))
+            if hrs >= 0.05:
+                self.an_k[3].set("~%s" % core.fmt_coin(tot_val / hrs), "/ saat", "net ~%s / saat" % core.fmt_coin(
+                    (tot_val - tot_pot) / hrs))
         self._draw_analysis()
+        try:
+            self._fill_an_tables(who, ses)
+        except Exception:
+            log_error("analiz tabloları", traceback.format_exc())
+
+    def _fill_an_tables(self, who, ses):
+        """4.6: Slot karşılaştırması (dönemdeki bütün slotlar) ve drop şansı (Spot filtresine uyan oturumlar)."""
+        per = self.an_period.get()
+        lim = 0 if per == "all" else time.time() - int(per) * 86400
+        allp = [s for s in self.history.sessions if s.get("start", 0) >= lim]
+        t = self.an_slots
+        t.delete(*t.get_children())
+        for i, r in enumerate(analiz.slot_table(allp, who, self._an_price)):
+            b = r["best_hour"]
+            t.insert("", "end", tags=("odd",) if i % 2 else (), values=(
+                r["slot"], r["sessions"], core._hms(r["sec"]), "%d" % round(r["kills_h"]), core.fmt_coin(r["coin_h"]),
+                "%.1f" % r["drops_h"], core.fmt_coin(r["value_h"]), ("−" + core.fmt_coin(r["pot_h"])) if r["pot_h"] else "—",
+                core.fmt_coin(r["net_h"]), ("%d (%.1f/sa)" % (r["ks"], r["ks_h"])) if r["ks"] else "—",
+                "%02d:00 (~%s)" % (b[0], core.fmt_coin(b[1])) if b else "—"))
+        t = self.an_drops
+        t.delete(*t.get_children())
+        tab = analiz.drop_table(ses, who, self._an_price)
+        for mob, m in sorted(tab.items(), key=lambda x: -x[1]["kills"]):
+            node = t.insert("", "end", text="%s — %s mob · %s" % (mob, core.fmt_int(m["kills"]), core._hms(m["sec"])),
+                            values=("", "", "", ""), open=len(tab) <= 2)
+            for label, n, p in m["items"][:25]:
+                every = m["sec"] / float(n)
+                t.insert(node, "end", text=label, values=(
+                    n, "%s mobda 1" % core.fmt_int(round(m["kills"] / float(n))) if n else "—",
+                    "%s'de bir" % core.fmt_eta(every), core.fmt_coin(p) if p else "—"))
 
     def _draw_analysis(self):
         d = self._an
@@ -1096,11 +1152,16 @@ class App(tk.Tk):
             "tüketim hızına göre bir pot bu sürede bitecekse önceden uyar · 0 = kapalı")
         row(s, "Pot eşiği (adet)", lambda p: self._spin(p, strv("pots_min"), 0, 9999, 6),
             "diğer potlar bu sayıya inince uyar · 0 = sadece göster")
+        row(s, "Pot fiyatları", lambda p: self._entry(p, strv("pots_price"), 24),
+            "harcanan pot kazancından düşülür (net kazanç), ör. 1920 MP=1500, 720 HP=900, Wolf=..., Genie=... · "
+            "boş = düşülmez · pot alımı harcama sayılmaz")
 
         s = sec(1, "Uyarılar", "acil durum bildirimleri", ui.RED)
         switch(s, "alarm_dead", "Karakter ölünce", "kırmızı şerit + ses + görev çubuğu")
         switch(s, "alarm_dc", "Bağlantı kopunca (DC)")
         switch(s, "alarm_party", "Parti kişi sayısı azalınca")
+        switch(s, "party_change_enabled", "Parti üyesi katılınca / ayrılınca",
+               "ad ad bildirir (coin paylaşımı değişir); Telegram'a da gider, alarm çalmaz")
         switch(s, "alarm_game", "Oyun penceresi kapanınca / çökünce")
         switch(s, "valuable_enabled", "Değerli drop düşünce", "Eşyalar'da ★ Değerli işaretli olanlar")
         self.sv["valuable_scope"] = tk.StringVar(value=c.get("valuable_scope", "all"))
@@ -1108,6 +1169,12 @@ class App(tk.Tk):
                                                                  [("all", "Partide herkes", "#2f6fed"), ("me", "Sadece ben", "#2f6fed")]))
         switch(s, "stall_enabled", "Kazanç durunca uyar (takılma)", "belirtilen süre hiç coin / drop gelmezse")
         row(s, "Takılma süresi (dk)", lambda p: self._spin(p, strv("stall_min"), 2, 120), "karakter takıldı, mob bitti, Genie durdu…")
+        switch(s, "dry_enabled", "Değerli drop uzun süredir gelmeyince",
+               "geçmişe göre bu mobda değerli drop normalde ne sıklıkla düşüyorsa, o sürenin X katı geçince bildirir "
+               "(en az 30 dk; o mobda en az 5 değerli drop kaydı gerekir)")
+        row(s, "Değerli sayılan fiyat", lambda p: self._entry(p, strv("dry_value"), 12),
+            "bu fiyat ve üstü (★ Değerli işaretliler her zaman) · 0 = sadece işaretliler")
+        row(s, "Kaç katı", lambda p: self._spin(p, strv("dry_mult"), 2, 10), "normal aralığın kaç katı geçince")
 
         s = sec(1, "Yabancı oyuncu (KS)", "kazancın düşerken yakında tanımadığın biri varsa", AMBER)
         switch(s, "stranger_enabled", "KS uyarısı",
@@ -1148,7 +1215,7 @@ class App(tk.Tk):
         switch(s, "tg_alarm", "Uyarıları gönder", "ölüm, DC, parti, envanter, Genie, can")
         switch(s, "tg_valuable", "Değerli drop'ları gönder")
         switch(s, "tg_photo", "Ekran görüntüsüyle gönder")
-        switch(s, "tg_commands", "Komutlara yanıt ver", "/durum /goruntu /ozet /rapor /duraklat /devam")
+        switch(s, "tg_commands", "Komutlara yanıt ver", "/durum /goruntu /pot /yakin /ozet /gun /hafta /rapor /duraklat /devam")
         row(s, "Özet aralığı (dk)", lambda p: self._spin(p, strv("tg_summary_min"), 0, 720), "her X dk kazanç özeti · 0 = kapalı")
         row(s, "Hatırlatma (dk)", lambda p: self._spin(p, strv("tg_repeat_min"), 0, 120),
             "ölüm / DC / oyun kapalı / takılma sürerse X dk'da bir yeniden · 0 = kapalı")
@@ -1162,6 +1229,10 @@ class App(tk.Tk):
         row(s, "Sessiz saatler", quiet, "SS:DD–SS:DD (ör. 00:30–08:00): bu arada sadece ölüm, DC, oyun kapanması ve "
                                         "kendi canın sesli gelir; diğerleri sessiz · boş = kapalı")
         switch(s, "tg_end_summary", "Takip bitince özet gönder")
+        switch(s, "tg_daily", "Gün sonu özeti", "her gün aşağıdaki saatte bir önceki günün özeti (süre, kazanç, pot, "
+                                               "en iyi slot); program o saatte kapalıysa açılınca gelir")
+        switch(s, "tg_weekly", "Haftalık özet (grafikli)", "pazartesi: geçen haftanın gün gün kazanç grafiği ve özeti")
+        row(s, "Özet saati", lambda p: self._entry(p, strv("tg_daily_time"), 7), "SS:DD · 00:00 = gece yarısı")
 
 
         s = sec(1, "Sistem", "okuma ve uygulama", MUTED)
@@ -1214,9 +1285,10 @@ class App(tk.Tk):
             for k in ("ref_party", "genie_minutes", "hp_threshold", "hp_seconds", "stop_after_h", "fps",
                       "inv_free", "inv_cols", "inv_rows", "self_hp_pct", "self_mp_pct", "weight_pct", "pots_min",
                       "stall_min", "tg_summary_min", "tg_repeat_min", "pots_eta_min", "stranger_learn_sec",
-                      "stranger_repeat_min", "stranger_gap_min", "ks_drop_pct", "ks_window_min", "slot_radius"):
-                c[k] = int(str(sv[k].get()).strip() or 0)
-            for k in ("sched_start", "sched_stop", "tg_quiet_start", "tg_quiet_end"):
+                      "stranger_repeat_min", "stranger_gap_min", "ks_drop_pct", "ks_window_min", "slot_radius",
+                      "dry_value", "dry_mult"):
+                c[k] = int(str(sv[k].get()).strip().replace(".", "").replace(" ", "") or 0)
+            for k in ("sched_start", "sched_stop", "tg_quiet_start", "tg_quiet_end", "tg_daily_time"):
                 v = sv[k].get().strip()
                 if v and not re.match(r"^([01]?\d|2[0-3]):[0-5]\d$", v):
                     raise ValueError("Saat SS:DD biçiminde olmalı (ör. 01:30): %s" % v)
@@ -1228,7 +1300,7 @@ class App(tk.Tk):
             if isinstance(v, tk.BooleanVar):
                 c[k] = bool(v.get())
         for k in ("main_name", "hp_members", "inv_keywords", "game_title", "party_members", "spots", "tg_token", "tg_chat",
-                  "pots_min_each", "pots_every", "stranger_known", "slots", "price_pr_token"):
+                  "pots_min_each", "pots_every", "stranger_known", "slots", "price_pr_token", "pots_price"):
             c[k] = sv[k].get().strip()
         c["valuable_scope"] = sv["valuable_scope"].get()
         c["stranger_mode"] = sv["stranger_mode"].get()
@@ -1458,6 +1530,7 @@ class App(tk.Tk):
         self.started_at = time.time()
         self.last_autosave = time.time()
         self._sum_base, self._remind = None, {}
+        self._dry_note = None
         self.worker.start()
         self.btn_start.config(state="disabled")
         self.btn_stop.config(state="normal")
@@ -1825,6 +1898,11 @@ class App(tk.Tk):
     def _tg_shot(self):
         w = self.worker
         fr = getattr(w, "last_frame", None) if w else None
+        if fr is None and not w:                      # 4.6: takip kapalıyken de oyun penceresini yakala
+            try:
+                fr = grab_game(self.cfg)[0]
+            except Exception:
+                log_error("telegram görüntü", traceback.format_exc())
         if fr is None:
             return None
         h, wd = fr.shape[:2]
@@ -1863,6 +1941,9 @@ class App(tk.Tk):
         act = max(1, s.get("active_sec", 0))
         L.append("Tahmini kazancın: %s%s" % (core.fmt_coin(s["value_me"]),
                                               " (saatte ~%s)" % core.fmt_coin(s["value_me"] * 3600.0 / act) if act >= 300 else ""))
+        pl = core.pot_line(s, act)
+        if pl:
+            L.append(pl)
         L += self._extra_lines(s)
         if s.get("nearby"):
             L.append("Yakında: %d kişi%s" % (len(s["nearby"]), " · yabancı: " + ", ".join(s["strangers"])
@@ -1927,6 +2008,9 @@ class App(tk.Tk):
             L.append("Altın net: %s%s (saatte ~%s)" % ("+" if net >= 0 else "−", core.fmt_coin(abs(net)),
                                                        core.fmt_coin(abs(net) * 3600.0 / act)))
         L.append("Coin: %s · tahmini kazancın %s" % (core.fmt_coin(s["coins"]), core.fmt_coin(s["value_me"])))
+        pl = core.pot_line(s, act)
+        if pl:
+            L.append(pl)
         if s.get("kills"):
             L.append("Kesilen mob: %d%s" % (s["kills"], " · %s" % s["mob"] if s.get("mob") else ""))
         L.append("Drop: senin %d · parti %d" % (self._drops_total(s, True), self._drops_total(s)))
@@ -2008,6 +2092,12 @@ class App(tk.Tk):
                 return "Eklenecek ad yok (şu an yakında yabancı yok ya da ad en az 3 harf olmalı)."
             self.q.put(("ui", self._known_saved, None))
             return "✅ Tanıdıklara eklendi: %s — artık uyarı gelmeyecek." % ", ".join(added)
+        if cmd in ("/gun", "/gün", "/bugun", "/bugün", "/dun", "/dün"):            # 4.6
+            day = datetime.date.today() - datetime.timedelta(days=1 if cmd in ("/dun", "/dün") else 0)
+            return self._period_text("gun", day)[0]
+        if cmd in ("/hafta", "/haftalik", "/haftalık"):                            # 4.6: son 7 gün, grafikli
+            start = datetime.date.today() - datetime.timedelta(days=6)
+            return self._period_text("hafta", start, photo=True)[0]
         if cmd in ("/ozet", "/özet", "/summary"):
             return self._summary_text(w.tracker.snapshot(), reset=False) if w else "Takip çalışmıyor."
         if cmd in ("/rapor", "/report"):
@@ -2030,6 +2120,85 @@ class App(tk.Tk):
             self.q.put(("ui", self.toggle_pause, None))
             return "▶ Takip devam ediyor."
         return None
+
+    # ------------------------------------------------- 4.6: gün / hafta özeti, değerli drop gelmiyor
+    def _all_sessions(self):
+        """Geçmiş + şu an süren takip (henüz geçmişe yazılmadı)."""
+        ses = list(self.history.sessions)
+        w = self.worker
+        if w:
+            try:
+                ses.append(itemdb.session_from_snapshot(w.tracker.snapshot(), self.cfg.get("spot", ""), ""))
+            except Exception:
+                log_error("süren oturum", traceback.format_exc())
+        return ses
+
+    def _period_text(self, kind, day, photo=False, silent=False):
+        """kind='gun': o gün; 'hafta': day'den başlayan 7 gün. photo=True: grafiği de gönder."""
+        if kind == "gun":
+            t0, t1 = analiz.day_bounds(day)
+            title = "📅 Günlük özet · %s %s" % (day.strftime("%d.%m.%Y"), analiz.DAYS[day.weekday()])
+        else:
+            t0, t1 = analiz.week_bounds(day)
+            end = day + datetime.timedelta(days=6)
+            title = "📈 Haftalık özet · %s – %s" % (day.strftime("%d.%m"), end.strftime("%d.%m.%Y"))
+        d = analiz.period_summary(self._all_sessions(), t0, t1, "Ben", self._an_price)
+        text = analiz.summary_text(d, title)
+        if photo and d["n"]:
+            path = analiz.week_chart(os.path.join(REPORT_DIR, "haftalik_%s.png" % day.strftime("%Y%m%d")), d,
+                                     title.replace("📈 ", ""))
+            if path:
+                self.tg.send_photo(path, title, silent=silent)
+        return text, d["n"]
+
+    def _report_tick(self):
+        """Dakikada bir: gün sonu / haftalık özet zamanı geldiyse gönder (her biri bir kez)."""
+        if not self.tg.ready() or not (self.cfg.get("tg_daily", True) or self.cfg.get("tg_weekly", True)):
+            return
+        due = analiz.due_reports(datetime.datetime.now(), self.cfg.get("tg_daily_last", ""),
+                                 self.cfg.get("tg_weekly_last", ""), self.cfg.get("tg_daily_time", "00:00"))
+        if not due:
+            return
+        silent = core.in_quiet_hours(self.cfg)
+        for kind, day in due:
+            self.cfg["tg_daily_last" if kind == "gun" else "tg_weekly_last"] = day.isoformat()
+            if not self.cfg.get("tg_daily" if kind == "gun" else "tg_weekly", True):
+                continue
+            try:
+                text, n = self._period_text(kind, day, photo=(kind == "hafta"), silent=silent)
+                if n:                                    # o gün / hafta takip yoksa mesaj yok
+                    self.tg.send_text(text, silent=silent)
+            except Exception:
+                log_error("gün/hafta özeti", traceback.format_exc())
+        save_cfg_file(self.cfg)
+
+    def _dry_tick(self):
+        """Dakikada bir: bu mobda değerli drop normalden çok uzun süredir gelmediyse bildir."""
+        w = self.worker
+        if not (w and self.cfg.get("dry_enabled", True)) or w.tracker.paused:
+            return
+        s = w.tracker.snapshot()
+        mob = s.get("mob")
+        if not mob:
+            return
+        n = len(self.history.sessions)
+        if not self._dry_cache or self._dry_cache[0] != n:
+            self._dry_cache = (n, analiz.drop_table(self.history.sessions, "Ben", self._an_price))
+        dv = int(self.cfg.get("dry_value", 100000) or 0)
+        iv = analiz.rare_interval(self._dry_cache[1], mob, dv, self.itemdb.valuable)
+        if not iv:
+            return
+        prices = s.get("prices") or {}
+        rare = [t for t, who, label in s.get("drops") or [] if who == s["main"] and
+                analiz.is_rare(label, prices.get(label, 0), dv, self.itemdb.valuable)]
+        last = max(rare + [self.started_at or time.time()])
+        limit = max(1800.0, iv * int(self.cfg.get("dry_mult", 3) or 3))
+        if time.time() - last >= limit and self._dry_note != last:
+            self._dry_note = last
+            text = ("Değerli drop gelmiyor: %s'de son %s'dir değerli drop yok (geçmişe göre normalde ~%s'de bir)"
+                    % (mob, core.fmt_eta(time.time() - last), core.fmt_eta(iv)))
+            self.add_event(text, "info")
+            self.tg.notify(text, "info", kind="degerli")
 
     REMIND = (("dead", "alarm_dead", "KARAKTER HÂLÂ ÖLÜ"), ("dc", "alarm_dc", "BAĞLANTI HÂLÂ KOPUK"),
               ("game", "alarm_game", "OYUN PENCERESİ HÂLÂ KAPALI"), ("stall", "stall_enabled", "HÂLÂ KAZANÇ YOK"))
@@ -2473,6 +2642,9 @@ class App(tk.Tk):
                 self.set_banner(text + " — 'Başlat' ile yeniden dene.", "white", "#b8433b")
             elif kind == "test":
                 self._show_test(text)
+            elif level == "notice":                      # 4.6: alarm çalmaz ama Telegram'a gider (parti değişimi)
+                self.add_event(text, "info")
+                self.tg.notify(text, "info", kind=kind)
             else:
                 self.add_event(text, level if level in ("alarm", "valuable") else "info")
                 if level in ("alarm", "valuable"):
@@ -2673,15 +2845,19 @@ class App(tk.Tk):
         coin_val = s["coins"] if mine else s.get("coins_party", s["coins"])     # 4.5: partide coin ortak
         items_val = val - coin_val
         self.big_value.title.config(text=("Tahmini kazancın" if mine else "Partinin tahmini toplamı").upper())
+        pot = s.get("pot_cost") or 0
         self.big_value.set(core.fmt_int(val), "coin",
-                           "Coin %s  ·  eşya %s%s" % (core.fmt_coin(coin_val), core.fmt_coin(items_val),
-                                                     "  ·  parti: %s" % core.fmt_coin(s["value_total"]) if mine else ""))
+                           "Coin %s  ·  eşya %s%s%s" % (core.fmt_coin(coin_val), core.fmt_coin(items_val),
+                                                       "  ·  pot −%s" % core.fmt_coin(pot) if pot else "",
+                                                       "  ·  parti: %s" % core.fmt_coin(s["value_total"]) if mine else ""))
         act = max(1, s.get("active_sec", 0))
         net = s.get("gold_net")
         if act >= 120:
-            self.big_rate.set("~%s" % core.fmt_coin(val * 3600.0 / act), "/ saat",
-                              "Altın net: %s%s" % ("+" if (net or 0) >= 0 else "−", core.fmt_coin(abs(net))) if net is not None
-                              else "Altın okunmuyor (envanter açık olmalı)")
+            sub = ("Altın net: %s%s" % ("+" if (net or 0) >= 0 else "−", core.fmt_coin(abs(net))) if net is not None
+                   else "Altın okunmuyor (envanter açık olmalı)")
+            if pot and mine:                            # 4.6: pot masrafı düşülmüş net hız
+                sub = "net ~%s / sa (pot düşülmüş)  ·  %s" % (core.fmt_coin((s["value_me"] - pot) * 3600.0 / act), sub)
+            self.big_rate.set("~%s" % core.fmt_coin(val * 3600.0 / act), "/ saat", sub)
         else:
             self.big_rate.set("—", "", "2 dakika sonra hesaplanır")
         dr = [d for d in (s.get("drops") or []) if not mine or d[1] == s["main"]]
@@ -2846,6 +3022,10 @@ class App(tk.Tk):
             self._render_alarm()
             self._scheduler()
             self._tg_tick()
+            if time.time() - self._min_t >= 60:          # 4.6: dakikalık işler
+                self._min_t = time.time()
+                self._report_tick()
+                self._dry_tick()
         except Exception:
             log_error("saat", traceback.format_exc())
         self.after(1000, self._tick1s)

@@ -159,6 +159,12 @@ class Tracker(object):
             # 4.5: partide coin ortak — senin aldığın her coini her üye de alır
             self.coins_shared = 0                              # partideyken aldığın coin (her üyeye de yazılır)
             self.party_keys = []                               # parti tablosundaki üyeler (sen hariç)
+            # 4.6: parti değişimi bildirimi (ad ad): duyurulan üye kümesi ve aday küme (art arda okunma)
+            self._party_seen = None
+            self._party_cand = (None, 0)
+            # 4.6: pot masrafı — harcanan pot adedi (alım sayılmaz) ve zamanı (slot bazlı masraf için)
+            self.pots_used = collections.Counter()
+            self.pot_use_log = collections.deque(maxlen=30000)    # (zaman, pot adı, adet)
             # 4.4: slot (spot) algılama
             self.pos = None                                    # son okunan (bölge, x, y)
             self._pos_hist = collections.deque(maxlen=400)     # (zaman, bölge, x, y)
@@ -641,6 +647,7 @@ class Tracker(object):
             self._pot_cand.pop(name, None)
             return cur
         if cur is not None and cur * 0.85 - 2 <= v < cur:
+            self._pot_spent(name, cur - v)
             self.pots[name] = v
             self._pot_cand.pop(name, None)
             return v
@@ -651,10 +658,30 @@ class Tracker(object):
         if cnt >= (3 if jump else 2):
             if cur is not None and v > cur:
                 self.pot_hist[name].clear()              # pot alındı: tüketim hızı yeniden ölçülsün
+            elif cur is not None and v < cur and not jump:
+                self._pot_spent(name, cur - v)           # 4.6: büyük sıçrama (bankaya koyma, okuma hatası) sayılmaz
             self.pots[name] = v
             self._pot_cand.pop(name, None)
             return v
         return cur
+
+    def _pot_spent(self, name, n):
+        if n > 0 and not self.paused:
+            self.pots_used[name] += n
+            self.pot_use_log.append((time.time(), name, n))
+
+    def pot_prices(self):
+        """4.6: Ayarlardaki pot fiyatları {'1920 mp': 1500, ...}."""
+        return core.parse_thresholds(self.cfg.get("pots_price", ""))
+
+    def pot_cost(self, a=None, b=None):
+        """Harcanan potların değeri (a-b zaman aralığında; verilmezse tamamı)."""
+        pr = self.pot_prices()
+        if not pr:
+            return 0
+        if a is None:
+            return sum(n * pr.get(k.lower(), 0) for k, n in self.pots_used.items())
+        return sum(n * pr.get(k.lower(), 0) for t, k, n in self.pot_use_log if a <= t < b)
 
     def process_pots(self, frame):
         """4.2: 'potlar' klasöründeki pot simgeleri TÜM karede aranır (bölge çizmek gerekmez), adetleri okunur.
@@ -897,6 +924,7 @@ class Tracker(object):
             share = (self.coins_shared / float(self.coins)) * max(1, len(self.party_keys)) if self.coins else 0
             val_all = coins * (1 + share) + sum(c * prices.get(l, 0) for ctr in items.values() for l, c in ctr.items())
             out.append({"name": g["name"], "start": a, "end": b, "sec": int(act * (b - a) / total),
+                        "pot_cost": self.pot_cost(a, b),
                         "zone": g["zone"], "x": g["x"], "y": g["y"], "kills": kills, "coins": coins,
                         "items": {w: dict(c) for w, c in items.items()}, "value_main": val_main, "value_total": val_all})
         return out
@@ -1068,6 +1096,7 @@ class Tracker(object):
                     pk = [k for k in keys if k != mk and not core.same_player(self.names.display(("p", k)), me)]
                     if len(pk) == n - 1:
                         self.party_keys = pk
+                        self._party_change(pk)
             self.party_hist.append(n)
             self.dbg["board"] = n
             h = list(self.party_hist)
@@ -1140,6 +1169,35 @@ class Tracker(object):
                     self.ref = 0
                     self.party_hp, self._hp_low, self._hp_alarmed = [], {}, set()
                     self.state["hp"] = False
+
+    def _party_change(self, pk):
+        """4.6: Parti üyeleri ad ad değiştiyse bildir (katılan / ayrılan). Okuma hatasına karşı yeni küme
+        art arda 3 tam okumada aynı çıkmalı. İlk okuma sadece kaydedilir."""
+        cur = frozenset(pk)
+        if self._party_seen is None:
+            self._party_seen = cur
+            return
+        if cur == self._party_seen:
+            self._party_cand = (None, 0)
+            return
+        cand, cnt = self._party_cand
+        cnt = cnt + 1 if cand == cur else 1
+        self._party_cand = (cur, cnt)
+        if cnt < 3:
+            return
+        joined = [self.names.display(("p", k)) for k in pk if k not in self._party_seen]
+        left = [self.names.display(("p", k)) for k in self._party_seen if k not in cur]
+        self._party_seen = cur
+        self._party_cand = (None, 0)
+        size = len(pk) + 1
+        parts = []
+        if left:
+            parts.append("Partiden ayrıldı: %s" % ", ".join(sorted(left, key=str.casefold)))
+        if joined:
+            parts.append("Partiye katıldı: %s" % ", ".join(sorted(joined, key=str.casefold)))
+        if parts:
+            self.log("parti", "%s — parti artık %d kişi (coin %d kişiye yazılıyor)" % (" · ".join(parts), size, size),
+                     "notice" if self.on("party_change_enabled") else "info")
 
     # ------------------------------------------------------- ölüm / dc
     def process_alert(self, frame):
@@ -1287,6 +1345,9 @@ class Tracker(object):
                 "kills_hour": self._kills_recent(),
                 "last_gain": self.last_gain_t, "self": dict(self.self_st), "weight": self.weight,
                 "pots": dict(self.pots), "pots_t": self.pots_t,
+                # 4.6: pot masrafı ve net kazanç (yalnızca senin potların, senin kazancından düşülür)
+                "pots_used": dict(self.pots_used), "pot_cost": self.pot_cost(),
+                "net_me": value.get(main, 0) - self.pot_cost(),
                 # 4.4
                 "nearby": list(self.nearby), "nearby_t": self.nearby_t, "strangers": list(self.strangers),
                 "ks_rate": self.ks_rate(),
