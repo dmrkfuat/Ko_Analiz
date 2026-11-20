@@ -163,6 +163,52 @@ class Worker(threading.Thread):
         self.last_tick = time.time()
         self.cap = None
         self.last_frame = None
+        self._side_frame = None
+        self._side = None
+
+    # 4.6.8: yavaş (OCR'lı) işler ayrı iş parçacığında: log kutusu her karede okunsun. Eskiden hepsi aynı döngüdeydi;
+    # altın / uyarı / parti tablosu / can / ağırlık aynı tura denk gelince log 2-5 sn okunmuyor, savaşta kutu akıp
+    # gidiyor ve coin / drop satırları kaçıyordu. (ad, kaç saniyede bir, açan ayar)
+    SIDE_JOBS = (("board", 1.3, None), ("gold", 2.0, "gold_enabled"), ("alert", 2.0, None),
+                 ("self_hp", 2.0, "self_enabled"), ("nearby", 2.0, "stranger_enabled"), ("weight", 4.0, "weight_enabled"),
+                 ("pos", 5.0, "spot_auto"), ("pots", 6.7, "pots_enabled"), ("hud", 10.0, None))
+
+    def _crop(self, frame, k):
+        H, W = frame.shape[:2]
+        box = core.clamp_box(self.cfg["regions"].get(k), W, H, min_h=6)
+        if box is None:
+            if k not in ("gold", "weight", "self_hp", "nearby", "pos"):
+                self.tracker.dbg["warn"] = "'%s' bölgesi oyun görüntüsünün dışında" % core.REGION_NAMES.get(k, k)
+            return None
+        x0, y0, x1, y1 = box
+        return np.ascontiguousarray(frame[y0:y1, x0:x1])
+
+    def _side_loop(self):
+        """Yavaş işler: en son kareyle, her biri kendi aralığında (en çok gecikmiş olan önce), sırayla."""
+        tr = self.tracker
+        fns = {"board": tr.process_board, "gold": tr.process_gold, "alert": tr.process_alert, "self_hp": tr.process_self,
+               "nearby": tr.process_nearby, "weight": tr.process_weight, "pos": tr.process_pos, "pots": tr.process_pots,
+               "hud": tr.read_main_name}
+        last = {}
+        while not self.stop_ev.is_set():
+            fr = self._side_frame
+            if fr is None or tr.paused:
+                self.stop_ev.wait(0.2)
+                continue
+            now = time.time()
+            due = [j for j in self.SIDE_JOBS if (j[2] is None or self.cfg.get(j[2])) and now - last.get(j[0], 0) >= j[1]]
+            if not due:
+                self.stop_ev.wait(0.05)
+                continue
+            name = max(due, key=lambda j: (now - last.get(j[0], 0)) / j[1])[0]
+            last[name] = now
+            img = fr if name == "pots" else self._crop(fr, name)
+            if img is None:
+                continue
+            try:
+                fns[name](img)
+            except Exception:
+                self._err(name, traceback.format_exc())
 
     def run(self):
         try:
@@ -176,6 +222,8 @@ class Worker(threading.Thread):
         tr = self.tracker
         lost_since = None
         diag_written = False
+        self._side = threading.Thread(target=self._side_loop, daemon=True)
+        self._side.start()
         with cap:
             while not self.stop_ev.is_set():
                 if tr.paused:                                   # duraklatıldı: hiçbir şey okunmaz
@@ -210,51 +258,20 @@ class Worker(threading.Thread):
                     if frame is None:
                         tr.dbg["warn"] = warn or "Görüntü alınamadı"
                     else:
-                        H, W = frame.shape[:2]
                         tr.dbg["warn"] = ""
                         self.last_frame = frame
-
-                        def crop(k):
-                            box = core.clamp_box(self.cfg["regions"].get(k), W, H, min_h=6)
-                            if box is None:
-                                if k not in ("gold", "weight", "self_hp", "nearby", "pos"):
-                                    tr.dbg["warn"] = "'%s' bölgesi oyun görüntüsünün dışında" % core.REGION_NAMES.get(k, k)
-                                return None
-                            x0, y0, x1, y1 = box
-                            return np.ascontiguousarray(frame[y0:y1, x0:x1])
-
+                        self._side_frame = frame                     # 4.6.8: yavaş işler bu kareyi kendi sırasıyla okur
                         jobs = [("log", tr.process_log)]
                         if tick % 2 == 0 and (self.cfg.get("genie_enabled") or self.cfg.get("save_lines")):
                             jobs.append(("chat", tr.process_chat))
                         if tick % 2 == 1 and self.cfg.get("hp_enabled") and tr.party_known():
                             jobs.append(("party_hp", tr.process_party_hp))
                         if tick % 6 == 3 and self.cfg.get("inv_enabled"):
-                            jobs.append(("inventory", tr.process_inventory))
-                        if tick % 6 == 5 and self.cfg.get("gold_enabled"):
-                            jobs.append(("gold", tr.process_gold))
-                        if tick % 6 == 0:
-                            jobs.append(("alert", tr.process_alert))
-                        if tick % 4 == 0:
-                            jobs.append(("board", tr.process_board))
-                        if tick % 30 == 0:
-                            jobs.append(("hud", tr.read_main_name))
-                        # 4.2: kendi can/mana (~3 sn), ağırlık (~6 sn), pot (~10 sn)
-                        if tick % 6 == 2 and self.cfg.get("self_enabled"):
-                            jobs.append(("self_hp", tr.process_self))
-                        if tick % 12 == 7 and self.cfg.get("weight_enabled"):
-                            jobs.append(("weight", tr.process_weight))
-                        if tick % 20 == 11 and self.cfg.get("pots_enabled"):
-                            jobs.append(("pots", tr.process_pots))      # tüm kare: simgeler otomatik aranır
-                        # 4.4: yakındaki oyuncular (~2 sn; değişmeyen satırlar yeniden OCR'lanmaz)
-                        if tick % 6 == 4 and self.cfg.get("stranger_enabled"):
-                            jobs.append(("nearby", tr.process_nearby))
-                        # 4.4: konum (~5 sn) — slot algılama
-                        if tick % 15 == 9 and self.cfg.get("spot_auto"):
-                            jobs.append(("pos", tr.process_pos))
+                            jobs.append(("inventory", tr.process_inventory))     # hızlı (renk sayımı)
                         for name, fn in jobs:
                             if self.stop_ev.is_set():
                                 break
-                            img = frame if name == "pots" else crop(name)
+                            img = self._crop(frame, name)
                             if img is None:
                                 continue
                             tr.dbg["stage"] = name
@@ -284,6 +301,8 @@ class Worker(threading.Thread):
                 wait = period - dt if frame is not None else 1.0
                 if wait > 0:
                     self.stop_ev.wait(wait)
+        if self._side is not None:
+            self._side.join(timeout=5)
 
     def _err(self, where, tb):
         self.errors += 1

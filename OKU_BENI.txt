@@ -1,5 +1,14 @@
-KO TAKIP v4.6.7 - kullanim
+KO TAKIP v4.6.8 - kullanim
 ==========================
+
+4.6.8
+- KACAN COIN / DROP DUZELTMESI: savasta log kutusu saniyede 5-6 satir kayiyor. Eskiden altin, uyari, parti
+  tablosu, can, agirlik okumalari (her biri OCR, 0,2-0,7 sn) log ile ayni dongudeydi; ust uste gelince kutu
+  2-5 sn okunmuyor, arada gelen coin / drop satirlari kaciyordu (10 dk kayitta coinlerin ~%6,5'i).
+  * Log artik her karede (~0,35 sn'de bir) okunur; yavas isler ayri is parcaciginda kendi araliklarinda.
+  * Kutu bir onceki kareyle eslesmezse gorunen satirlar 'okundu' sayilmaz: mavi satirlar okunup son
+    okunanlarla metinle eslenir, sonrakiler yeni sayilir (ayni satir iki kez sayilmaz).
+  Kayitlarla denendi: ayni karelerde eski okuyucu 55 774 / yeni 66 940 coin (altin degisimi 68 126).
 
 4.6.7
 - DUZELTME: sohbet / log kutusu, arac ipucu ya da baska bir pencere envanterin alt sirasini ortunce potlar
