@@ -14,6 +14,27 @@ def _noise(text):
     return "recov" in t or "ecovere" in t
 
 
+def _key(text):
+    """4.6.8: kurtarma okumasında satırları metinle eşlemek için sade biçim."""
+    return re.sub(r"[^a-z0-9]", "", (text or "").lower())
+
+
+def _same_text(a, b):
+    if not a or not b:
+        return False
+    if a == b:
+        return True
+    if min(len(a), len(b)) < 8:
+        return False
+    import difflib
+    return difflib.SequenceMatcher(None, a, b).ratio() >= 0.9
+
+
+def _distinct(k):
+    """Sık tekrarlanan 'HP / SP Recovered' dışındaki satırlar (coin miktarı, eşya adı) ayırt edicidir."""
+    return bool(k) and "recov" not in k and "ecovere" not in k
+
+
 def _strict(a, b):
     """Piksel olarak aynı satır mı? (her 8 piksellik blok yakın olmalı: tek rakam farkı bile ayırır)"""
     return float(np.abs(a - b).reshape(12, 16, 8).mean(axis=(0, 2)).max())
@@ -28,7 +49,7 @@ class LineReader(object):
     ilk karede gözden kaçmışsa bir sonraki karede yine (tek kez) sayılır.
     Hizalama bulunamazsa birkaç kare beklenir; yine olmazsa görünen satırlar 'okundu' sayılıp devam edilir
     (çift saymaktansa nadiren bir satır kaçırmak)."""
-    MAX_WAIT = 3
+    MAX_WAIT = 0                    # 4.6.8: hizalama kaybolunca beklemeden kurtarma okuması (kayıtla denendi)
     HIST = 4                        # önceki kaç karenin mavi satırlarıyla karşılaştırılır
 
     def __init__(self, crop_right=38):
@@ -44,7 +65,8 @@ class LineReader(object):
         self.gaps = 0
         self.cache = collections.deque(maxlen=300)        # (imza, metin)
         self.stats = {"rows": 0, "blue": 0, "ocr": 0, "align_fail": 0, "last": "", "cached": 0,
-                      "skipped": 0, "late": 0, "pitch": 0.0, "veto": 0}
+                      "skipped": 0, "late": 0, "pitch": 0.0, "veto": 0, "recover": 0, "recovered": 0}
+        self.recent = collections.deque(maxlen=120)        # 4.6.8: sırayla okunan mavi satırlar (sade metin)
 
     def reset(self):
         self.prev = None
@@ -187,11 +209,18 @@ class LineReader(object):
             self.gaps += 1
             self.fails += 1
             if self.fails <= self.MAX_WAIT:
+                if self.recorder:
+                    self.recorder(frame, {"fail": self.fails, "N": N})
                 return []                                     # eski hafızayla sonraki kareyi dene
-            self.prev = (sigs, blue, list(has), has)          # vazgeç: görünenleri okunmuş say
+            # 4.6.8: vazgeçip görünenleri 'okundu' saymak yerine kurtarma okuması: mavi satırları metinle son
+            # okunanlara eşle, sonrakileri yeni say (kutu çok kaydıysa arada gelen coin / drop kaçmasın)
+            out = self._recover(frame, N, sigs, blue, has, span, want)
+            self.prev = (sigs, blue, list(has), has)
             self.blue_hist.appendleft(cur_blue0)
             self.fails = 0
-            return []
+            if self.recorder:
+                self.recorder(frame, {"recover": True, "N": N, "out": [t for b, t in out if b]})
+            return out
         self.fails = 0
         sft = N - idx
         done = [pdone[i + sft] if i < idx and i + sft < N else False for i in range(N)]
@@ -231,11 +260,62 @@ class LineReader(object):
             done[i] = True
             self.stats["last"] = text[:40]
             out.append((blue[i], text))
+            if blue[i]:
+                self.recent.append(_key(text))
         self.prev = (sigs, blue, done, has)
         self.blue_hist.appendleft(cur_blue)
         if self.recorder:
             dec["out"] = [t for b, t in out if b]
             self.recorder(frame, dec)
+        return out
+
+    def _recover(self, frame, N, sigs, blue, has, span, want):
+        """4.6.8: hizalama kaybolunca kutudaki mavi satırları okuyup son okunan satırların sırasıyla eşler.
+        En uzun eşleşen sıranın (ya da ayırt edici tek satırın: coin miktarı, eşya) altındakiler yeni sayılır.
+        Hiçbiri tanınmıyorsa (kutu tamamen akıp gitmiş) hepsi yeni sayılır."""
+        if not want(True):
+            return []
+        rows = [i for i in range(N) if has[i] and blue[i]]
+        texts = []
+        for i in rows:
+            t = self._cached(sigs[i])
+            if t is None or not _noise(t):
+                a, b = span[i]
+                t = core.ocr_text(core.prep_for_ocr(frame[max(0, a - 2):b + 2], 4), psm=7).strip()
+                self.stats["ocr"] += 1
+                if _noise(t):
+                    self.cache.append((sigs[i], t))
+            texts.append(t)
+        keys = [_key(t) for t in texts]
+        rec = list(self.recent)
+        self.stats["recover"] += 1
+        if len(rec) < 3:
+            start = len(keys)                       # neyle eşleyeceğini bilmiyor: çift saymamak için hiçbirini verme
+        else:
+            best, start = (0, False), None
+            for j in range(len(keys) - 1, -1, -1):
+                L, k = 0, 0
+                while j - k >= 0 and k < len(rec) and _same_text(keys[j - k], rec[-1 - k]):
+                    L += 1
+                    k += 1
+                if L == 0:
+                    # son okunan satır bu değilse: bu satır son okunanlardan biri mi (ayırt ediciyse)
+                    if _distinct(keys[j]) and any(_same_text(keys[j], r) for r in rec[-60:]):
+                        cand = (1, False)
+                    else:
+                        continue
+                else:
+                    cand = (L, True)
+                if cand > best:
+                    best, start = cand, j + 1
+            if start is None:
+                known = [j for j, k in enumerate(keys) if _distinct(k) and any(_same_text(k, r) for r in rec)]
+                start = (max(known) + 1) if known else 0
+        out = []
+        for j in range(start, len(keys)):
+            out.append((True, texts[j]))
+            self.recent.append(keys[j])
+        self.stats["recovered"] += sum(1 for t in texts[start:] if not _noise(t))
         return out
 
 
