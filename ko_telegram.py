@@ -21,6 +21,8 @@ HELP = ("KO Takip komutları:\n"
         "/yakin – yakındaki oyuncular (❗ = yabancı)\n"
         "/tanidik Ad – bu kişiyi tanıdıklara ekle (uyarı gelmesin); /tanidik hepsi – yakındaki bütün yabancılar\n"
         "/ozet – son özetten bu yana kazanç\n"
+        "/gun – bugünün özeti (/dun – dünün)\n"
+        "/hafta – son 7 günün grafikli özeti\n"
         "/rapor – oturumun raporu\n"
         "/duraklat – takibi duraklat\n"
         "/devam – takibe devam et\n"
@@ -94,6 +96,10 @@ class Telegram(object):
         icon = {"alarm": "🚨", "valuable": "💎"}.get(level, "ℹ️")
         silent = core.in_quiet_hours(self.cfg) and kind not in core.CRITICAL_KINDS
         self.q.put(("msg", "%s %s" % (icon, text), photo_fn if self.cfg.get("tg_photo", True) else None, silent))
+
+    def send_photo(self, path, caption, silent=False):
+        """4.6: Hazır bir görüntüyü açıklamasıyla gönder (haftalık grafik)."""
+        self.q.put(("msg", caption, (lambda: path), silent))
 
     def send_text(self, text, silent=False):
         self.q.put(("msg", text, None, silent))

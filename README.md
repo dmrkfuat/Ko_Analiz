@@ -4,7 +4,7 @@ Knight Online için **ekran okuyan** drop / uyarı takipçisi (Windows).
 Oyun penceresini Windows Graphics Capture ile okur, yazıları Tesseract OCR ile çözer.
 **Oyuna dokunmaz:** belleğe erişmez, tuşa basmaz, paket göndermez; yalnızca ekrana bakar.
 
-Sürüm: **4.5**
+Sürüm: **4.6**
 
 ## Neler yapar?
 
@@ -14,6 +14,9 @@ Sürüm: **4.5**
 - Kesilen mob sayısı (tahmini; her `Picked up X Coins` satırı bir mob) ve mob adı.
 - Drop oranları: "her ~7 mobda 1" (drop listesinde ve raporda).
 - Saatlik hız, oturum geçmişi, spotlara göre karşılaştırma ve analiz grafikleri.
+- **Net kazanç:** pot fiyatlarını yazarsan harcanan potlar (okunan adedin azalmasından) kazançtan düşülür.
+- **Slot karşılaştırması:** slot başına mob / coin / drop / kazanç / pot / net kazanç (saatlik), KS uyarısı ve en iyi saat.
+- **Drop şansı:** mob başına her eşya kaç mobda bir ve ne sıklıkla düşüyor.
 - TXT / HTML / CSV rapor.
 
 **Uyarılar** (ses + ekran + isteğe bağlı Telegram, olay anının ekran görüntüsüyle)
@@ -23,14 +26,17 @@ Sürüm: **4.5**
 - Pot azaldı: `potlar/` klasöründeki simgeler envanterde **kendiliğinden bulunur**, adetleri okunur; pot başına eşik (varsayılan: yalnızca 1920 MP / 720 HP ile Wolf ve Genie uyarır). Hazır simgeler: 1920 MP, 720 HP, 480 MP, Wolf, Genie (Wolf ve Genie için kalan süre = adet × kullanım süresi).
 - **Bitiş tahmini:** potlar ne kadar yeter, envanter / ağırlık ne zaman dolar; pot bitmeden önce uyarı.
 - Genie durdu, X dakikadır kazanç yok (takılma), değerli drop düştü.
+- Değerli drop normalden çok uzun süredir gelmiyor (geçmişteki sıklığa göre).
+- Parti üyesi ayrıldı / katıldı (adıyla).
 - **KS uyarısı:** son 15 dk'da kesilen mob normalin %60'ının altına inerken sol alttaki `Location` listesinde tanımadığın biri varsa. Etraftaki farmcılar kazancını düşürmedikçe uyarı çalmaz. Tanıdıklar: kendin, parti üyelerin, ayardaki liste ve takip başlarken etrafta olanlar. İstersen "her yabancı gelince" moduna alınır.
 
 **Telegram**
 - Uyarılar ve değerli drop'lar ekran görüntüsüyle gelir.
 - Saatlik özet, takip bitince özet.
+- Gün sonu özeti ve pazartesi haftalık grafikli özet (program o saatte kapalıysa açılınca gelir).
 - Sessiz saatler: bu aralıkta sadece kritik uyarılar (ölüm, DC, oyun kapanması, kendi canın) sesli gelir.
 - Süren kritik uyarı için hatırlatma.
-- Komutlar: `/durum` `/goruntu` (`/ss`) `/pot` `/yakin` `/tanidik Ad` `/ozet` `/rapor` `/duraklat` `/devam` `/yardim`.
+- Komutlar: `/durum` `/goruntu` (`/ss`, takip kapalıyken de) `/pot` `/yakin` `/tanidik Ad` `/ozet` `/gun` `/dun` `/hafta` `/rapor` `/duraklat` `/devam` `/yardim`.
 
 **Slot (spot) algılama**
 - Sol üstteki konumdan kestiğin slot bulunur, Spot kutusu kendiliğinden dolar; slot değişince olay listesine yazılır.
