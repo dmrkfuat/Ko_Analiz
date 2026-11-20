@@ -16,7 +16,7 @@
   },
   {
    "name": "Potion of Soul",
-   "price": 0,
+   "price": 5000,
    "valuable": false,
    "junk": false,
    "aliases": []
@@ -775,6 +775,146 @@
    "price": 0,
    "valuable": false,
    "junk": true,
+   "aliases": []
+  },
+  {
+   "name": "Dungeon Key",
+   "price": 0,
+   "valuable": false,
+   "junk": true,
+   "aliases": []
+  },
+  {
+   "name": "War Scythe",
+   "price": 12586,
+   "valuable": false,
+   "junk": false,
+   "aliases": []
+  },
+  {
+   "name": "Falchion",
+   "price": 7500,
+   "valuable": false,
+   "junk": false,
+   "aliases": []
+  },
+  {
+   "name": "Lumber Axe",
+   "price": 6800,
+   "valuable": false,
+   "junk": false,
+   "aliases": []
+  },
+  {
+   "name": "Sabre",
+   "price": 16000,
+   "valuable": false,
+   "junk": false,
+   "aliases": []
+  },
+  {
+   "name": "Scimitar",
+   "price": 3823,
+   "valuable": false,
+   "junk": false,
+   "aliases": []
+  },
+  {
+   "name": "Timber Axe",
+   "price": 6818,
+   "valuable": false,
+   "junk": false,
+   "aliases": []
+  },
+  {
+   "name": "Battle Scythe",
+   "price": 12586,
+   "valuable": false,
+   "junk": false,
+   "aliases": []
+  },
+  {
+   "name": "Morning Star",
+   "price": 2106,
+   "valuable": false,
+   "junk": false,
+   "aliases": []
+  },
+  {
+   "name": "Orc Staff",
+   "price": 284,
+   "valuable": false,
+   "junk": false,
+   "aliases": []
+  },
+  {
+   "name": "Maul",
+   "price": 2000,
+   "valuable": false,
+   "junk": false,
+   "aliases": []
+  },
+  {
+   "name": "Flame Sword",
+   "price": 16000,
+   "valuable": false,
+   "junk": false,
+   "aliases": []
+  },
+  {
+   "name": "Bow",
+   "price": 146,
+   "valuable": false,
+   "junk": false,
+   "aliases": []
+  },
+  {
+   "name": "Abyss Wing",
+   "price": 60000,
+   "valuable": false,
+   "junk": false,
+   "aliases": []
+  },
+  {
+   "name": "Abyss Gem",
+   "price": 20000,
+   "valuable": false,
+   "junk": false,
+   "aliases": []
+  },
+  {
+   "name": "Bamboo Bow",
+   "price": 174,
+   "valuable": false,
+   "junk": false,
+   "aliases": []
+  },
+  {
+   "name": "Two-Handed Sword",
+   "price": 1197,
+   "valuable": false,
+   "junk": false,
+   "aliases": []
+  },
+  {
+   "name": "Mail Breaker",
+   "price": 24499,
+   "valuable": false,
+   "junk": false,
+   "aliases": []
+  },
+  {
+   "name": "Cross Spear",
+   "price": 24000,
+   "valuable": false,
+   "junk": false,
+   "aliases": []
+  },
+  {
+   "name": "Great Maul",
+   "price": 4325,
+   "valuable": false,
+   "junk": false,
    "aliases": []
   }
  ]
