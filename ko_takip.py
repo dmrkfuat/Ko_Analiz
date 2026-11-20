@@ -1203,12 +1203,12 @@ class App(tk.Tk):
         switch(s, "market_items_auto", "Değerli eşyaların fiyatı da pazardan",
                "'Değerli' işaretli eşyalar için pazardaki en düşük satış ve en yüksek alış ilanı alınır; pazarda yoksa "
                "listedeki fiyat kalır · takip başındaki fiyat o oturum için sabitlenir")
-        self.sv["market_item_mode"] = tk.StringVar(value=c.get("market_item_mode", "alis"))
+        self.sv["market_item_mode"] = tk.StringVar(value=c.get("market_item_mode", "satis"))
         row(s, "Drop değeri", lambda p: ui.Segmented(p, self.sv["market_item_mode"],
-                                                     [("alis", "Alış", "#2f6fed"), ("satis", "Satış", "#2f6fed"),
+                                                     [("satis", "Satış", "#2f6fed"), ("alis", "Alış", "#2f6fed"),
                                                       ("orta", "Orta", "#2f6fed")]),
-            "Alış: en yüksek alış teklifi (hemen satarsan eline geçen) · Satış: en düşük satış ilanı (pazarda "
-            "satmaya koyarsan rakibin) · Orta: ikisinin ortalaması")
+            "Satış: en düşük satış ilanı (varsayılan) · Alış: en yüksek alış teklifi (çok düşük teklifler olabilir) · "
+            "Orta: ikisinin ortalaması · pazarda düz adıyla yoksa '(+1)' ilanları kullanılır (silah droplarının çoğu +1)")
         row(s, "Son pazar fiyatları", market_lbl, "kaydedince ~1 dk içinde yenilenir · Telegram: /fiyat")
 
         s = sec(1, "Uyarılar", "acil durum bildirimleri", ui.RED)

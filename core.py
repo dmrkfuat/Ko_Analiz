@@ -120,7 +120,7 @@ DEFAULT_CONFIG = {
     "market_mode": "medyan",       # 'medyan' ya da 'ortalama' (uç değerler atıldıktan sonra)
     "market_hours": 6,             # kaç saatte bir yenilensin
     "market_items_auto": True,     # 4.6.9: 'Değerli' işaretli eşyaların fiyatı da pazardan
-    "market_item_mode": "alis",    # drop değeri: 'alis' (en yüksek alış), 'satis' (en düşük satış), 'orta'
+    "market_item_mode": "satis",   # drop değeri: 'satis' (en düşük satış), 'alis' (en yüksek alış), 'orta'
     "price_pr_token": "",          # git.uxidee.com'dan 'repository' yetkili token (bu dosya git'e gönderilmez)
     # 4.2: takılma uyarısı (X dk coin/drop gelmezse)
     "stall_enabled": True, "stall_min": 10,
@@ -260,7 +260,7 @@ def load_config(path):
     if (cfg.get("market_items") or "").replace(" ", "") == "Genie=SpiritofGenie,GenieHammer=GenieHammer":
         cfg["market_items"] = DEFAULT_CONFIG["market_items"]           # 4.6.5: paket adetleri eklendi
     if cfg.get("market_item_mode") not in ("alis", "satis", "orta"):   # 4.6.9
-        cfg["market_item_mode"] = "alis"
+        cfg["market_item_mode"] = "satis"
     if cfg.get("market_mode") not in ("medyan", "ortalama"):           # 4.6.4
         cfg["market_mode"] = "medyan"
     cfg["market_hours"] = max(1, min(48, cfg["market_hours"]))

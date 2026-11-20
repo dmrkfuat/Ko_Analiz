@@ -44,9 +44,10 @@ def _http_get(url, timeout=10):
         return json.loads(r.read().decode("utf-8"))
 
 
-def fetch(item, server, get=_http_get, kind="sell"):
-    """İlanlar: [(satıcı, fiyat, sunucu kanalı)] (ad tam tutan, sunucusu 'server' ile başlayan).
+def fetch(item, server, get=_http_get, kind="sell", match=None):
+    """İlanlar: [(satıcı, fiyat, sunucu kanalı)] (adı 'match' (yoksa item) ile tam tutan, sunucusu 'server' ile başlayan).
     kind='sell': satış ilanları (pazarda satılan), 'buy': alış ilanları (alıcıların verdiği fiyat)."""
+    want = (match or item).strip().lower()
     q = urllib.parse.urlencode({"query": item, "minPrice": "", "maxPrice": "", "server": server.upper(), "grade": "",
                                 "type": kind, "priceshort": "asc", "stats": ""})
     d = get(API + "?" + q)
@@ -59,7 +60,7 @@ def fetch(item, server, get=_http_get, kind="sell"):
         except (TypeError, ValueError):
             continue
         srv = str(it.get("strServerName") or "")
-        if name.strip().lower() == item.strip().lower() and price > 0 and srv.upper().startswith(server.upper()):
+        if name.strip().lower() == want and price > 0 and srv.upper().startswith(server.upper()):
             out.append((str(it.get("strUserName") or ""), price, srv))
     return out
 
@@ -96,8 +97,8 @@ def best_prices(sells, buys):
 
 
 def item_value(sell, buy, mode):
-    """Drop değeri: 'alis' (en yüksek alış teklifi: hemen satılan fiyat; yoksa satış), 'satis' (en düşük satış),
-    'orta' (ikisinin ortalaması; biri yoksa olan)."""
+    """Drop değeri: 'satis' (en düşük satış ilanı; varsayılan), 'alis' (en yüksek alış teklifi; yoksa satış),
+    'orta' (ikisinin ortalaması; biri yoksa olan). Satış yoksa alış kullanılır."""
     if mode == "satis":
         return sell or buy
     if mode == "orta":
@@ -130,7 +131,7 @@ class Market(object):
 
     def item_prices(self, cfg, names=None):
         """4.6.9: değerli eşyaların pazardan drop değeri {eşya adı: fiyat} (ayardaki 'alis' / 'satis' / 'orta')."""
-        mode = cfg.get("market_item_mode", "alis")
+        mode = cfg.get("market_item_mode", "satis")
         want = None if names is None else {n.lower() for n in names}
         with self.lock:
             out = {}
@@ -182,11 +183,20 @@ class Market(object):
         if items and cfg.get("market_items_auto", True):
             for name in items:
                 try:
-                    r = best_prices(fetch(name, server, self.get, "sell"), fetch(name, server, self.get, "buy"))
+                    s_l, b_l = fetch(name, server, self.get, "sell"), fetch(name, server, self.get, "buy")
+                    var = ""
+                    if not s_l and not b_l:
+                        # 4.6.9: silahlar pazarda artısıyla satılıyor ('Raptor (+1)'); drop genelde +1
+                        p1 = name + " (+1)"
+                        s_l = fetch(name, server, self.get, "sell", match=p1)
+                        b_l = fetch(name, server, self.get, "buy", match=p1)
+                        var = "+1" if (s_l or b_l) else ""
+                    r = best_prices(s_l, b_l)
                 except Exception as e:
                     errs.append("%s: %s" % (name, str(e)[:80]))
                     continue
-                esya[name.lower()] = {"name": name, "sell": r[0], "buy": r[1], "ns": r[2], "nb": r[3], "t": time.time()}
+                esya[name.lower()] = {"name": name, "sell": r[0], "buy": r[1], "ns": r[2], "nb": r[3], "var": var,
+                                      "t": time.time()}
         with self.lock:
             for k, v in new.items():
                 self.data[k] = v
@@ -241,14 +251,14 @@ class Market(object):
             else:
                 L.append("%s: henüz yok" % name)
         if cfg.get("market_items_auto", True) and d.get("_esya"):
-            mode = cfg.get("market_item_mode", "alis")
+            mode = cfg.get("market_item_mode", "satis")
             for k, v in sorted(d["_esya"].items()):
                 p = item_value(v.get("sell"), v.get("buy"), mode)
                 if not v.get("sell") and not v.get("buy"):
                     L.append("%s: pazarda yok (listedeki fiyat kalır)" % v["name"])
                     continue
-                L.append("%s: satış en düşük %s (%d) · alış en yüksek %s (%d) → %s" % (
-                    v["name"], fmt(v["sell"]) if v.get("sell") else "—", v.get("ns", 0),
+                L.append("%s%s: satış en düşük %s (%d) · alış en yüksek %s (%d) → %s" % (
+                    v["name"], " (+1)" if v.get("var") == "+1" else "", fmt(v["sell"]) if v.get("sell") else "—", v.get("ns", 0),
                     fmt(v["buy"]) if v.get("buy") else "—", v.get("nb", 0), fmt(p) if p else "—"))
         if d.get("_err"):
             L.append("Son deneme: %s" % d["_err"])

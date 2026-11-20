@@ -9,8 +9,9 @@ KO TAKIP v4.6.9 - kullanim
   drop almamis uye '-'). 'Kisi' seciminden bagimsizdir.
 - DEGERLI ESYA FIYATI PAZARDAN: 'Degerli' isaretli esyalar icin pazardaki en dusuk SATIS ilani ve en yuksek ALIS
   teklifi alinir (6 saatte bir, Genie'lerle birlikte). Satis medyaninin yarisindan ucuz ilan (tuzak) ve en dusuk
-  satistan pahali alis teklifi sayilmaz. Drop degeri ayardan: Alis (hemen satarsan eline gecen; varsayilan),
-  Satis (pazara koyarsan rakibin) ya da Orta. Pazarda yoksa listedeki fiyat kalir; esyalar.json degismez
+  satistan pahali alis teklifi sayilmaz. Drop degeri ayardan: Satis (en dusuk satis ilani; varsayilan), Alis (en
+  yuksek alis teklifi; cok dusuk teklifler olabilir) ya da Orta. Pazarda duz adiyla yoksa '(+1)' ilanlari kullanilir
+  (Iron Bow, Raptor, Iron Impact: silah droplarinin cogu +1). Hic yoksa listedeki fiyat kalir; esyalar.json degismez
   (fiyat PR'i tetiklenmez). Takip basindaki fiyat o oturum icin sabitlenir ve gecmise yazilir. /fiyat.
 
 4.6.8
