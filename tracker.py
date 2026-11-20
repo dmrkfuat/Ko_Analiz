@@ -708,6 +708,20 @@ class Tracker(object):
                 n = self._pot_confirm(name, v)
                 if n is not None:
                     accepted[name] = n
+            # 4.6.3: biten eşyanın slotu envanterden kalkar (ör. son Genie Hammer). Envanter açıkken (başka potlar
+            # okunuyor) simgesi art arda 3 okumadır (~30 sn) hiç görünmeyen pot 0 sayılır; son 1-2 adet harcama
+            # sayılır, büyük sayıdan 0'a düşüş (ör. imleç simgenin üstünde) sıçrama kuralıyla 3 okuma daha bekler.
+            found = getattr(self.pot_reader, "found", None)
+            if found is not None:
+                for name in res:
+                    if name in found:
+                        self._pot_absent[name] = 0
+                    elif self.pots.get(name):
+                        self._pot_absent[name] += 1
+                        if self._pot_absent[name] >= 3:
+                            n = self._pot_confirm(name, 0)
+                            if n is not None:
+                                accepted[name] = n
             self.pots_t = time.time()
             self.version += 1
             for name, n in accepted.items():
@@ -742,24 +756,12 @@ class Tracker(object):
         groups = [(k, v) for k, v in each.items() if "+" in k]
         if not groups:
             return
-        found = getattr(self.pot_reader, "found", set())
         byl = {n.lower(): n for n in self.pots}
         for gk, glim in groups:
             members = [byl.get(m.strip(), m.strip()) for m in gk.split("+") if m.strip()]
             if not any(m in accepted for m in members):
                 continue                                    # grubun hiçbir potu bu karede okunmadı (envanter kapalı)
-            vals = {}
-            for m in members:
-                if m in self.pots and m not in found:
-                    self._pot_absent[m] += 1
-                    if self._pot_absent[m] >= 3:
-                        if self.pots.get(m):
-                            self._pot_confirm(m, 0)
-                        vals[m] = 0
-                        continue
-                else:
-                    self._pot_absent[m] = 0
-                vals[m] = self.pots.get(m) or 0
+            vals = {m: 0 if self._pot_absent[m] >= 3 else (self.pots.get(m) or 0) for m in members}
             total = sum(vals.values())
             label = " + ".join(members)
             key = "pot:" + "+".join(members)

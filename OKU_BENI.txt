@@ -1,5 +1,13 @@
-KO TAKIP v4.6.2 - kullanim
+KO TAKIP v4.6.3 - kullanim
 ==========================
+
+4.6.3
+- GENIE MASRAFI: 'Genie Hammer' simgesi eklendi; Genie (Spirit of Genie) ve Genie Hammer da potlar gibi
+  harcanan adetleriyle sayilir. Pot fiyatlari'na yazilirsa (or. Genie=50000, Genie Hammer=20000) net
+  kazanctan dusulur: bitis ozetinde 'Pot masrafi: -X (1920 MP DC x40, Genie x1, Genie Hammer x1) -> net Y'.
+- Biten esyanin slotu envanterden kalkinca (or. son Genie Hammer) envanter acikken ~30 sn sonra 0 sayilir,
+  son adet de harcama olarak yazilir.
+- Kirmizi adet okumasi duzeltildi: '21' bazen 11 / 71 okunuyordu (yanlis harcama sayardi).
 
 4.6.2
 - IKI CESIT 1920 MP: slottan dusen '1920 MP' ve satin alinan, arkasi mor '1920 MP DC' ayri okunur, ayri
