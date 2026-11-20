@@ -12,6 +12,7 @@ ERR_LOG = os.path.join(APP_DIR, "hata_kaydi.txt")
 ITEMS_PATH = os.path.join(APP_DIR, "esyalar.json")
 HISTORY_PATH = os.path.join(APP_DIR, "gecmis.json")
 STATUS_PATH = os.path.join(APP_DIR, "durum.json")
+MARKET_PATH = os.path.join(APP_DIR, "piyasa.json")      # 4.6.4: pazar fiyatları önbelleği
 CAPTURE_DIAG_PATH = os.path.join(APP_DIR, "yakalama_teshis.txt")
 
 
@@ -47,6 +48,7 @@ try:
     import ui
     import ko_telegram as tgmod
     import ko_fiyat_pr
+    import ko_piyasa
     import analiz
 except Exception:                                    # pragma: no cover - kurulum eksikse
     _tb = traceback.format_exc()
@@ -333,6 +335,8 @@ class App(tk.Tk):
         self._sum_base = None          # 4.2: Telegram özeti için son özetteki değerler
         self._min_t = time.time() - 50     # 4.6: dakikalık işler (açılıştan ~10 sn sonra ilk kez)
         self._dry_cache, self._dry_note = None, None
+        self.market = ko_piyasa.Market(MARKET_PATH)          # 4.6.4
+        self.lbl_market = None
         self._remind = {}              # 4.2: süren kritik uyarı -> son hatırlatma zamanı
         self._build()
         self.attributes("-topmost", bool(self.cfg.get("topmost")))
@@ -1156,6 +1160,23 @@ class App(tk.Tk):
         row(s, "Pot fiyatları", lambda p: self._entry(p, strv("pots_price"), 24),
             "harcanan pot / Genie kazancından düşülür (net kazanç), ör. 1920 MP DC=1500, 720 HP=900, Genie=..., "
             "Genie Hammer=..., Wolf=... · slottan düşen bedava pota fiyat yazma · boş = düşülmez · alım harcama sayılmaz")
+        switch(s, "market_enabled", "Genie fiyatlarını pazardan al",
+               "oyun pazarındaki satış ilanlarından (enucuzgb.com, coin): aynı satıcının aynı fiyatlı ilanları teke "
+               "indirilir, uç değerler atılır · takip başındaki fiyat o oturum için sabitlenir · "
+               "Pot fiyatları'na elle yazdığın fiyat önceliklidir")
+        row(s, "Pazar sunucusu", lambda p: self._entry(p, strv("market_server"), 12), "ör. CARNAC · boş = pazara bakılmaz")
+        row(s, "Pazar eşyaları", lambda p: self._entry(p, strv("market_items"), 26),
+            "Potlar'daki ad=pazardaki ad, ör. Genie=Spirit of Genie, Genie Hammer=Genie Hammer")
+        self.sv["market_mode"] = tk.StringVar(value=c.get("market_mode", "medyan"))
+        row(s, "Pazar fiyatı", lambda p: ui.Segmented(p, self.sv["market_mode"],
+                                                      [("medyan", "Medyan", "#2f6fed"), ("ortalama", "Ortalama", "#2f6fed")]),
+            "medyan tuzak / aşırı ilanlardan etkilenmez")
+
+        def market_lbl(p):
+            self.lbl_market = tk.Label(p, text=self._market_label(), bg=ui.PANEL2, fg=FG, font=ui.font(9),
+                                       justify="right", anchor="e")
+            return self.lbl_market
+        row(s, "Son pazar fiyatları", market_lbl, "kaydedince ~1 dk içinde yenilenir · Telegram: /fiyat")
 
         s = sec(1, "Uyarılar", "acil durum bildirimleri", ui.RED)
         switch(s, "alarm_dead", "Karakter ölünce", "kırmızı şerit + ses + görev çubuğu")
@@ -1301,10 +1322,13 @@ class App(tk.Tk):
             if isinstance(v, tk.BooleanVar):
                 c[k] = bool(v.get())
         for k in ("main_name", "hp_members", "inv_keywords", "game_title", "party_members", "spots", "tg_token", "tg_chat",
-                  "pots_min_each", "pots_every", "stranger_known", "slots", "price_pr_token", "pots_price"):
+                  "pots_min_each", "pots_every", "stranger_known", "slots", "price_pr_token", "pots_price",
+                  "market_server", "market_items"):
             c[k] = sv[k].get().strip()
         c["valuable_scope"] = sv["valuable_scope"].get()
         c["stranger_mode"] = sv["stranger_mode"].get()
+        c["market_mode"] = sv["market_mode"].get()
+        c["market_server"] = c["market_server"].upper()
         c["capture"] = {t: m for m, t in CAPTURE_MODES}.get(sv["capture"].get(), "auto")
         old_auto = self.cfg.get("autostart")
         self.cfg.update(c)                       # aynı sözlük: çalışan takip yeni değerleri hemen görür
@@ -1528,6 +1552,7 @@ class App(tk.Tk):
         self.alarm = None
         self.last_version = -1
         self.worker = Worker(self.cfg, self.q, self.itemdb.copy())
+        self.worker.tracker.market_prices = self.market.prices(self.cfg) if self.cfg.get("market_enabled") else {}
         self.started_at = time.time()
         self.last_autosave = time.time()
         self._sum_base, self._remind = None, {}
@@ -2049,6 +2074,21 @@ class App(tk.Tk):
     def _tg_command(self, cmd, arg=""):
         """Telegram komutları (arka plan iş parçacığından): arayüzü değiştirenler ana iş parçacığına aktarılır."""
         w = self.worker
+        if cmd in ("/fiyat", "/fiyatlar"):                               # 4.6.4
+            manual = core.parse_thresholds(self.cfg.get("pots_price", ""))
+            L = ["💰 Pot / Genie fiyatları (coin)"]
+            if manual:
+                L.append("Elle yazılan: " + self.cfg.get("pots_price", "").strip())
+            if self.cfg.get("market_enabled") and (self.cfg.get("market_server") or "").strip():
+                L.append("Pazar (%s, %s):" % (self.cfg["market_server"], self.cfg.get("market_mode", "medyan")))
+                L += ["• " + t for t in self.market.text(core.fmt_coin, self.cfg)]
+                if w and w.tracker.market_prices:
+                    nm = {k.lower(): k for k, _ in ko_piyasa.parse_items(self.cfg.get("market_items", ""))}
+                    L.append("Bu oturumda kullanılan: " + ", ".join(
+                        "%s %s" % (nm.get(k, k), core.fmt_coin(v)) for k, v in w.tracker.market_prices.items()))
+            else:
+                L.append("Pazar fiyatı kapalı (Ayarlar > Karakter durumu > Pazar sunucusu).")
+            return "\n".join(L)
         if cmd in ("/pot", "/potlar"):                                   # 4.4
             if not w:
                 return "Takip çalışmıyor."
@@ -2179,6 +2219,28 @@ class App(tk.Tk):
             except Exception:
                 log_error("gün/hafta özeti", traceback.format_exc())
         save_cfg_file(self.cfg)
+
+    def _market_tick(self):
+        """4.6.4: pazar fiyatlarını arka planda yenile (ayar değişince hemen, sonra birkaç saatte bir)."""
+        if not (self.cfg.get("market_server") or "").strip() or not self.market.due(self.cfg):
+            return
+        self.market.refresh_async(dict(self.cfg), done=lambda snap: self.q.put(("ui", self._market_done, None)))
+
+    def _market_done(self):
+        w = self.worker
+        if w and self.cfg.get("market_enabled") and not w.tracker.market_prices:
+            w.tracker.market_prices = self.market.prices(self.cfg)     # takip pazar fiyatı yokken başladıysa
+            self.last_version = -1
+        if self.lbl_market is not None:
+            try:
+                self.lbl_market.config(text=self._market_label())
+            except tk.TclError:
+                pass
+
+    def _market_label(self):
+        if not (self.cfg.get("market_server") or "").strip():
+            return "sunucu yazılmadı"
+        return "\n".join(self.market.text(core.fmt_coin, self.cfg)) or "—"
 
     def _dry_tick(self):
         """Dakikada bir: bu mobda değerli drop normalden çok uzun süredir gelmediyse bildir."""
@@ -3043,6 +3105,7 @@ class App(tk.Tk):
                 self._min_t = time.time()
                 self._report_tick()
                 self._dry_tick()
+                self._market_tick()
         except Exception:
             log_error("saat", traceback.format_exc())
         self.after(1000, self._tick1s)
