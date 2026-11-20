@@ -933,6 +933,9 @@ class App(tk.Tk):
     def _an_price(self, label, s):
         if self.itemdb.junk(label):
             return None
+        m = (s.get("item_market") or {}).get(label)             # 4.6.9: o oturumdaki pazar fiyatı
+        if m:
+            return m
         p = self.itemdb.price(label)
         return p if p else (s.get("prices") or {}).get(label, 0)
 
@@ -1197,6 +1200,15 @@ class App(tk.Tk):
             self.lbl_market = tk.Label(p, text=self._market_label(), bg=ui.PANEL2, fg=FG, font=ui.font(9),
                                        justify="right", anchor="e")
             return self.lbl_market
+        switch(s, "market_items_auto", "Değerli eşyaların fiyatı da pazardan",
+               "'Değerli' işaretli eşyalar için pazardaki en düşük satış ve en yüksek alış ilanı alınır; pazarda yoksa "
+               "listedeki fiyat kalır · takip başındaki fiyat o oturum için sabitlenir")
+        self.sv["market_item_mode"] = tk.StringVar(value=c.get("market_item_mode", "alis"))
+        row(s, "Drop değeri", lambda p: ui.Segmented(p, self.sv["market_item_mode"],
+                                                     [("alis", "Alış", "#2f6fed"), ("satis", "Satış", "#2f6fed"),
+                                                      ("orta", "Orta", "#2f6fed")]),
+            "Alış: en yüksek alış teklifi (hemen satarsan eline geçen) · Satış: en düşük satış ilanı (pazarda "
+            "satmaya koyarsan rakibin) · Orta: ikisinin ortalaması")
         row(s, "Son pazar fiyatları", market_lbl, "kaydedince ~1 dk içinde yenilenir · Telegram: /fiyat")
 
         s = sec(1, "Uyarılar", "acil durum bildirimleri", ui.RED)
@@ -1349,6 +1361,7 @@ class App(tk.Tk):
         c["valuable_scope"] = sv["valuable_scope"].get()
         c["stranger_mode"] = sv["stranger_mode"].get()
         c["market_mode"] = sv["market_mode"].get()
+        c["market_item_mode"] = sv["market_item_mode"].get()
         c["market_server"] = c["market_server"].upper()
         c["capture"] = {t: m for m, t in CAPTURE_MODES}.get(sv["capture"].get(), "auto")
         old_auto = self.cfg.get("autostart")
@@ -1574,6 +1587,7 @@ class App(tk.Tk):
         self.last_version = -1
         self.worker = Worker(self.cfg, self.q, self.itemdb.copy())
         self.worker.tracker.market_prices = self.market.prices(self.cfg) if self.cfg.get("market_enabled") else {}
+        self.worker.tracker.market_item_prices = self._market_items_now()
         self.started_at = time.time()
         self.last_autosave = time.time()
         self._sum_base, self._remind = None, {}
@@ -2255,16 +2269,31 @@ class App(tk.Tk):
                 log_error("gün/hafta özeti", traceback.format_exc())
         save_cfg_file(self.cfg)
 
+    def _valuable_names(self):
+        return sorted(n for n, v in self.itemdb.items.items() if v.get("valuable"))
+
+    def _market_items_now(self):
+        """4.6.9: değerli eşyaların pazardan drop değeri (ayar kapalıysa / sunucu yoksa boş: listedeki fiyat)."""
+        if not (self.cfg.get("market_enabled") and self.cfg.get("market_items_auto", True)
+                and (self.cfg.get("market_server") or "").strip()):
+            return {}
+        return self.market.item_prices(self.cfg, self._valuable_names())
+
     def _market_tick(self):
         """4.6.4: pazar fiyatlarını arka planda yenile (ayar değişince hemen, sonra birkaç saatte bir)."""
-        if not (self.cfg.get("market_server") or "").strip() or not self.market.due(self.cfg):
+        items = self._valuable_names()
+        if not (self.cfg.get("market_server") or "").strip() or not self.market.due(self.cfg, items=items):
             return
-        self.market.refresh_async(dict(self.cfg), done=lambda snap: self.q.put(("ui", self._market_done, None)))
+        self.market.refresh_async(dict(self.cfg), done=lambda snap: self.q.put(("ui", self._market_done, None)),
+                                  items=items)
 
     def _market_done(self):
         w = self.worker
         if w and self.cfg.get("market_enabled") and not w.tracker.market_prices:
             w.tracker.market_prices = self.market.prices(self.cfg)     # takip pazar fiyatı yokken başladıysa
+            self.last_version = -1
+        if w and not w.tracker.market_item_prices:
+            w.tracker.market_item_prices = self._market_items_now()
             self.last_version = -1
         if self.lbl_market is not None:
             try:

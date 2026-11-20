@@ -57,6 +57,7 @@ class Tracker(object):
         self.slots_dirty = False                           # 4.4: yeni slot eklendi -> arayüz ayarı kaydetsin
         self.pot_reader = None                  # 4.2: ilk kullanımda yüklenir (potlar klasörü)
         self.market_prices = {}                 # 4.6.4: takip başında alınan pazar fiyatları {'genie': 4280000}
+        self.market_item_prices = {}            # 4.6.9: değerli eşyaların pazardan drop değeri {'Raptor': 7300000}
         self.reset()
         self._rec_n = 0
         self._rec_dir = None
@@ -1377,6 +1378,7 @@ class Tracker(object):
                     if ik[0] == "u":
                         unknown.add(label)
             prices = {n: v["price"] for n, v in self.itemdb.items.items() if v.get("price")}
+            prices.update(self.market_item_prices or {})          # 4.6.9: pazardan (takip başında sabitlenir)
             items = collections.OrderedDict((n, c) for n, c in items.items() if c or n == main)
             # 4.5: partide coin ortak: tablodaki her üyeye senin partideyken aldığın coin de yazılır
             members = [self.names.display(("p", k)) for k in self.party_keys] if self.coins_shared else []
@@ -1418,6 +1420,7 @@ class Tracker(object):
                 "pots": dict(self.pots), "pots_t": self.pots_t,
                 # 4.6: pot masrafı ve net kazanç (yalnızca senin potların, senin kazancından düşülür)
                 "pots_used": dict(self.pots_used), "pot_cost": self.pot_cost(), "pot_prices": self.pot_prices(),
+                "item_market": dict(self.market_item_prices or {}),
                 "net_me": value.get(main, 0) - self.pot_cost(),
                 # 4.4
                 "nearby": list(self.nearby), "nearby_t": self.nearby_t, "strangers": list(self.strangers),

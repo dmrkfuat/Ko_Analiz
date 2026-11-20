@@ -7,6 +7,11 @@ KO TAKIP v4.6.9 - kullanim
   listesindeki sirayla tutulur: olunce bir kez, dirilince 'duzeldi'; bar birkac kare gorunmese de tekrarlanmaz.
 - SON DROP KARTI: Drop'lar sekmesindeki kartta partideki herkesin en son aldigi drop ve ne zaman (en yeni ustte;
   drop almamis uye '-'). 'Kisi' seciminden bagimsizdir.
+- DEGERLI ESYA FIYATI PAZARDAN: 'Degerli' isaretli esyalar icin pazardaki en dusuk SATIS ilani ve en yuksek ALIS
+  teklifi alinir (6 saatte bir, Genie'lerle birlikte). Satis medyaninin yarisindan ucuz ilan (tuzak) ve en dusuk
+  satistan pahali alis teklifi sayilmaz. Drop degeri ayardan: Alis (hemen satarsan eline gecen; varsayilan),
+  Satis (pazara koyarsan rakibin) ya da Orta. Pazarda yoksa listedeki fiyat kalir; esyalar.json degismez
+  (fiyat PR'i tetiklenmez). Takip basindaki fiyat o oturum icin sabitlenir ve gecmise yazilir. /fiyat.
 
 4.6.8
 - KACAN COIN / DROP DUZELTMESI: savasta log kutusu saniyede 5-6 satir kayiyor. Eskiden altin, uyari, parti

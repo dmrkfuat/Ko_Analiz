@@ -44,10 +44,11 @@ def _http_get(url, timeout=10):
         return json.loads(r.read().decode("utf-8"))
 
 
-def fetch(item, server, get=_http_get):
-    """Satıştaki ilanlar: [(satıcı, fiyat, sunucu kanalı)] (ad tam tutan, sunucusu 'server' ile başlayan)."""
+def fetch(item, server, get=_http_get, kind="sell"):
+    """İlanlar: [(satıcı, fiyat, sunucu kanalı)] (ad tam tutan, sunucusu 'server' ile başlayan).
+    kind='sell': satış ilanları (pazarda satılan), 'buy': alış ilanları (alıcıların verdiği fiyat)."""
     q = urllib.parse.urlencode({"query": item, "minPrice": "", "maxPrice": "", "server": server.upper(), "grade": "",
-                                "type": "sell", "priceshort": "asc", "stats": ""})
+                                "type": kind, "priceshort": "asc", "stats": ""})
     d = get(API + "?" + q)
     if not isinstance(d, dict) or not d.get("success"):
         raise ValueError("pazar cevabı beklenmedik: %s" % str(d)[:120])
@@ -76,6 +77,34 @@ def robust_price(listings, mode="medyan", min_n=MIN_N):
     return int(round(v)), len(clean), len(prices) - len(clean)
 
 
+def best_prices(sells, buys):
+    """4.6.9: değerli eşya: (en düşük satış, en yüksek alış, satış ilanı sayısı, alış ilanı sayısı).
+    Satış medyanının yarısından ucuz satış ilanı (tuzak / yanlış fiyat) ve en düşük satıştan pahalı alış
+    teklifi sayılmaz. İlan yoksa ilgili fiyat None."""
+    us = {(n, p) for n, p, _v in sells}          # aynı satıcının aynı fiyatlı ilanları tek ilan
+    ub = {(n, p) for n, p, _v in buys}
+    sp = sorted(p for _n, p in us)
+    bp = sorted(p for _n, p in ub)
+    sell = None
+    if sp:
+        med = statistics.median(sp)
+        ok = [p for p in sp if p >= med * 0.5]
+        sell = ok[0] if ok else None
+    ok_b = [p for p in bp if sell is None or p <= sell]
+    buy = ok_b[-1] if ok_b else None
+    return sell, buy, len(sp), len(bp)
+
+
+def item_value(sell, buy, mode):
+    """Drop değeri: 'alis' (en yüksek alış teklifi: hemen satılan fiyat; yoksa satış), 'satis' (en düşük satış),
+    'orta' (ikisinin ortalaması; biri yoksa olan)."""
+    if mode == "satis":
+        return sell or buy
+    if mode == "orta":
+        return int(round((sell + buy) / 2.0)) if sell and buy else (sell or buy)
+    return buy or sell
+
+
 class Market(object):
     """Önbellekli pazar fiyatları. prices(cfg): TANE fiyatı {'genie': 421000, ...} (Potlar'daki adın küçük harfi).
     Önbellek 'piyasa.json': {ad: {'item', 'price' (ilan / paket fiyatı), 'n', 'out', 't'}, '_err': ..., '_t': ...}."""
@@ -99,11 +128,25 @@ class Market(object):
             return {k: int(round(float(v["price"]) / (packs[k] if packs else 1))) for k, v in self.data.items()
                     if not k.startswith("_") and isinstance(v, dict) and v.get("price") and (packs is None or k in packs)}
 
+    def item_prices(self, cfg, names=None):
+        """4.6.9: değerli eşyaların pazardan drop değeri {eşya adı: fiyat} (ayardaki 'alis' / 'satis' / 'orta')."""
+        mode = cfg.get("market_item_mode", "alis")
+        want = None if names is None else {n.lower() for n in names}
+        with self.lock:
+            out = {}
+            for k, v in (self.data.get("_esya") or {}).items():
+                if want is not None and k not in want:
+                    continue
+                p = item_value(v.get("sell"), v.get("buy"), mode)
+                if p:
+                    out[v["name"]] = int(p)
+            return out
+
     def info(self):
         with self.lock:
             return json.loads(json.dumps(self.data))
 
-    def due(self, cfg, now=None):
+    def due(self, cfg, now=None, items=None):
         if not cfg.get("market_enabled"):
             return False
         now = now or time.time()
@@ -113,12 +156,15 @@ class Market(object):
             last = self.data.get("_t") or 0
             have = {k for k in self.data if not k.startswith("_")}
             same = self.data.get("_cfg") == [cfg.get("market_server", ""), cfg.get("market_items", ""), cfg.get("market_mode", "")]
+            if items is not None and cfg.get("market_items_auto", True):
+                same = same and sorted(i.lower() for i in items) == sorted((self.data.get("_esya") or {}).keys())
         if not same or not names <= have:
             return now - last >= 60            # ayar değişti / eksik eşya: hemen (en fazla dakikada bir)
         return now - last >= hours * 3600
 
-    def refresh(self, cfg):
-        """Ayardaki eşyaları pazardan çeker (bloklar; arka planda çağır). Dönüş: yeni veri."""
+    def refresh(self, cfg, items=None):
+        """Ayardaki eşyaları pazardan çeker (bloklar; arka planda çağır). items: 4.6.9 değerli eşya adları
+        (en düşük satış / en yüksek alış). Dönüş: yeni veri."""
         server = (cfg.get("market_server") or "CARNAC").strip()
         mode = cfg.get("market_mode", "medyan")
         new, errs = {}, []
@@ -132,9 +178,23 @@ class Market(object):
                 errs.append("%s: pazarda yeterli ilan yok" % item)
                 continue
             new[name.lower()] = {"name": name, "item": item, "price": r[0], "n": r[1], "out": r[2], "t": time.time()}
+        esya = {}
+        if items and cfg.get("market_items_auto", True):
+            for name in items:
+                try:
+                    r = best_prices(fetch(name, server, self.get, "sell"), fetch(name, server, self.get, "buy"))
+                except Exception as e:
+                    errs.append("%s: %s" % (name, str(e)[:80]))
+                    continue
+                esya[name.lower()] = {"name": name, "sell": r[0], "buy": r[1], "ns": r[2], "nb": r[3], "t": time.time()}
         with self.lock:
             for k, v in new.items():
                 self.data[k] = v
+            if items is not None and cfg.get("market_items_auto", True):
+                old = self.data.get("_esya") or {}
+                self.data["_esya"] = {k: esya.get(k) or old.get(k) or {"name": n, "sell": None, "buy": None, "ns": 0,
+                                                                      "nb": 0, "t": time.time()}
+                                      for k, n in ((i.lower(), i) for i in items)}
             self.data["_t"] = time.time()
             self.data["_err"] = "; ".join(errs)
             self.data["_cfg"] = [cfg.get("market_server", ""), cfg.get("market_items", ""), cfg.get("market_mode", "")]
@@ -148,14 +208,14 @@ class Market(object):
             pass
         return snap
 
-    def refresh_async(self, cfg, done=None):
+    def refresh_async(self, cfg, done=None, items=None):
         if self.busy:
             return False
         self.busy = True
 
         def job():
             try:
-                snap = self.refresh(cfg)
+                snap = self.refresh(cfg, items)
             except Exception:
                 snap = None
             finally:
@@ -180,6 +240,16 @@ class Market(object):
                     time.strftime("%d.%m %H:%M", time.localtime(v.get("t", 0)))))
             else:
                 L.append("%s: henüz yok" % name)
+        if cfg.get("market_items_auto", True) and d.get("_esya"):
+            mode = cfg.get("market_item_mode", "alis")
+            for k, v in sorted(d["_esya"].items()):
+                p = item_value(v.get("sell"), v.get("buy"), mode)
+                if not v.get("sell") and not v.get("buy"):
+                    L.append("%s: pazarda yok (listedeki fiyat kalır)" % v["name"])
+                    continue
+                L.append("%s: satış en düşük %s (%d) · alış en yüksek %s (%d) → %s" % (
+                    v["name"], fmt(v["sell"]) if v.get("sell") else "—", v.get("ns", 0),
+                    fmt(v["buy"]) if v.get("buy") else "—", v.get("nb", 0), fmt(p) if p else "—"))
         if d.get("_err"):
             L.append("Son deneme: %s" % d["_err"])
         return L
