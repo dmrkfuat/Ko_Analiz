@@ -6,7 +6,7 @@ import os, re, sys, json, time, difflib, datetime, html, collections, threading
 import numpy as np
 import cv2
 
-VERSION = "4.6"
+VERSION = "4.6.1"
 FROZEN = getattr(sys, "frozen", False)
 # Ayarlar, raporlar, geçmiş: exe'nin / betiğin yanında. Gömülü dosyalar (Tesseract): exe'nin içinde.
 APP_DIR = os.path.dirname(os.path.abspath(sys.executable if FROZEN else __file__))
@@ -985,11 +985,12 @@ def kills_line(s, dur):
 
 
 def pot_line(s, dur):
-    """4.6: 'Pot masrafı: −120K (1920 MP ×60, 720 HP ×20) → net kazancın 2,1M (saatte ~700K)'."""
+    """4.6: 'Pot masrafı: −120K (1920 MP ×60, 720 HP ×20) → net kazancın 2,1M (saatte ~700K)'.
+    4.6.1: fiyat yazılmadıysa yalnızca adet: 'Harcanan pot: 1920 MP ×60, 720 HP ×20'."""
     cost = s.get("pot_cost") or 0
-    if not cost:
-        return ""
     used = ", ".join("%s ×%d" % (k, n) for k, n in (s.get("pots_used") or {}).items() if n)
+    if not cost:
+        return ("Harcanan pot: %s (fiyat yazılmadığı için kazançtan düşülmedi)" % used) if used else ""
     net = s.get("net_me", s.get("value_me", 0) - cost)
     t = "Pot masrafı: −%s%s → net kazancın %s" % (fmt_coin(cost), " (%s)" % used if used else "", fmt_coin(net))
     if dur >= 300:
