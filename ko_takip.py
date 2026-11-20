@@ -46,6 +46,7 @@ try:
     import tray as traymod
     import ui
     import ko_telegram as tgmod
+    import ko_fiyat_pr
 except Exception:                                    # pragma: no cover - kurulum eksikse
     _tb = traceback.format_exc()
     log_error("başlangıç", _tb)
@@ -1170,6 +1171,16 @@ class App(tk.Tk):
         switch(s, "items_sync", "Eşya fiyatlarını ortak listeden al",
                "açılışta depodaki esyalar.json'dan yeni eşyalar ve değişen fiyatlar gelir; kendi değiştirdiklerin korunur")
         switch(s, "price_ask", "Takip bitince fiyatsız eşyaları sor", "'Durdur ve Rapor'a basınca açılır")
+        switch(s, "price_pr", "Fiyat değişikliklerimi PR olarak gönder",
+               "takip bitince ve program kapanırken: değiştirdiğin / eklediğin eşyalar depoya Değişiklik İsteği olarak "
+               "gider (açık PR'ın varsa o güncellenir); birleştirmeyi depo sahibi yapar")
+
+        def token_entry(p):
+            e = self._entry(p, strv("price_pr_token"), 26)
+            e.configure(show="•")
+            return e
+        row(s, "Fiyat PR token", token_entry,
+            "git.uxidee.com → Ayarlar → Uygulamalar → yalnızca 'repository' yetkili token; ko_takip.json'da saklanır")
         switch(s, "status_file", "Canlı durum dosyası (durum.json)", "Claude gece takibinde bunu okuyabilir")
         switch(s, "save_lines", "Okunan tüm satırları dosyaya yaz", "teşhis için")
         switch(s, "debug_record", "Teşhis kaydı (mesaj kutusu kareleri)",
@@ -1217,7 +1228,7 @@ class App(tk.Tk):
             if isinstance(v, tk.BooleanVar):
                 c[k] = bool(v.get())
         for k in ("main_name", "hp_members", "inv_keywords", "game_title", "party_members", "spots", "tg_token", "tg_chat",
-                  "pots_min_each", "pots_every", "stranger_known", "slots"):
+                  "pots_min_each", "pots_every", "stranger_known", "slots", "price_pr_token"):
             c[k] = sv[k].get().strip()
         c["valuable_scope"] = sv["valuable_scope"].get()
         c["stranger_mode"] = sv["stranger_mode"].get()
@@ -1521,8 +1532,79 @@ class App(tk.Tk):
                 self.tg.send_text("🏁 Takip bitti\n" + self._session_text(snap), silent=core.in_quiet_hours(self.cfg))
             except Exception:
                 log_error("telegram bitiş özeti", traceback.format_exc())
+        if show:
+            self._price_pr(blocking=False)             # 4.5: fiyat değişikliklerini PR olarak gönder
         if res and show:
             self._show_report(*res)
+
+    # ------------------------------------------------- 4.5: fiyat PR'ı
+    def _price_pr_payload(self):
+        local = {"items": [dict(name=n, **v) for n, v in self.itemdb.items.items()]}
+        try:
+            with open(self.ITEMS_BASE, encoding="utf-8") as f:
+                base = json.load(f)
+        except (OSError, ValueError):
+            base = {}
+        ch = ko_fiyat_pr.local_changes(itemdb.parse_items_json(local), itemdb.parse_items_json(base))
+        key = json.dumps(ch, sort_keys=True)
+        return local, base, ch, key
+
+    def _price_pr(self, blocking=False):
+        """Yerel fiyat değişikliklerini depoya PR olarak gönderir. blocking: program kapanırken (en çok ~15 sn)."""
+        if not (self.cfg.get("price_pr") and self.cfg.get("price_pr_token", "").strip()):
+            return
+        th = getattr(self, "_pr_thread", None)
+        if th is not None and th.is_alive():
+            # bir gönderim zaten sürüyor (ör. Durdur'dan hemen sonra kapatıldı): ikinciyi başlatma, bitmesini bekle
+            if blocking:
+                self.set_banner("Fiyat değişiklikleri gönderiliyor…")
+                self.update_idletasks()
+                th.join(timeout=20)
+                self._drain()
+            return
+        local, base, ch, key = self._price_pr_payload()
+        if not ch or key == getattr(self, "_pr_sent", None):
+            return
+        token = self.cfg["price_pr_token"].strip()
+        # dal / PR başlığı: karakter adı (token kullanıcı adını okuyamayabilir)
+        who = (self.cfg.get("main_name") or "").strip() or (self.last_snap or {}).get("main", "")
+        who = "" if who in ("", "Karakter") else who
+
+        def report(res=None, err=None):
+            if err:
+                self.add_event("Fiyat PR'ı gönderilemedi: %s" % err, "warn")
+                return
+            self._pr_sent = key
+            if res["status"] in ("acildi", "guncellendi"):
+                txt = "Fiyat PR'ı %s: #%s (%s)" % ("açıldı" if res["status"] == "acildi" else "güncellendi", res["pr"],
+                                                   ", ".join(res["items"][:5]) + (" …" if len(res["items"]) > 5 else ""))
+                self.add_event(txt, "info")
+                if self.tg.ready():
+                    self.tg.send_text("📝 %s\n%s" % (txt, res.get("url") or ""), silent=True)
+
+        def job(http=None):
+            try:
+                res = ko_fiyat_pr.send(token, local, base, who=who, **({"http": http} if http else {}))
+                return res, None
+            except ko_fiyat_pr.PRError as e:
+                return None, str(e)
+            except Exception as e:                       # ağ hatası vb.: takip/kapanış asla bozulmasın
+                log_error("fiyat PR", traceback.format_exc())
+                return None, str(e)[:150]
+
+        if blocking:
+            self.set_banner("Fiyat değişiklikleri gönderiliyor…")
+            self.update_idletasks()
+            res, err = job(lambda m, u, t, d=None: ko_fiyat_pr._http(m, u, t, d, timeout=6))
+            report(res, err)
+        else:
+            def bg():
+                res, err = job()
+                if res is not None:
+                    self._pr_sent = key                 # kapanış hemen gelirse aynı içerik tekrar gönderilmesin
+                self.q.put(("ui", lambda: report(res, err), None))
+            self._pr_thread = threading.Thread(target=bg, daemon=True)
+            self._pr_thread.start()
 
     def toggle_pause(self):
         w = self.worker
@@ -2588,10 +2670,11 @@ class App(tk.Tk):
                            badge=("↑ +%d son 30 dk" % s.get("drops_30", 0)) if s.get("drops_30") else "",
                            badge_bg="#10281d", parts=[(cnt["valuable"], GOLD), (cnt["normal"], ui.BLUE), (cnt["unknown"], AMBER)])
         val = s["value_me"] if mine else s["value_total"]
-        items_val = val - s["coins"]
+        coin_val = s["coins"] if mine else s.get("coins_party", s["coins"])     # 4.5: partide coin ortak
+        items_val = val - coin_val
         self.big_value.title.config(text=("Tahmini kazancın" if mine else "Partinin tahmini toplamı").upper())
         self.big_value.set(core.fmt_int(val), "coin",
-                           "Coin %s  ·  eşya %s%s" % (core.fmt_coin(s["coins"]), core.fmt_coin(items_val),
+                           "Coin %s  ·  eşya %s%s" % (core.fmt_coin(coin_val), core.fmt_coin(items_val),
                                                      "  ·  parti: %s" % core.fmt_coin(s["value_total"]) if mine else ""))
         act = max(1, s.get("active_sec", 0))
         net = s.get("gold_net")
@@ -3038,6 +3121,10 @@ class App(tk.Tk):
                                                       "İptal: vazgeç (takip devam etsin)"):
                 return
             self.stop(show=False)
+        try:
+            self._price_pr(blocking=True)               # 4.5: bekleyen fiyat değişikliği varsa gönder
+        except Exception:
+            log_error("fiyat PR (kapanış)", traceback.format_exc())
         if self.tray:
             self.tray.stop()
         self.destroy()

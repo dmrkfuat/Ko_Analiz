@@ -66,7 +66,7 @@ git push
   Token'ın yanlışlıkla yüklenirse @BotFather'da `/revoke` ile hemen yenile.
 - **Commit mesajı Türkçe ve kısa olsun:** ne değişti ve neden. Örnekler: `Parti uyarısı: başlık satırı üye sayılmasın`, `Potlar kartı alt alta`.
 - **Bir Değişiklik İsteği = bir iş.** Alakasız düzeltmeleri ayrı dallara koy; incelemesi kolaylaşır.
-- **`esyalar.json` herkesin ortak eşya ve fiyat listesidir.** Fiyat ya da "değerli/değersiz" değişikliklerini bilinçli yap ve açıklamaya yaz. 4.4'ten itibaren `main` dalındaki liste, programı açan herkese otomatik gelir (kendi yerel düzenlemeleri korunur): birleştirmeden önce fiyatları kontrol et.
+- **`esyalar.json` herkesin ortak eşya ve fiyat listesidir.** Fiyat ya da "değerli/değersiz" değişikliklerini bilinçli yap ve açıklamaya yaz. 4.4'ten itibaren `main` dalındaki liste, programı açan herkese otomatik gelir (kendi yerel düzenlemeleri korunur): birleştirmeden önce fiyatları kontrol et. 4.5'ten itibaren "Fiyat PR'ı" açık olanların değişiklikleri `fiyat-<kullanıcı>` dalından "Eşya fiyatları (kullanıcı)" başlıklı PR olarak gelir; açıklamada eski ve yeni fiyatlar yazar.
 - **Yeni pot simgesi:** slotun ekran görüntüsünü (rakam dahil, yaklaşık 45×45 piksel) `potlar/` klasörüne `4 - Ad.png` adıyla ekle. Baştaki sayı kartta sırayı belirler.
 - **`.bat` dosyalarının satır sonu CRLF kalmalı.** `.gitattributes` bunu kendisi ayarlar; elle değiştirme.
 
