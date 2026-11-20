@@ -1968,9 +1968,13 @@ class App(tk.Tk):
         act = max(1, s.get("active_sec", 0))
         L.append("Tahmini kazancın: %s%s" % (core.fmt_coin(s["value_me"]),
                                               " (saatte ~%s)" % core.fmt_coin(s["value_me"] * 3600.0 / act) if act >= 300 else ""))
-        pl = core.pot_line(s, act)
-        if pl:
-            L.append(pl)
+        cl = core.cost_lines(s.get("pots_used"), s.get("pot_prices"), s["value_me"], act, s.get("pot_cost") or None)
+        if cl:                                          # 4.6.6: masraf dökümü
+            L += cl
+        else:
+            pl = core.pot_line(s, act)
+            if pl:
+                L.append(pl)
         L += self._extra_lines(s)
         if s.get("nearby"):
             L.append("Yakında: %d kişi%s" % (len(s["nearby"]), " · yabancı: " + ", ".join(s["strangers"])
@@ -2037,9 +2041,13 @@ class App(tk.Tk):
             L.append("Altın net: %s%s (saatte ~%s)" % ("+" if net >= 0 else "−", core.fmt_coin(abs(net)),
                                                        core.fmt_coin(abs(net) * 3600.0 / act)))
         L.append("Coin: %s · tahmini kazancın %s" % (core.fmt_coin(s["coins"]), core.fmt_coin(s["value_me"])))
-        pl = core.pot_line(s, act)
-        if pl:
-            L.append(pl)
+        cl = core.cost_lines(s.get("pots_used"), s.get("pot_prices"), s["value_me"], act, s.get("pot_cost") or None)
+        if cl:                                          # 4.6.6: masraf dökümü
+            L += cl
+        else:
+            pl = core.pot_line(s, act)
+            if pl:
+                L.append(pl)
         if s.get("kills"):
             L.append("Kesilen mob: %d%s" % (s["kills"], " · %s" % s["mob"] if s.get("mob") else ""))
         L.append("Drop: senin %d · parti %d" % (self._drops_total(s, True), self._drops_total(s)))
@@ -2052,9 +2060,10 @@ class App(tk.Tk):
         now = time.time()
         cur = {"t": now, "coins": s["coins"], "gold": s.get("gold_net"), "kills": s.get("kills", 0),
                "drops": self._drops_total(s, True), "pdrops": self._drops_total(s), "alarms": sum(
-                   1 for e in s["events"] if len(e) > 3 and e[3] == "alarm")}
+                   1 for e in s["events"] if len(e) > 3 and e[3] == "alarm"),
+               "value": s.get("value_me", 0), "cost": s.get("pot_cost", 0) or 0, "used": dict(s.get("pots_used") or {})}
         b = self._sum_base or {"t": self.started_at or now, "coins": 0, "gold": 0 if cur["gold"] is not None else None,
-                               "kills": 0, "drops": 0, "pdrops": 0, "alarms": 0}
+                               "kills": 0, "drops": 0, "pdrops": 0, "alarms": 0, "value": 0, "cost": 0, "used": {}}
         mins = max(1, int(round((now - b["t"]) / 60.0)))
         L = ["📊 Son %s özeti%s" % ("%d dk" % mins if mins < 120 else "%.1f saat" % (mins / 60.0),
                                     " · " + self.cfg["spot"] if self.cfg.get("spot") else "")]
@@ -2063,6 +2072,11 @@ class App(tk.Tk):
             L.append("Altın net: %s%s" % ("+" if d >= 0 else "−", core.fmt_coin(abs(d))))
         L.append("Coin: +%s · mob: %d" % (core.fmt_coin(cur["coins"] - b["coins"]), cur["kills"] - b["kills"]))
         L.append("Drop: senin %d · parti %d" % (cur["drops"] - b["drops"], cur["pdrops"] - b["pdrops"]))
+        # 4.6.6: bu aralıktaki kazanç, masraf dökümü ve net
+        dv = cur["value"] - b.get("value", 0)
+        L.append("Tahmini kazanç: +%s" % core.fmt_coin(dv))
+        du = {k: n - (b.get("used") or {}).get(k, 0) for k, n in cur["used"].items()}
+        L += core.cost_lines(du, s.get("pot_prices"), dv, (now - b["t"]), (cur["cost"] - b.get("cost", 0)) or None)
         na = cur["alarms"] - b["alarms"]
         L.append("Yeni uyarı: %s" % ("%d" % na if na else "yok"))
         if s["active"]:

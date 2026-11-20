@@ -1,5 +1,12 @@
-KO TAKIP v4.6.5 - kullanim
+KO TAKIP v4.6.6 - kullanim
 ==========================
+
+4.6.6
+- TELEGRAM'DA MASRAF DOKUMU: bitis ozeti, /durum ve saatlik ozette harcananlar tek tek yazilir:
+    Masraf:  * Genie 2 x 421K = 842K  * Genie Hammer 3 x 131K = 395K  * 1920 MP 25 (fiyati yok, dusulmedi)
+    Toplam masraf: -1M 237K   Net kazanc: 12M (saatte ~3M)
+  Saatlik ozet son ozetten bu yana olani verir (kazanc, masraf, net). Gun / hafta ozetinde de pot basina
+  adet ve masraf (slot kayitlarina harcanan adetler ve tane fiyatlari da yaziliyor).
 
 4.6.5
 - PAKET FIYATI: pazardaki Genie ilanlari paket fiyatidir (Spirit of Genie 10'lu, Genie Hammer 30'lu), envanterde

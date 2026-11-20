@@ -139,7 +139,8 @@ def period_summary(sessions, t0, t1, who, price_fn):
     """[t0, t1) arasında BAŞLAYAN oturumların toplamı."""
     ses = [s for s in sessions if t0 <= s.get("start", 0) < t1]
     d = {"n": len(ses), "sec": 0, "coins": 0, "value": 0, "pot": 0, "kills": 0, "drops": 0, "ks": 0,
-         "items": collections.Counter(), "item_val": {}, "days": collections.OrderedDict()}
+         "items": collections.Counter(), "item_val": {}, "days": collections.OrderedDict(),
+         "pot_items": collections.OrderedDict()}          # 4.6.6: pot adı -> [adet, masraf]
     day = datetime.date.fromtimestamp(t0)
     while datetime.datetime.combine(day, datetime.time()).timestamp() < t1:
         d["days"][day] = [0, 0]
@@ -154,6 +155,13 @@ def period_summary(sessions, t0, t1, who, price_fn):
         d["kills"] += s.get("kills", 0) or 0
         d["drops"] += n
         d["ks"] += (s.get("counts") or {}).get("yabanci", 0)
+        if pot:                                   # 4.6.6: masrafı düşülen oturumların pot dökümü
+            pr = {k.lower(): v for k, v in (s.get("pot_prices") or {}).items()}
+            for k, n in (s.get("pots_used") or {}).items():
+                if n:
+                    e = d["pot_items"].setdefault(k, [0, 0])
+                    e[0] += n
+                    e[1] += n * pr.get(k.lower(), 0)
         dd = d["days"].setdefault(datetime.date.fromtimestamp(s["start"]), [0, 0])
         dd[0] += coin + val - pot
         dd[1] += dur
@@ -180,6 +188,9 @@ def summary_text(d, title):
     if d["pot"]:
         L.append("Pot masrafı: −%s → net %s%s" % (core.fmt_coin(d["pot"]), core.fmt_coin(d["net"]),
                                                   " (saatte ~%s)" % core.fmt_coin(d["net"] / hrs) if hrs >= 0.1 else ""))
+        for k, (n, c) in sorted(d.get("pot_items", {}).items(), key=lambda x: -x[1][1]):    # 4.6.6: döküm
+            L.append("• %s %d%s" % (k, n, " = %s (tanesi ~%s)" % (core.fmt_coin(c), core.fmt_coin(c / float(n)))
+                                    if c else " (fiyatı yok)"))
     if d["kills"]:
         L.append("Kesilen mob: %d%s" % (d["kills"], " (saatte ~%d)" % round(d["kills"] / hrs) if hrs >= 0.1 else ""))
     L.append("Drop: %d" % d["drops"])

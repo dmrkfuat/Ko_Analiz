@@ -6,7 +6,7 @@ import os, re, sys, json, time, difflib, datetime, html, collections, threading
 import numpy as np
 import cv2
 
-VERSION = "4.6.5"
+VERSION = "4.6.6"
 FROZEN = getattr(sys, "frozen", False)
 # Ayarlar, raporlar, geçmiş: exe'nin / betiğin yanında. Gömülü dosyalar (Tesseract): exe'nin içinde.
 APP_DIR = os.path.dirname(os.path.abspath(sys.executable if FROZEN else __file__))
@@ -997,6 +997,31 @@ def kills_line(s, dur):
     if s.get("mob"):
         t += " · %s" % s["mob"]
     return t
+
+
+def cost_lines(used, prices, value, dur, cost=None, title="💸 Masraf"):
+    """4.6.6: Telegram için masraf dökümü (tane fiyatıyla):
+    '• Genie 2 × 421K = 842K' ... 'Toplam masraf: −1M 237K' · 'Net kazanç: 12M (saatte ~3M)'.
+    used: {pot adı: adet}, prices: {küçük harf ad: tane fiyatı}. Harcanan yoksa []."""
+    used = [(k, n) for k, n in (used or {}).items() if n]
+    if not used:
+        return []
+    prices = {k.lower(): v for k, v in (prices or {}).items()}
+    L, tot = [title + ":"], 0
+    for k, n in used:
+        p = prices.get(k.lower(), 0)
+        if p:
+            tot += n * p
+            L.append("• %s %d × %s = %s" % (k, n, fmt_coin(p), fmt_coin(n * p)))
+        else:
+            L.append("• %s %d (fiyatı yok, düşülmedi)" % (k, n))
+    cost = tot if cost is None else cost
+    if not cost:
+        return L
+    net = value - cost
+    L.append("Toplam masraf: −%s" % fmt_coin(cost))
+    L.append("Net kazanç: %s%s" % (fmt_coin(net), " (saatte ~%s)" % fmt_coin(net * 3600.0 / dur) if dur >= 300 else ""))
+    return L
 
 
 def pot_line(s, dur):
