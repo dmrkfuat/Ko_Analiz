@@ -1,5 +1,10 @@
-KO TAKIP v4.6 - kullanim
-========================
+KO TAKIP v4.6.1 - kullanim
+==========================
+
+4.6.1
+- Harcanan pot adedi pot fiyati yazilmadan da gorunur: ana ekrandaki Potlar kartinda ('15 harcandi'),
+  /pot ve /durum'da, raporda ve bitis ozetinde ('Harcanan pot: 1920 MP x15, 720 HP x3'). Fiyat yazilinca
+  eskisi gibi pot masrafi ve net kazanc satiri cikar.
 
 4.6 YENILIKLER
 - NET KAZANC (POT MASRAFI): Ayarlar > Karakter durumu > 'Pot fiyatlari' (or. 1920 MP=1500, 720 HP=900).

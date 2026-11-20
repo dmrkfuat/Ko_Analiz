@@ -1979,8 +1979,10 @@ class App(tk.Tk):
         if any(v is not None for v in p.values()):
             L.append("Potlar:")
             pe = s.get("pots_eta") or {}
-            L += ["   %s: %s%s" % (k, v if v is not None else "?",
-                                   " (~%s yeter)" % core.fmt_eta(pe[k][1]) if pe.get(k) else "") for k, v in p.items()]
+            pu = s.get("pots_used") or {}
+            L += ["   %s: %s%s%s" % (k, v if v is not None else "?",
+                                     " (~%s yeter)" % core.fmt_eta(pe[k][1]) if pe.get(k) else "",
+                                     " · %d harcandı" % pu[k] if pu.get(k) else "") for k, v in p.items()]
         if s.get("last_gain"):
             ago = int(time.time() - s["last_gain"])
             L.append("Son kazanç: %s önce" % ("%d dk" % (ago // 60) if ago >= 60 else "%d sn" % ago))
@@ -2056,9 +2058,14 @@ class App(tk.Tk):
             pe = s.get("pots_eta") or {}
             st = s["state"]
             L = ["🧪 Potlar" + (" · %d sn önce okundu" % (time.time() - s["pots_t"]) if s.get("pots_t") else "")]
+            pu = s.get("pots_used") or {}
             for k, v in p.items():
-                L.append("%s %s: %d%s" % ("⚠" if st.get("pot:" + k) else "•", k, v,
-                                          " (~%s yeter)" % core.fmt_eta(pe[k][1]) if pe.get(k) else ""))
+                L.append("%s %s: %d%s%s" % ("⚠" if st.get("pot:" + k) else "•", k, v,
+                                            " (~%s yeter)" % core.fmt_eta(pe[k][1]) if pe.get(k) else "",
+                                            " · %d harcandı" % pu[k] if pu.get(k) else ""))
+            pl = core.pot_line(s, max(1, s.get("active_sec", 0)))
+            if pl:
+                L.append(pl)
             return "\n".join(L)
         if cmd in ("/yakin", "/yakın", "/yakindakiler"):                    # 4.4
             if not w:
@@ -2810,6 +2817,9 @@ class App(tk.Tk):
                 low = st.get("pot:" + name) or st.get("pote:" + name)
                 pe = (s.get("pots_eta") or {}).get(name)
                 label = name + ("  ·  ~%s" % core.fmt_eta(pe[1]) if pe else "")      # 4.3: bitişe kalan süre
+                used = (s.get("pots_used") or {}).get(name)
+                if used:
+                    label += "  ·  %d harcandı" % used                                   # 4.6.1
                 rows.append((label, ("⚠ %d" % v if low else "%d" % v) if v is not None else "?", AMBER if low else col))
             self.chip_pot.set_rows(rows, BAD if st.get("pot") else GOOD)
         else:
