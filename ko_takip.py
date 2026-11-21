@@ -1188,7 +1188,8 @@ class App(tk.Tk):
         row(s, "Karakter adı", lambda p: self._entry(p, strv("main_name"), 18), "boş = sol üstten okunur")
         row(s, "Normal parti sayısı", lambda p: self._spin(p, strv("ref_party"), 0, 8), "0 = otomatik")
         row(s, "Parti üyeleri", lambda p: self._entry(p, strv("party_members"), 26),
-            "virgülle ayır; bozuk okunan adlar bunlara bağlanır")
+            "virgülle ayır; bozuk okunan adlar bunlara bağlanır · 4.7.1: yazılıysa can uyarıları yalnız bu adları "
+            "kullanır ('iSemGG' → SamGG), benzemeyen ad 'Üye N' olur")
         row(s, "Spot listesi", lambda p: self._entry(p, strv("spots"), 26),
             "üstteki Spot kutusunun seçenekleri; virgülle ayır, silmek için buradan çıkar")
         switch(s, "spot_auto", "Slotu otomatik algıla",

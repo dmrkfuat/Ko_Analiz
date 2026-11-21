@@ -1,5 +1,10 @@
-KO TAKIP v4.7 - kullanim
-========================
+KO TAKIP v4.7.1 - kullanim
+==========================
+
+4.7.1
+- PARTI CAN UYARISI: Ayarlar > 'Parti uyeleri' yaziliysa can uyarilari yalniz bu adlari kullanir: bozuk okunan
+  ad en yakinina baglanir ('iSemGG' / 'mGG' / '54mGG' -> SamGG), benzemeyen ad 'Uye N' olur, yeni kisi
+  uydurulmaz. Ayni kisiye 3 dk icinde ikinci uyari gitmez; 'duzeldi' icin can 10 sn esigin ustunde kalmali.
 
 4.7 YENILIKLER
 - TUR (town / satis arasi): town'a gidip esyalari satinca ekran yeni turdan devam eder. Drop'lar sekmesi

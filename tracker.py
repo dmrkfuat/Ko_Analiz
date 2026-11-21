@@ -124,6 +124,8 @@ class Tracker(object):
             self._hp_alarmed = set()           # 4.6.9: uyarısı verilmiş slotlar
             self._hp_name = {}                 # slot -> son düzgün okunan ad
             self._hp_seen = {}                 # slot -> son görüldüğü an
+            self._hp_ok_since = {}             # 4.7.1: slot -> canın eşiğin üstüne çıktığı an (10 sn sürmeli)
+            self._hp_last_alarm = {}           # 4.7.1: ad -> son uyarı zamanı (aynı kişiye 3 dk'da bir)
             self.inv = {"visible": False, "used": 0, "total": 0, "seen": False}
             self._inv_src = ""
             self._inv_full_n = 0
@@ -1270,17 +1272,27 @@ class Tracker(object):
             # ('SamGG' / 'iSemGG'): eskiden her yeni yazım ayrı kişi sayılıp ölen üye için peş peşe uyarı geliyordu.
             # Bir slot birkaç kare görünmese de uyarısı sıfırlanmaz (30 sn); yalnız can düzelince biter.
             members = []
+            manual = list(self.names.manual)
             for s in slots:
                 slot = s["slot"]
                 raw = names.get(slot)
-                nk = self.names.resolve(raw, party_only=True) if raw else None
-                if not s.get("bar", True) and (nk is None or nk[0] != "p"):
-                    continue                    # boş bar + partide olmayan ad: oyun dünyası, sayma
-                if nk is not None and nk[0] == "p":
-                    who = self.main_display() if nk == self.main_key else self.names.display(nk)
-                    self._hp_name[slot] = who
+                if manual:
+                    # 4.7.1: 'Parti üyeleri' yazılıysa yalnız o adlar: OCR'lı ad en yakınına bağlanır, yeni kişi uydurulmaz
+                    m = core.match_manual(raw, manual) if raw else None
+                    if not s.get("bar", True) and m is None and slot not in self._hp_name:
+                        continue
+                    if m:
+                        self._hp_name[slot] = m
+                    who = self._hp_name.get(slot) or "Üye %d" % (slot + 1)
                 else:
-                    who = self._hp_name.get(slot) or (self.names.display(nk) if nk else "Üye %d" % (slot + 1))
+                    nk = self.names.resolve(raw, party_only=True) if raw else None
+                    if not s.get("bar", True) and (nk is None or nk[0] != "p"):
+                        continue                    # boş bar + partide olmayan ad: oyun dünyası, sayma
+                    if nk is not None and nk[0] == "p":
+                        who = self.main_display() if nk == self.main_key else self.names.display(nk)
+                        self._hp_name[slot] = who
+                    else:
+                        who = self._hp_name.get(slot) or (self.names.display(nk) if nk else "Üye %d" % (slot + 1))
                 self._hp_seen[slot] = now
                 pct = int(round(s["pct"]))
                 watched = self._hp_watch(who)
@@ -1290,16 +1302,23 @@ class Tracker(object):
                     self._hp_alarmed.discard(slot)
                     continue
                 if pct < thr:
+                    self._hp_ok_since.pop(slot, None)
                     since = self._hp_low.setdefault(slot, now)
                     if now - since >= secs and slot not in self._hp_alarmed:
                         self._hp_alarmed.add(slot)
-                        msg = "%s: can barı boş (ölmüş olabilir)" % who if pct <= 1 else "%s canı %%%d (eşik %%%d)" % (who, pct, thr)
-                        self.log("can", msg, "alarm")
+                        # 4.7.1: aynı kişiye 3 dk içinde ikinci uyarı gitmez (okuma gidip gelse de)
+                        if now - self._hp_last_alarm.get(who, 0) >= 180:
+                            self._hp_last_alarm[who] = now
+                            msg = "%s: can barı boş (ölmüş olabilir)" % who if pct <= 1 else "%s canı %%%d (eşik %%%d)" % (who, pct, thr)
+                            self.log("can", msg, "alarm")
                 elif pct >= thr + 5:
                     self._hp_low.pop(slot, None)
                     if slot in self._hp_alarmed:
-                        self._hp_alarmed.discard(slot)
-                        self.log("can", "%s canı düzeldi (%%%d)" % (who, pct))
+                        ok0 = self._hp_ok_since.setdefault(slot, now)
+                        if now - ok0 >= 10:             # 4.7.1: 10 sn düzgün kalırsa düzeldi say
+                            self._hp_alarmed.discard(slot)
+                            self._hp_ok_since.pop(slot, None)
+                            self.log("can", "%s canı düzeldi (%%%d)" % (who, pct))
             for slot in list(self._hp_seen):
                 if now - self._hp_seen[slot] > 30:          # 30 sn'dir görünmeyen slot (parti küçüldü)
                     self._hp_seen.pop(slot, None)
