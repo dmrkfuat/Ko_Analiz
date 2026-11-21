@@ -38,6 +38,11 @@ def local_changes(local, base):
     for name, it in local.items():
         b = base.get(name)
         if b is None or any(it[f] != b[f] for f in ("price", "valuable", "junk")):
+            # 4.7.3: değerli eşyanın fiyatını silmek (-> 0, fiyatı pazardan gelsin diye) ortak listeye gönderilmez:
+            # pazar sunucusu yazılı olmayanlar için o eşya değersiz olurdu
+            if (b is not None and it.get("valuable") and not it.get("price") and b.get("price")
+                    and it["valuable"] == b["valuable"] and it["junk"] == b["junk"]):
+                continue
             out[name] = it
     return out
 

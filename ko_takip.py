@@ -355,6 +355,8 @@ class App(tk.Tk):
         self._min_t = time.time() - 50     # 4.6: dakikalık işler (açılıştan ~10 sn sonra ilk kez)
         self._dry_cache, self._dry_note = None, None
         self.market = ko_piyasa.Market(MARKET_PATH)          # 4.6.4
+        self._market_force = True                            # 4.7.3: açılışta güncel pazar verisi (6 sa beklemeden)
+        self._market_apply_until = 0                         # bu ana kadar gelen veri süren takibe de uygulanır
         self.lbl_market = None
         self._remind = {}              # 4.2: süren kritik uyarı -> son hatırlatma zamanı
         self._build()
@@ -1656,6 +1658,10 @@ class App(tk.Tk):
         self.worker = Worker(self.cfg, self.q, self.itemdb.copy())
         self.worker.tracker.market_prices = self.market.prices(self.cfg) if self.cfg.get("market_enabled") else {}
         self.worker.tracker.market_item_prices = self._market_items_now()
+        # 4.7.3: her Başlat'ta pazardan güncel veri (gelince bu takibe uygulanır; o ana kadar son bilinen fiyat)
+        self._market_force = True
+        self._market_apply_until = time.time() + 120
+        self._market_tick()
         self.started_at = time.time()
         self.last_autosave = time.time()
         self._sum_base, self._remind = None, {}
@@ -2365,13 +2371,22 @@ class App(tk.Tk):
     def _market_tick(self):
         """4.6.4: pazar fiyatlarını arka planda yenile (ayar değişince hemen, sonra birkaç saatte bir)."""
         items = self._valuable_names()
-        if not (self.cfg.get("market_server") or "").strip() or not self.market.due(self.cfg, items=items):
+        if not (self.cfg.get("market_server") or "").strip() or not self.cfg.get("market_enabled"):
             return
-        self.market.refresh_async(dict(self.cfg), done=lambda snap: self.q.put(("ui", self._market_done, None)),
-                                  items=items)
+        if not self._market_force and not self.market.due(self.cfg, items=items):
+            return
+        if self.market.refresh_async(dict(self.cfg), done=lambda snap: self.q.put(("ui", self._market_done, None)),
+                                     items=items):
+            self._market_force = False
 
     def _market_done(self):
         w = self.worker
+        if w and time.time() <= self._market_apply_until:
+            # 4.7.3: Başlat'ta istenen güncel veri geldi: bu takip onunla hesaplansın
+            w.tracker.market_prices = self.market.prices(self.cfg) if self.cfg.get("market_enabled") else {}
+            w.tracker.market_item_prices = self._market_items_now()
+            self._market_apply_until = 0
+            self.last_version = -1
         if w and self.cfg.get("market_enabled") and not w.tracker.market_prices:
             w.tracker.market_prices = self.market.prices(self.cfg)     # takip pazar fiyatı yokken başladıysa
             self.last_version = -1
