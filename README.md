@@ -4,7 +4,7 @@ Knight Online için **ekran okuyan** drop / uyarı takipçisi (Windows).
 Oyun penceresini Windows Graphics Capture ile okur, yazıları Tesseract OCR ile çözer.
 **Oyuna dokunmaz:** belleğe erişmez, tuşa basmaz, paket göndermez; yalnızca ekrana bakar.
 
-Sürüm: **4.7.1**
+Sürüm: **4.7.2**
 
 ## Neler yapar?
 

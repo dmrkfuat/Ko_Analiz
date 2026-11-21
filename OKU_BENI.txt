@@ -1,5 +1,11 @@
-KO TAKIP v4.7.1 - kullanim
+KO TAKIP v4.7.2 - kullanim
 ==========================
+
+4.7.2
+- CIFT SAYMA DUZELTMESI: log kutusu kaymamisken (ust uste ayni gorunen iki kare) okuyucu bazen kutunun 24 satir
+  kaydigini sanip eski satirlari yeniden sayiyordu: ayni coin / drop iki kez (or. 'SilentArcher -> Blessed Upgrade
+  Scroll' 6 sn arayla iki 'degerli drop'). Hizalamada artik en cok satiri eslesen kayma secilir. Kayitlarla:
+  4.7.1 kaydinda coin 111 534 -> 105 636 (altin +104 440), cift drop'lar gitti.
 
 4.7.1
 - PARTI CAN UYARISI: Ayarlar > 'Parti uyeleri' yaziliysa can uyarilari yalniz bu adlari kullanir: bozuk okunan

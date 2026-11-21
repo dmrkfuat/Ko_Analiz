@@ -122,9 +122,12 @@ class LineReader(object):
     @staticmethod
     def _align1(ps, pb, ph, cs, cb, ch, same, min_ratio=0.85):
         """Izgara satırlarında kayma miktarı -> yeni satırların başladığı indeks (None: bulunamadı).
-        Sadece iki karede de görünen satırlar karşılaştırılır; eşitlikte daha az kayma seçilir."""
+        Sadece iki karede de görünen satırlar karşılaştırılır. 4.7.2: oranı tutan kaymalardan EN ÇOK satırı
+        eşleşen seçilir (eşitlikte yüksek oran, sonra az kayma). Eskiden en yüksek oran seçiliyordu: kutu hiç
+        kaymamışken 25/26 (%96) eşleşmeyi, 24 satır kaymada yalnız 2 satırlık %100 eşleşme yeniyor, eski satırlar
+        yeni sanılıp coin / drop ikinci kez sayılıyordu."""
         N = len(cs)
-        best, bests = None, 0.0
+        best, bkey = None, None
         for sft in range(0, N):
             ov = N - sft
             ok = n = 0
@@ -138,8 +141,10 @@ class LineReader(object):
             if n < min(4, max(2, ov // 3)):
                 continue
             r = ok / float(n)
-            if r >= min_ratio and r > bests + 1e-9:
-                best, bests = ov, r
+            if r >= min_ratio:
+                key = (ok, r, -sft)
+                if bkey is None or key > bkey:
+                    best, bkey = ov, key
         return best
 
     def _seen_before(self, cur_blue):
