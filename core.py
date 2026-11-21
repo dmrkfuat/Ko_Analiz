@@ -6,7 +6,7 @@ import os, re, sys, json, time, difflib, datetime, html, collections, threading
 import numpy as np
 import cv2
 
-VERSION = "4.6.9"
+VERSION = "4.7"
 FROZEN = getattr(sys, "frozen", False)
 # Ayarlar, raporlar, geçmiş: exe'nin / betiğin yanında. Gömülü dosyalar (Tesseract): exe'nin içinde.
 APP_DIR = os.path.dirname(os.path.abspath(sys.executable if FROZEN else __file__))
@@ -94,6 +94,10 @@ DEFAULT_CONFIG = {
     "ks_window_min": 15,           # son kaç dakikaya bakılır (normal hız: ondan önceki 30-60 dk)
     # 4.4: slot (spot) algılama — sol üstteki konumdan; aynı yerde 3 dk kalıp mob kesince o yer slot sayılır
     "spot_auto": True,
+    # 4.7: tur — town'a gidip eşyaları satınca ekran yeni turdan devam eder (oturum toplamı arkada kalır)
+    "tur_auto": True,              # envanter boşalınca (+ altın arttı / town'dasın / öldün) kendiliğinden yeni tur
+    "tur_min_slots": 3,            # en az bu kadar dolu slot azalmalı
+    "town_spots": "",              # öğrenilen town konumları 'Bölge:x,y; ...' (satışın yapıldığı yer)
     "slots": "",                   # bilinen slotlar: 'Ad=Bölge:x,y; Ad2=Bölge:x,y' (adı buradan değiştirebilirsin)
     "slot_radius": 150,            # bir slotun yarıçapı (oyun koordinatı)
     # 4.4: eşya fiyatları
@@ -259,6 +263,7 @@ def load_config(path):
         cfg["dry_value"], cfg["dry_mult"] = 100000, 3
     if (cfg.get("market_items") or "").replace(" ", "") == "Genie=SpiritofGenie,GenieHammer=GenieHammer":
         cfg["market_items"] = DEFAULT_CONFIG["market_items"]           # 4.6.5: paket adetleri eklendi
+    cfg["tur_min_slots"] = max(1, min(28, cfg["tur_min_slots"]))          # 4.7
     if cfg.get("market_item_mode") not in ("alis", "satis", "orta"):   # 4.6.9
         cfg["market_item_mode"] = "satis"
     if cfg.get("market_mode") not in ("medyan", "ortalama"):           # 4.6.4
@@ -1042,6 +1047,24 @@ def pot_line(s, dur):
     return t
 
 
+def tur_lines(s):
+    """4.7: raporun 'Turlar' bölümü: her turda süre, senin drop'ların, tahmini değer, satıştaki altın artışı."""
+    turs = list(s.get("turs") or [])
+    if not turs:
+        return []
+    L = ["Turlar (town / satış arası):"]
+    for i, t in enumerate(turs + [s.get("tur_now") or {}], 1):
+        if not t:
+            continue
+        a = datetime.datetime.fromtimestamp(t["start"]).strftime("%H:%M")
+        b = datetime.datetime.fromtimestamp(t["end"]).strftime("%H:%M") if t.get("end") else "sürüyor"
+        L.append("  Tur %d  %s–%s  %d drop · tahmini %s%s%s" % (
+            i, a, b, t.get("drops", 0), fmt_coin(t.get("value", 0)),
+            " · satışta altın +%s" % fmt_coin(t["sold"]) if t.get("sold") else "",
+            " (%s)" % t["reason"] if t.get("reason") and t.get("end") else ""))
+    return L
+
+
 def slot_lines(s):
     """Raporun 'Slotlar' bölümü (birden çok slot kesildiyse)."""
     segs = s.get("slots") or []
@@ -1147,6 +1170,10 @@ def build_report(t):
     if sl:
         lines.append("")
         lines += sl
+    tl = tur_lines(s)
+    if tl:
+        lines.append("")
+        lines += tl
     lines.append("")
     for n, total, value, rows in report_rows(s):
         head = n + ("   (%d eşya)" % total if total else "")

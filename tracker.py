@@ -131,6 +131,17 @@ class Tracker(object):
             self._inv_hidden_logged = False
             self.gold = {"start": None, "now": None, "t": None}
             self.drop_log = collections.deque(maxlen=30000)     # (zaman, kim, eşya)
+            # 4.7: tur (town / satış arası). Arka planda her şey kalır; ekran yalnız 'tur_start'tan sonrasını gösterir.
+            self.tur_start = time.time()
+            self.turs = []                                      # biten turlar: {start, end, reason, drops, value, sold}
+            self._tur_gold0 = None                              # tur başındaki altın
+            self._tur_undo = None                               # (önceki başlangıç, önceki altın, zaman)
+            self._inv_ref = None                                # son kararlı dolu slot sayısı
+            self._inv_drop = 0                                  # art arda kaç okumada belirgin azalma
+            self._sell_cand = None                              # {"t", "from", "to"}: envanter boşaldı, kanıt bekleniyor
+            self._gold_hist = collections.deque(maxlen=600)     # (zaman, altın, o andaki coin toplamı)
+            self._dead_t = 0
+            self.town_dirty = False
             self.hourly_coin = collections.Counter()           # saat dilimi -> coin
             # 4.2: mob sayacı (her 'Picked up X Coins' bir kesilen mob), takılma, kendi can / ağırlık / pot
             self.kills = 0
@@ -267,7 +278,11 @@ class Tracker(object):
             if self.gold["start"] is None:
                 self.gold["start"] = v
             self.gold["now"], self.gold["t"] = v, time.time()
+            self._gold_hist.append((time.time(), v, self.coins))
+            if self._tur_gold0 is None:
+                self._tur_gold0 = v
             self.version += 1
+            self._tur_check(time.time())
 
     def party_known(self):
         """Partide miyiz? (Party War Board en az 2 kişi gösteriyor ya da referans >= 2)"""
@@ -494,6 +509,7 @@ class Tracker(object):
                 self.log("envanter", "Envanter penceresi yeniden görünüyor")
             self._inv_hidden_since, self._inv_hidden_logged = None, False
             self.inv.update(visible=True, used=r["used"], total=r["total"], seen=True)
+            self._tur_inv(r["used"], now)
             if self.inv_hist and r["used"] < self.inv_hist[-1][1] - 1:
                 self.inv_hist.clear()                    # eşya satıldı / atıldı: hız yeniden ölçülsün
             self.inv_hist.append((now, r["used"]))
@@ -544,6 +560,146 @@ class Tracker(object):
             self.log("genie", "%s Genie'yi %sbaşlattı" % (who, "yeniden " if was else ""))
         self.state["genie"] = any(x["alarmed"] for x in self.genie.values())
         self.version += 1
+
+    # ------------------------------------------------------------ 4.7: tur
+    def _tur_inv(self, used, now):
+        """Envanterde dolu slot belirgin azaldı mı (satış / bankaya koyma)? Art arda 2 okumada doğrulanır."""
+        if self._inv_ref is None or used > self._inv_ref:
+            self._inv_ref, self._inv_drop = used, 0
+            return
+        if used <= self._inv_ref - max(1, int(self.cfg.get("tur_min_slots", 3) or 3)):
+            self._inv_drop += 1
+            if self._inv_drop >= 2:
+                if not self._sell_cand:
+                    self._sell_cand = {"t": now, "from": self._inv_ref, "to": used}
+                else:
+                    self._sell_cand["to"] = used
+                self._inv_ref, self._inv_drop = used, 0
+                self._tur_check(now)
+        else:
+            self._inv_drop = 0
+            if used < self._inv_ref:
+                self._inv_ref = used                  # 1-2 slotluk küçük değişim (pot bitti vb.): yeni referans
+
+    def _gold_gain(self, t0, t1):
+        """[t0, t1] arasında coin dışı altın artışı (satış)."""
+        pts = [(t, g, c) for t, g, c in self._gold_hist if t0 <= t <= t1]
+        before = [(t, g, c) for t, g, c in self._gold_hist if t < t0]
+        if before:
+            pts.insert(0, before[-1])
+        if len(pts) < 2:
+            return 0
+        (ta, ga, ca), (tb, gb, cb) = pts[0], pts[-1]
+        return (gb - ga) - (cb - ca)
+
+    def town_list(self):
+        out = []
+        for part in re.split(r"[;\n]", self.cfg.get("town_spots") or ""):
+            m = re.match(r"\s*(.+?):\s*(\d+)\s*,\s*(\d+)\s*$", part)
+            if m:
+                out.append((m.group(1).strip(), int(m.group(2)), int(m.group(3))))
+        return out
+
+    def _away(self):
+        """Town'da mı / slottan uzakta mı (konuma göre) ya da az önce öldü mü?"""
+        if time.time() - self._dead_t < 900:
+            return "öldün"
+        p = self.pos
+        if not p:
+            return None
+        for z, x, y in self.town_list():
+            if core.same_zone(z, p[0]) and abs(x - p[1]) + abs(y - p[2]) <= 80:
+                return "town"
+        if self.slot_segs:
+            g = self.slot_segs[-1]
+            R = int(self.cfg.get("slot_radius", 150))
+            if not core.same_zone(g["zone"], p[0]) or abs(g["x"] - p[1]) + abs(g["y"] - p[2]) > 2 * R:
+                return "slottan uzakta"
+        return None
+
+    def _tur_check(self, now):
+        """Envanter boşaldıysa ve (altın arttı | town'da / slottan uzakta | az önce öldün) -> yeni tur.
+        Kanıt 3 dk içinde gelmezse (eşyalar başka çantaya taşındı) aday unutulur."""
+        c = self._sell_cand
+        if not c or not self.on("tur_auto"):
+            return
+        gain = self._gold_gain(c["t"] - 180, now)
+        why = None
+        if gain >= 10000:
+            why = "satış"
+        else:
+            why = self._away()
+        if why:
+            self._sell_cand = None
+            self.new_tur(why, auto=True, sold=gain if gain > 0 else 0, learn=(why == "satış"))
+        elif now - c["t"] > 180:
+            self._sell_cand = None
+            self.log("tur", "Envanterde %d → %d slot: satış / town görülmedi, yeni tur başlatılmadı (eşyaları sattıysan "
+                            "'Yeni tur')" % (c["from"], c["to"]))
+
+    def tur_items(self, main=None):
+        """Bu turda senin aldığın eşyalar {eşya: adet} (değersizler hariç)."""
+        main = main or self.main_display()
+        ctr = collections.Counter()
+        for t, who, label in self.drop_log:
+            if t >= self.tur_start and who == main:
+                ctr[label] += 1
+        return ctr
+
+    def _tur_summary(self, now, prices):
+        main = self.main_display()
+        items = self.tur_items(main)
+        coins = sum(c for t, c in self.coin_log if t >= self.tur_start)
+        value = coins + sum(c * prices.get(i, 0) for i, c in items.items())
+        return {"start": self.tur_start, "end": None, "drops": sum(items.values()), "value": value, "coins": coins}
+
+    def _prices(self):
+        p = {n: v["price"] for n, v in self.itemdb.items.items() if v.get("price")}
+        p.update(self.market_item_prices or {})
+        return p
+
+    def new_tur(self, reason="elle", auto=False, sold=None, learn=False):
+        """Yeni tur: önceki tur kapanır (geçmişte kalır), ekran bundan sonrasını gösterir. Parti üyeleri sıfırlanmaz."""
+        now = time.time()
+        with self.lock:
+            prev = self._tur_summary(now, self._prices())
+            g0, g1 = self._tur_gold0, self.gold.get("now")
+            if sold is None:
+                sold = max(0, (g1 - g0) - prev["coins"]) if g0 is not None and g1 is not None else 0
+            prev.update(end=now, reason=reason, sold=sold)
+            self.turs.append(prev)
+            self._tur_undo = (self.tur_start, self._tur_gold0, now)
+            self.tur_start, self._tur_gold0 = now, g1
+            self._sell_cand = None
+            self._inv_ref = self.inv.get("used") if self.inv.get("visible") else None
+            if learn and self.pos:
+                z, x, y = self.pos
+                if not any(core.same_zone(tz, z) and abs(tx - x) + abs(ty - y) <= 80 for tz, tx, ty in self.town_list()):
+                    spots = [s for s in (self.cfg.get("town_spots") or "").split(";") if s.strip()]
+                    spots.append("%s:%d,%d" % (z, x, y))
+                    self.cfg["town_spots"] = "; ".join(s.strip() for s in spots[-6:])
+                    self.town_dirty = True
+            self.version += 1
+        mins = int((prev["end"] - prev["start"]) // 60)
+        self.log("tur", "🛒 Yeni tur (%s) · önceki tur %d dk: %d drop, tahmini %s%s" % (
+            {"satış": "eşyalar satıldı", "town": "town'da envanter boşaldı", "öldün": "öldükten sonra envanter boşaldı",
+             "slottan uzakta": "slottan ayrılıp envanteri boşalttın", "elle": "elle"}.get(reason, reason),
+            mins, prev["drops"], core.fmt_coin(prev["value"]),
+            " · satışta altın +%s" % core.fmt_coin(sold) if sold else ""), "notice" if auto else "info")
+        return prev
+
+    def undo_tur(self):
+        """Son yeni turu geri al (5 dk içinde)."""
+        with self.lock:
+            u = self._tur_undo
+            if not u or time.time() - u[2] > 300 or not self.turs:
+                return False
+            self.turs.pop()
+            self.tur_start, self._tur_gold0 = u[0], u[1]
+            self._tur_undo = None
+            self.version += 1
+        self.log("tur", "Yeni tur geri alındı")
+        return True
 
     def check_timers(self, now=None):
         now = now or time.time()
@@ -1285,6 +1441,8 @@ class Tracker(object):
                     self._neg[key] = 0
                     if self._pos[key] >= 2 and not self.state[key]:
                         self.state[key] = True
+                        if key == "dead":
+                            self._dead_t = now                  # 4.7: ölüp town'da doğunca satış -> yeni tur
                         self._alarm(key, msg, self.on(opt))
                 else:
                     self._neg[key] += 1
@@ -1421,6 +1579,13 @@ class Tracker(object):
                 # 4.6: pot masrafı ve net kazanç (yalnızca senin potların, senin kazancından düşülür)
                 "pots_used": dict(self.pots_used), "pot_cost": self.pot_cost(), "pot_prices": self.pot_prices(),
                 "item_market": dict(self.market_item_prices or {}),
+                # 4.7: tur
+                "tur_start": self.tur_start, "tur_n": len(self.turs) + 1, "turs": [dict(t) for t in self.turs],
+                "tur_items": dict(self.tur_items(main)),
+                "tur_coins": sum(c for t, c in self.coin_log if t >= self.tur_start),
+                "tur_now": self._tur_summary(time.time(), prices),
+                "tur_pot": self.pot_cost(self.tur_start, time.time() + 1),
+                "tur_undo": bool(self._tur_undo and time.time() - self._tur_undo[2] <= 60),
                 "net_me": value.get(main, 0) - self.pot_cost(),
                 # 4.4
                 "nearby": list(self.nearby), "nearby_t": self.nearby_t, "strangers": list(self.strangers),
