@@ -473,11 +473,16 @@ class App(tk.Tk):
         self.btn_start = ui.Btn(ctl, "▶  BAŞLAT", self.start, kind="green", big=True)
         self.btn_pause = ui.Btn(ctl, "❚❚  Duraklat", self.toggle_pause, kind="amber", big=True)
         self.btn_stop = ui.Btn(ctl, "■  Durdur ve Rapor", lambda: self.stop(ask=True), kind="red", big=True)
+        self.btn_tur = ui.Btn(ctl, "↺  Yeni tur", self._new_tur, kind="blue", big=True)       # 4.7
+        self.btn_tur_undo = ui.Btn(ctl, "↶  Turu geri al", self._undo_tur, kind="ghost", big=True)
         self.btn_start.pack(side="left", padx=(0, 8))
         self.btn_pause.pack(side="left", padx=(0, 8))
-        self.btn_stop.pack(side="left")
+        self.btn_stop.pack(side="left", padx=(0, 8))
+        self.btn_tur.pack(side="left")
         self.btn_stop.config(state="disabled")
         self.btn_pause.config(state="disabled")
+        self.btn_tur.config(state="disabled")
+        self._tur_undo_shown = False
         tk.Frame(ctl, bg=ui.LINE, width=1).pack(side="left", fill="y", padx=18)
         tf = tk.Frame(ctl, bg=BG)
         tf.pack(side="left")
@@ -628,6 +633,12 @@ class App(tk.Tk):
         seg2 = ui.Segmented(flt, self.drop_scope, [("me", "Sadece ben", "#2f9e5a"), ("party", "Tüm parti", "#2f9e5a")])
         seg2.configure(bg=BG)
         seg2.pack(side="right", padx=(0, 10))
+        # 4.7: Bu tur (town / satıştan beri, yalnız senin eşyaların) / Oturum (hepsi)
+        self.drop_period = tk.StringVar(value="tur")
+        seg3 = ui.Segmented(flt, self.drop_period, [("tur", "Bu tur", "#7c5cff"), ("oturum", "Oturum", "#7c5cff")])
+        seg3.configure(bg=BG)
+        seg3.pack(side="right", padx=(0, 10))
+        self.drop_period.trace_add("write", lambda *a: self._refill_all())
         self.drop_scope.trace_add("write", lambda *a: self._refill_all())
         self.drop_view.trace_add("write", lambda *a: self._switch_view())
 
@@ -705,6 +716,51 @@ class App(tk.Tk):
             self._fill_tree(self.last_snap)
             self._summary(self.last_snap)
             self._draw_charts(self.last_snap)
+
+    def _view(self, s):
+        """4.7: Drop'lar sekmesinin 'Bu tur' görünümü: SENİN eşyaların, coinin ve pot masrafın turun başından beri;
+        parti üyeleri değişmez (onlar sıfırlanmaz). Arka plandaki oturum verisi aynen kalır."""
+        if not s or "tur_items" not in s or getattr(self, "drop_period", None) is None or self.drop_period.get() != "tur":
+            return s
+        v = dict(s)
+        main = s["main"]
+        items = collections.OrderedDict(s["items"])
+        items[main] = collections.Counter(s.get("tur_items") or {})
+        v["items"] = items
+        tur_val = (s.get("tur_now") or {}).get("value", 0)
+        val = dict(s.get("value") or {})
+        full_me = val.get(main, 0)
+        val[main] = tur_val
+        v["value"], v["value_me"] = val, tur_val
+        v["value_total"] = s.get("value_total", 0) - full_me + tur_val
+        v["coins_party"] = s.get("coins_party", s["coins"]) - s["coins"] + s.get("tur_coins", 0)
+        v["coins"] = s.get("tur_coins", 0)
+        v["pot_cost"] = s.get("tur_pot", 0)
+        t0 = s.get("tur_start") or 0
+        v["drops"] = [d for d in (s.get("drops") or []) if d[1] != main or d[0] >= t0]
+        v["active_sec"] = max(1, min(s.get("active_sec", 0), time.time() - t0))
+        v["_tur"] = True
+        return v
+
+    def _new_tur(self):
+        w = self.worker
+        if w:
+            w.tracker.new_tur("elle")
+            self._show_tur_undo(True)
+            self.last_version = -1
+
+    def _undo_tur(self):
+        w = self.worker
+        if w and w.tracker.undo_tur():
+            self.last_version = -1
+        self._show_tur_undo(False)
+
+    def _show_tur_undo(self, on):
+        if on and not self._tur_undo_shown:
+            self.btn_tur_undo.pack(side="left", padx=(8, 0), after=self.btn_tur)
+        elif not on and self._tur_undo_shown:
+            self.btn_tur_undo.pack_forget()
+        self._tur_undo_shown = bool(on)
 
     def _mine(self):
         return getattr(self, "drop_scope", None) is None or self.drop_scope.get() == "me"
@@ -1143,6 +1199,14 @@ class App(tk.Tk):
             "Ad=Bölge:x,y; … · yeni slot mob adıyla eklenir, adını buradan değiştir (ör. Uruk Tron 2li=El Morad:430,1690)")
         row(s, "Slot yarıçapı", lambda p: self._spin(p, strv("slot_radius"), 30, 1000, 6),
             "bu uzaklığa kadar aynı slot sayılır (oyun koordinatı)")
+        switch(s, "tur_auto", "Eşyaları satınca otomatik yeni tur",
+               "envanterde dolu slot azalınca ve aynı anda altın artınca / town'dayken / öldükten sonra: Drop'lar "
+               "sekmesi 'Bu tur'dan devam eder (oturum toplamı arkada kalır, parti üyeleri sıfırlanmaz) · "
+               "1 dk 'Turu geri al' · elle: 'Yeni tur' düğmesi, Telegram /tur · envanter açık olmalı")
+        row(s, "Tur için en az slot", lambda p: self._spin(p, strv("tur_min_slots"), 1, 28, 4),
+            "envanterde en az bu kadar dolu slot azalırsa satış sayılır")
+        row(s, "Town konumları", lambda p: self._entry(p, strv("town_spots"), 26),
+            "satış yapılan yerden kendiliğinden öğrenilir (Bölge:x,y; …) · boşaltabilirsin")
 
         s = sec(0, "Genie", "durunca uyar", AMBER)
         switch(s, "genie_enabled", "Genie durunca uyar", "'X has stopped using Genie' sonrası süre dolarsa")
@@ -1341,7 +1405,7 @@ class App(tk.Tk):
                       "inv_free", "inv_cols", "inv_rows", "self_hp_pct", "self_mp_pct", "weight_pct", "pots_min",
                       "stall_min", "tg_summary_min", "tg_repeat_min", "pots_eta_min", "stranger_learn_sec",
                       "stranger_repeat_min", "stranger_gap_min", "ks_drop_pct", "ks_window_min", "slot_radius",
-                      "dry_value", "dry_mult"):
+                      "dry_value", "dry_mult", "tur_min_slots"):
                 c[k] = int(str(sv[k].get()).strip().replace(".", "").replace(" ", "") or 0)
             for k in ("sched_start", "sched_stop", "tg_quiet_start", "tg_quiet_end", "tg_daily_time"):
                 v = sv[k].get().strip()
@@ -1356,7 +1420,7 @@ class App(tk.Tk):
                 c[k] = bool(v.get())
         for k in ("main_name", "hp_members", "inv_keywords", "game_title", "party_members", "spots", "tg_token", "tg_chat",
                   "pots_min_each", "pots_every", "stranger_known", "slots", "price_pr_token", "pots_price",
-                  "market_server", "market_items"):
+                  "market_server", "market_items", "town_spots"):
             c[k] = sv[k].get().strip()
         c["valuable_scope"] = sv["valuable_scope"].get()
         c["stranger_mode"] = sv["stranger_mode"].get()
@@ -1596,6 +1660,7 @@ class App(tk.Tk):
         self.btn_start.config(state="disabled")
         self.btn_stop.config(state="normal")
         self.btn_pause.config(state="normal", text="❚❚  Duraklat")
+        self.btn_tur.config(state="normal")
         self.btn_cal.config(state="disabled")
         self._running_text = None
         self._pill("● ÇALIŞIYOR", GREEN, "#10281d")
@@ -1615,6 +1680,8 @@ class App(tk.Tk):
         self.btn_start.config(state="normal")
         self.btn_stop.config(state="disabled")
         self.btn_pause.config(state="disabled", text="❚❚  Duraklat")
+        self.btn_tur.config(state="disabled")
+        self._show_tur_undo(False)
         self._pill("● HAZIR", AMBER, "#2a2112")
         self.btn_cal.config(state="normal")
         self.alarm = None
@@ -2002,6 +2069,10 @@ class App(tk.Tk):
         act = max(1, s.get("active_sec", 0))
         L.append("Tahmini kazancın: %s%s" % (core.fmt_coin(s["value_me"]),
                                               " (saatte ~%s)" % core.fmt_coin(s["value_me"] * 3600.0 / act) if act >= 300 else ""))
+        tn = s.get("tur_now") or {}
+        if s.get("turs"):                                          # 4.7
+            L.append("Bu tur (%d): %d dk · %d drop · tahmini %s" % (s.get("tur_n", 1), (time.time() - tn.get("start", time.time())) // 60,
+                                                                 tn.get("drops", 0), core.fmt_coin(tn.get("value", 0))))
         cl = core.cost_lines(s.get("pots_used"), s.get("pot_prices"), s["value_me"], act, s.get("pot_cost") or None)
         if cl:                                          # 4.6.6: masraf dökümü
             L += cl
@@ -2123,6 +2194,14 @@ class App(tk.Tk):
     def _tg_command(self, cmd, arg=""):
         """Telegram komutları (arka plan iş parçacığından): arayüzü değiştirenler ana iş parçacığına aktarılır."""
         w = self.worker
+        if cmd in ("/tur", "/yenitur"):                                  # 4.7
+            if not w:
+                return "Takip çalışmıyor."
+            if arg.strip().lower().startswith("geri"):
+                return "Son yeni tur geri alındı." if w.tracker.undo_tur() else "Geri alınacak tur yok (5 dk geçti)."
+            prev = w.tracker.new_tur("elle (Telegram)")
+            self.q.put(("ui", lambda: self._show_tur_undo(True), None))
+            return "🛒 Yeni tur başladı · önceki tur: %d drop, tahmini %s" % (prev["drops"], core.fmt_coin(prev["value"]))
         if cmd in ("/fiyat", "/fiyatlar"):                               # 4.6.4
             manual = core.parse_thresholds(self.cfg.get("pots_price", ""))
             L = ["💰 Pot / Genie fiyatları (coin)"]
@@ -2387,6 +2466,15 @@ class App(tk.Tk):
         w = self.worker
         if not w:
             return
+        if w.tracker.town_dirty:                                  # 4.7: öğrenilen town konumu
+            w.tracker.town_dirty = False
+            save_cfg_file(self.cfg)
+            v = getattr(self, "sv", {}).get("town_spots")
+            if v is not None:
+                v.set(self.cfg.get("town_spots", ""))
+        s_undo = bool(w.tracker._tur_undo and time.time() - w.tracker._tur_undo[2] <= 60)
+        if s_undo != self._tur_undo_shown:
+            self._show_tur_undo(s_undo)
         if w.tracker.slots_dirty:
             w.tracker.slots_dirty = False
             save_cfg_file(self.cfg)
@@ -2971,6 +3059,9 @@ class App(tk.Tk):
         return "valuable" if self.itemdb.valuable(label) else "normal"
 
     def _summary(self, s):
+        s = self._view(s)                                              # 4.7
+        self.big_drops.title.config(text=("Bu tur drop · tur %d" % s.get("tur_n", 1) if s.get("_tur")
+                                          else "Toplam drop").upper())
         cnt = {"valuable": 0, "normal": 0, "unknown": 0}
         mine = self._mine()
         for who, ctr in s["items"].items():
@@ -3036,6 +3127,7 @@ class App(tk.Tk):
 
     def _fill_tree(self, s):
         """Sadece veri değişince yeniden çizer; açık/kapalı düğümleri, seçimi ve kaydırmayı korur."""
+        s = self._view(s)                                              # 4.7
         self._tree_rows = {}
         t = self.tree
         opened = {t.item(i, "text"): t.item(i, "open") for i in t.get_children()}
@@ -3092,6 +3184,7 @@ class App(tk.Tk):
                 self.unk_list.insert("end", "  " + u)
 
     def _draw_charts(self, s):
+        s = self._view(s)                                              # 4.7
         if not s:
             ui.draw_bars(self.dist_canvas, [])
             ui.draw_area_chart(self.chart_canvas, [], [])

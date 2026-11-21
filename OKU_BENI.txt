@@ -1,5 +1,16 @@
-KO TAKIP v4.6.9 - kullanim
-==========================
+KO TAKIP v4.7 - kullanim
+========================
+
+4.7 YENILIKLER
+- TUR (town / satis arasi): town'a gidip esyalari satinca ekran yeni turdan devam eder. Drop'lar sekmesi
+  'Bu tur' (varsayilan) senin turun basindan beri aldigin esyalari, coini ve pot masrafini gosterir; 'Oturum'
+  hepsini. Parti uyelerinin esyalari sifirlanmaz. Oturum toplami arkada aynen kalir (rapor, gecmis, analiz).
+- OTOMATIK: envanterde en az 3 dolu slot azalinca VE ayni anda altin artinca (satis) ya da town'dayken /
+  slottan uzaktayken / oldukten sonra yeni tur baslar; Telegram'a bildirim gider ('Yeni tur · onceki tur 45 dk:
+  31 drop, tahmini 2,1M · satista altin +1,9M'). Kanit yoksa (esyalari baska cantaya tasidin) baslamaz.
+  Satisin yapildigi yer 'Town konumlari'na kendiliginden ogrenilir. Envanter acik olmali.
+- ELLE: 'Yeni tur' dugmesi, Telegram /tur. Yanlis baslarsa 1 dk 'Turu geri al' (Telegram: /tur geri, 5 dk).
+- Raporda 'Turlar' bolumu: her turun suresi, drop'u, tahmini degeri ve satistaki altin artisi.
 
 4.6.9
 - PARTI CAN UYARISI TEK SEFER: parti uyesinin adi her karede farkli okunabiliyordu ('SamGG' / 'iSemGG') ve
