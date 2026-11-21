@@ -1587,6 +1587,7 @@ class Tracker(object):
                 "solo": not self.party_known(),
                 "drops": [d for d in self.drop_log if not self.itemdb.junk(d[2])][-800:],
                 "drops_30": sum(1 for d in self.drop_log if d[0] >= time.time() - 1800 and not self.itemdb.junk(d[2])),
+                "coins_30": sum(c for t, c in self.coin_log if t >= time.time() - 1800),          # 4.7: coin hızı kartı
                 "hourly": self._hourly(prices),
                 "gold_start": self.gold["start"], "gold_now": self.gold["now"],
                 "gold_net": (self.gold["now"] - self.gold["start"]) if self.gold["start"] is not None else None,

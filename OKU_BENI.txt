@@ -5,6 +5,8 @@ KO TAKIP v4.7.1 - kullanim
 - PARTI CAN UYARISI: Ayarlar > 'Parti uyeleri' yaziliysa can uyarilari yalniz bu adlari kullanir: bozuk okunan
   ad en yakinina baglanir ('iSemGG' / 'mGG' / '54mGG' -> SamGG), benzemeyen ad 'Uye N' olur, yeni kisi
   uydurulmaz. Ayni kisiye 3 dk icinde ikinci uyari gitmez; 'duzeldi' icin can 10 sn esigin ustunde kalmali.
+- COIN HIZI KARTI: Drop'lar sekmesinde ayri kart: yalniz 'Picked up X Coins' satirlarindan saatlik coin
+  (esya ve parti payi haric), toplam coin ve son 30 dk'nin hizi. 'Bu tur' gorunumunde turun coini ve suresiyle.
 
 4.7 YENILIKLER
 - TUR (town / satis arasi): town'a gidip esyalari satinca ekran yeni turdan devam eder. Drop'lar sekmesi
