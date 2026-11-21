@@ -5,6 +5,9 @@ KO TAKIP v4.7.3 - kullanim
 - ESYA ADI DUZELTMESI: listede olmayan 'Blessed Reduce Scroll' %82 benzerlikle 'Blessed Upgrade Scroll' sayiliyor
   ve yanlis 'degerli drop' uyarisi geliyordu. Cok kelimeli adlarda kelime kelime de bakilir: bir kelime
   tamamen farkliysa (Reduce / Upgrade) ayni esya sayilmaz; OCR bozuklari ('B1essed Upgrade Scrol') yine eslesir.
+- GUNCEL PAZAR VERISI: program acilinca (~10 sn sonra) ve her 'Baslat'ta pazardan guncel fiyat cekilir (6 saati
+  beklemeden); Baslat'tan sonraki 2 dk icinde gelen veri o takibe uygulanir. Degerli esyalarin listedeki fiyatini
+  silebilirsin (fiyat pazardan gelir); bu silme ortak listeye fiyat PR'i olarak GONDERILMEZ.
 
 4.7.2
 - CIFT SAYMA DUZELTMESI: log kutusu kaymamisken (ust uste ayni gorunen iki kare) okuyucu bazen kutunun 24 satir
