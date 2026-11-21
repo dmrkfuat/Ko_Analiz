@@ -604,15 +604,18 @@ class App(tk.Tk):
         self.drop_filter, self.drop_view = "all", tk.StringVar(value="group")
         top = tk.Frame(f, bg=BG)
         top.pack(fill="x", padx=16, pady=(14, 0))
-        for i in range(4):
+        for i in range(5):
             top.grid_columnconfigure(i, weight=1, uniform="big")
         self.big_drops = ui.BigStat(top, "Toplam drop", FG, bar=True)
         self.big_value = ui.BigStat(top, "Tahmini kazancın", GOLD)
         self.big_rate = ui.BigStat(top, "Tahmini hız", GREEN)
+        self.big_coin = ui.BigStat(top, "Coin hızı", GOLD)          # 4.7: yalnız 'Picked up X Coins'
+        self.big_coin.sub.config(justify="left")
         self.big_last = ui.BigStat(top, "Son drop", BLUE)
         self.big_last.value.config(font=ui.font(18, "bold", num=True))
         self.big_last.sub.config(justify="left")                 # 4.6.9: kişi başına bir satır
-        for i, w in enumerate((self.big_drops, self.big_value, self.big_rate, self.big_last)):
+        self.big_rate.sub.config(justify="left")                 # 4.7: coin hızı ayrı satırda
+        for i, w in enumerate((self.big_drops, self.big_value, self.big_rate, self.big_coin, self.big_last)):
             w.grid(row=0, column=i, sticky="nsew", padx=(0 if i == 0 else 10, 0))
 
         flt = tk.Frame(f, bg=BG)
@@ -1188,7 +1191,8 @@ class App(tk.Tk):
         row(s, "Karakter adı", lambda p: self._entry(p, strv("main_name"), 18), "boş = sol üstten okunur")
         row(s, "Normal parti sayısı", lambda p: self._spin(p, strv("ref_party"), 0, 8), "0 = otomatik")
         row(s, "Parti üyeleri", lambda p: self._entry(p, strv("party_members"), 26),
-            "virgülle ayır; bozuk okunan adlar bunlara bağlanır")
+            "virgülle ayır; bozuk okunan adlar bunlara bağlanır · 4.7.1: yazılıysa can uyarıları yalnız bu adları "
+            "kullanır ('iSemGG' → SamGG), benzemeyen ad 'Üye N' olur")
         row(s, "Spot listesi", lambda p: self._entry(p, strv("spots"), 26),
             "üstteki Spot kutusunun seçenekleri; virgülle ayır, silmek için buradan çıkar")
         switch(s, "spot_auto", "Slotu otomatik algıla",
@@ -3092,8 +3096,14 @@ class App(tk.Tk):
             if pot and mine:                            # 4.6: pot masrafı düşülmüş net hız
                 sub = "net ~%s / sa (pot düşülmüş)  ·  %s" % (core.fmt_coin((s["value_me"] - pot) * 3600.0 / act), sub)
             self.big_rate.set("~%s" % core.fmt_coin(val * 3600.0 / act), "/ saat", sub)
+            # 4.7: yalnız topladığın coin ('Picked up X Coins'): eşya ve parti payı hariç
+            c30 = s.get("coins_30")
+            self.big_coin.set("~%s" % core.fmt_coin(s["coins"] * 3600.0 / act), "/ saat",
+                              "toplam %s coin%s" % (core.fmt_coin(s["coins"]),
+                                                   ("\n" + "son 30 dk: ~%s / sa" % core.fmt_coin(c30 * 2)) if c30 is not None and act >= 1800 else ""))
         else:
             self.big_rate.set("—", "", "2 dakika sonra hesaplanır")
+            self.big_coin.set("—", "", "toplam %s coin" % core.fmt_coin(s.get("coins", 0)))
         dr = list(s.get("drops") or [])          # 4.6.9: kart 'Kişi' seçiminden bağımsız: partideki herkes
         if dr:
             t, who, label = dr[-1]

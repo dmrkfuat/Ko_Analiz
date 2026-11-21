@@ -6,7 +6,7 @@ import os, re, sys, json, time, difflib, datetime, html, collections, threading
 import numpy as np
 import cv2
 
-VERSION = "4.7"
+VERSION = "4.7.1"
 FROZEN = getattr(sys, "frozen", False)
 # Ayarlar, raporlar, geçmiş: exe'nin / betiğin yanında. Gömülü dosyalar (Tesseract): exe'nin içinde.
 APP_DIR = os.path.dirname(os.path.abspath(sys.executable if FROZEN else __file__))
@@ -611,6 +611,20 @@ class Clusters(object):
             return self.fixed[key]
         c = self.spell.get(key)
         return c.most_common(1)[0][0] if c else key
+
+
+def match_manual(raw, manual, min_ratio=0.5, margin=0.1):
+    """4.7.1: OCR'lı adı ayarlardaki 'Parti üyeleri'nden en yakınına bağlar ('iSemGG' / 'mGG' / 'Sam6G' -> 'SamGG').
+    Yeterince benzemiyorsa ya da iki aday birbirine çok yakınsa None (yeni kişi uydurulmaz)."""
+    nm = _ds(_clean_name(raw or ""))
+    if len(nm) < 2 or not manual:
+        return None
+    sc = sorted(((_ratio(nm, _ds(m)), m) for m in manual), reverse=True)
+    b1 = sc[0][0]
+    b2 = sc[1][0] if len(sc) > 1 else 0.0
+    if b1 >= 0.85 or (b1 >= min_ratio and b1 - b2 >= margin):
+        return sc[0][1]
+    return None
 
 
 class NameBook(object):
