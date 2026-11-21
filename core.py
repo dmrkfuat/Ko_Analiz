@@ -6,7 +6,7 @@ import os, re, sys, json, time, difflib, datetime, html, collections, threading
 import numpy as np
 import cv2
 
-VERSION = "4.7.2"
+VERSION = "4.7.3"
 FROZEN = getattr(sys, "frozen", False)
 # Ayarlar, raporlar, geçmiş: exe'nin / betiğin yanında. Gömülü dosyalar (Tesseract): exe'nin içinde.
 APP_DIR = os.path.dirname(os.path.abspath(sys.executable if FROZEN else __file__))
@@ -741,6 +741,12 @@ class NameBook(object):
         return (self.party if ns == "p" else self.other).display(k)
 
 
+def _words(name):
+    """'Blessed Upgrade Scroll' / 'BlessedUpgradeScroll' -> ['blessed', 'upgrade', 'scroll'] (sade harf / rakam)."""
+    n = re.sub(r"(?<=[a-z])(?=[A-Z])", " ", name or "")
+    return [w for w in (re.sub(r"[^a-z0-9]", "", x.lower()) for x in re.split(r"[\s_]+", n)) if w]
+
+
 class ItemBook(object):
     """Eşya adları: bilinen listeye (ad + takma adlar) benzerse oraya bağlanır;
     bilinmeyen adlar kendi aralarında kümelenir (OCR varyantları tek satırda toplanır)."""
@@ -751,19 +757,36 @@ class ItemBook(object):
 
     def set_vocab(self, vocab):
         self.vds = []
+        self.vwords = {}
         for v in vocab:
             m, c = (v, v) if isinstance(v, str) else v
             d = _ds(m)
             if d:
                 self.vds.append((d, c))
+                self.vwords[d] = _words(m)
+
+    def _words_ok(self, raw_words, vd):
+        """4.7.3: çok kelimeli adlarda kelime kelime de bak: OCR bir kelimenin birkaç harfini bozar ('Scrol',
+        'B1essed') ama onu bambaşka bir kelimeye çevirmez. 'Blessed Reduce Scroll' %82 benzerlikle 'Blessed
+        Upgrade Scroll' sayılıyordu (ve değerli drop uyarısı veriyordu)."""
+        vw = self.vwords.get(vd) or []
+        if len(raw_words) < 2 or len(raw_words) != len(vw):
+            return True
+        for a, b in zip(raw_words, vw):
+            if min(len(a), len(b)) >= 4 and _ratio(a, b) < 0.5:
+                return False
+        return True
 
     def match_vocab(self, raw):
         d = _ds(raw)
         if len(d) < 3 or not self.vds:
             return None
         best = {}
+        rw = _words(raw)
         for vd, c in self.vds:
             r = _ratio(d, vd)
+            if r >= 0.72 and not self._words_ok(rw, vd):
+                r = 0.0
             if r > best.get(c, 0):
                 best[c] = r
         sc = sorted(best.items(), key=lambda x: -x[1])
