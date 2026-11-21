@@ -612,6 +612,7 @@ class App(tk.Tk):
         self.big_last = ui.BigStat(top, "Son drop", BLUE)
         self.big_last.value.config(font=ui.font(18, "bold", num=True))
         self.big_last.sub.config(justify="left")                 # 4.6.9: kişi başına bir satır
+        self.big_rate.sub.config(justify="left")                 # 4.7: coin hızı ayrı satırda
         for i, w in enumerate((self.big_drops, self.big_value, self.big_rate, self.big_last)):
             w.grid(row=0, column=i, sticky="nsew", padx=(0 if i == 0 else 10, 0))
 
@@ -3091,6 +3092,8 @@ class App(tk.Tk):
                    else "Altın okunmuyor (envanter açık olmalı)")
             if pot and mine:                            # 4.6: pot masrafı düşülmüş net hız
                 sub = "net ~%s / sa (pot düşülmüş)  ·  %s" % (core.fmt_coin((s["value_me"] - pot) * 3600.0 / act), sub)
+            # 4.7: yalnız 'Picked up X Coins' satırlarından saatlik coin (eşya / parti payı hariç)
+            sub = "Coin hızı: ~%s / sa (yalnız topladığın coin)\n%s" % (core.fmt_coin(s["coins"] * 3600.0 / act), sub)
             self.big_rate.set("~%s" % core.fmt_coin(val * 3600.0 / act), "/ saat", sub)
         else:
             self.big_rate.set("—", "", "2 dakika sonra hesaplanır")
