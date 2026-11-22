@@ -2991,8 +2991,12 @@ class App(tk.Tk):
             with open(ps1, "w", encoding="utf-8-sig") as f:
                 f.write(text)
             flags = 0x00000200 | 0x08000000     # NEW_PROCESS_GROUP | NO_WINDOW (DETACHED_PROCESS ile PowerShell açılmıyor)
+            # PyInstaller tek dosya: yeniden açılan exe bu sürecin _PYI_* değişkenlerini devralırsa kapanmış eski
+            # sürümün geçici klasörünü arar ve 'Error' penceresi verir -> temiz ortam
+            env = {k: v for k, v in os.environ.items() if not k.upper().startswith(("_PYI_", "_MEIPASS"))}
+            env["PYINSTALLER_RESET_ENVIRONMENT"] = "1"
             subprocess.Popen(["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-WindowStyle", "Hidden",
-                              "-File", ps1], creationflags=flags, close_fds=True)
+                              "-File", ps1], creationflags=flags, close_fds=True, env=env)
         except Exception:
             log_error("güncelleme", traceback.format_exc())
             messagebox.showerror("KO Takip", "Güncelleme başlatılamadı (hata_kaydi.txt).")
