@@ -4,7 +4,7 @@ Knight Online için **ekran okuyan** drop / uyarı takipçisi (Windows).
 Oyun penceresini Windows Graphics Capture ile okur, yazıları Tesseract OCR ile çözer.
 **Oyuna dokunmaz:** belleğe erişmez, tuşa basmaz, paket göndermez; yalnızca ekrana bakar.
 
-Sürüm: **4.7.3**
+Sürüm: **4.7.4**
 
 ## Neler yapar?
 
@@ -22,8 +22,8 @@ Sürüm: **4.7.3**
 
 **Uyarılar** (ses + ekran + isteğe bağlı Telegram, olay anının ekran görüntüsüyle)
 - Karakter öldü, bağlantı koptu (DC), oyun penceresi kapandı.
-- Parti kişi sayısı azaldı, parti üyesinin canı düştü.
-- Kendi canın / manan düştü, ağırlık doldu, envanter doldu.
+- Parti kişi sayısı azaldı (üyelerin can barları Parti sekmesinde gösterilir; can uyarısı yok).
+- Manan düştü, ağırlık doldu, envanter doldu.
 - Pot azaldı: `potlar/` klasöründeki simgeler envanterde **kendiliğinden bulunur**, adetleri okunur; pot başına eşik (varsayılan: yalnızca 1920 MP / 720 HP ile Wolf ve Genie uyarır). Hazır simgeler: 1920 MP, 1920 MP DC (satın alınan, mor), 720 HP, 480 MP, Wolf, Genie, Genie Hammer (Wolf ve Genie için kalan süre = adet × kullanım süresi). Toplam eşik: `1920 MP+1920 MP DC=20` iki potun toplamı 20'nin altına inince uyarır.
 - **Bitiş tahmini:** potlar ne kadar yeter, envanter / ağırlık ne zaman dolar; pot bitmeden önce uyarı.
 - Genie durdu, X dakikadır kazanç yok (takılma), değerli drop düştü.
@@ -35,7 +35,7 @@ Sürüm: **4.7.3**
 - Uyarılar ve değerli drop'lar ekran görüntüsüyle gelir.
 - Saatlik özet, takip bitince özet; ikisinde ve `/durum`'da masraf dökümü (Genie 2 × 421K = 842K …, toplam masraf, net kazanç).
 - Gün sonu özeti ve pazartesi haftalık grafikli özet (program o saatte kapalıysa açılınca gelir).
-- Sessiz saatler: bu aralıkta sadece kritik uyarılar (ölüm, DC, oyun kapanması, kendi canın) sesli gelir.
+- Sessiz saatler: bu aralıkta sadece kritik uyarılar (ölüm, DC, oyun kapanması) sesli gelir.
 - Süren kritik uyarı için hatırlatma.
 - Komutlar: `/durum` `/goruntu` (`/ss`, takip kapalıyken de) `/pot` `/yakin` `/tanidik Ad` `/ozet` `/gun` `/dun` `/hafta` `/fiyat` `/rapor` `/duraklat` `/devam` `/yardim`.
 

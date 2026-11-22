@@ -122,6 +122,7 @@ class Tracker(object):
             self.party_hp = []
             self._hp_low = {}                  # 4.6.9: parti listesindeki SIRA (slot) -> canın düştüğü an
             self._hp_alarmed = set()           # 4.6.9: uyarısı verilmiş slotlar
+            self._unk_names = {}               # 4.7.4: tanınmayan ad -> {"n", "items"} (2. görülüşte üye sayılır)
             self._hp_name = {}                 # slot -> son düzgün okunan ad
             self._hp_seen = {}                 # slot -> son görüldüğü an
             self._hp_ok_since = {}             # 4.7.1: slot -> canın eşiğin üstüne çıktığı an (10 sn sürmeli)
@@ -449,10 +450,15 @@ class Tracker(object):
                             return
                     self.pending.append((now, ik))
             elif kind == "item":
-                nk = self.names.resolve(p[1], party_only=self.party_known())
+                pk = self.party_known()
+                nk = self.names.resolve(p[1], party_only=pk, create=not pk)
                 ik = self.itemsb.resolve(p[2])
-                if nk is None or ik is None:
+                if ik is None:
                     return
+                if nk is None:
+                    nk = self._unknown_member(p[1], ik)
+                    if nk is None:
+                        return
                 self._add_item(nk, ik)
                 for i, (_t, pk) in enumerate(self.pending):     # aynı eşyanın 'Picked up' satırı
                     if pk == ik:
@@ -460,6 +466,29 @@ class Tracker(object):
                         break
                 else:
                     self.recent_got.append((time.time(), ik))
+
+    def _unknown_member(self, raw, ik):
+        """4.7.4: partideyken drop satırında tanınmayan ad. Bozuk okunan satırların adı ('yvemos', 'egisimen') tek
+        seferliktir; gerçek yeni üye (tabloda / ayarda yok, ör. SilentBoss) tekrar tekrar görünür. Aynı ad 2. kez
+        görülünce parti üyesi sayılır ve ilk drop'u da yazılır; tek görülenler sayılmaz."""
+        nm = core._clean_name(raw)
+        if len(nm) < 4:
+            return None
+        d = core._ds(nm)
+        key = next((k for k in self._unk_names if core._ratio(d, core._ds(k)) >= 0.85), None)
+        rec = self._unk_names.setdefault(key or nm, {"n": 0, "items": []})
+        rec["n"] += 1
+        if rec["n"] < 2:
+            rec["items"].append(ik)
+            return None
+        self._unk_names.pop(key or nm, None)
+        k = self.names.party.add(nm)
+        self.names.trusted.add(k)
+        nk = ("p", k)
+        for it in rec["items"]:
+            self._add_item(nk, it)
+        self.log("parti", "Partide yeni ad: %s (tabloda / ayarda yok; 'Parti üyeleri'ne ekleyebilirsin)" % nm)
+        return nk
 
     def _flush_pending(self, now):
         """'Picked up X' satırının ardından '<ad> got X' gelmediyse (partisiz oyun) eşyayı sana yazar."""
@@ -758,13 +787,7 @@ class Tracker(object):
             mp = v[1] if len(v) > 1 else None
             self.self_st = {"hp": hp, "mp": mp, "t": time.time()}
             self.version += 1
-            thr = int(self.cfg.get("self_hp_pct", 30) or 0)
-            if thr:
-                pct = 100.0 * hp[0] / hp[1]
-                self._low_alarm("self_hp", pct < thr, pct >= thr + 10, "kendi_can",
-                                "CANIN DÜŞÜK: %%%d (%d/%d)" % (pct, hp[0], hp[1]) if hp[0] else
-                                "CANIN 0 (%d/%d) — ölmüş olabilirsin" % hp,
-                                "Canın düzeldi (%%%d)" % pct)
+            # 4.7.4: kendi can eşiği uyarısı kaldırıldı (kullanıcı isteği); can okunup gösterilmeye devam eder
             mthr = int(self.cfg.get("self_mp_pct", 0) or 0)
             if mthr and mp:
                 pct = 100.0 * mp[0] / mp[1]
@@ -1250,10 +1273,6 @@ class Tracker(object):
             return todo
 
     # --------------------------------------------------- parti can barları
-    def _hp_watch(self, who):
-        only = [x.strip() for x in (self.cfg.get("hp_members") or "").split(",") if x.strip()]
-        return not only or any(core._ratio(core._ds(who), core._ds(o)) >= 0.8 for o in only)
-
     def process_party_hp(self, frame):
         if not self.on("hp_enabled") or not self.party_known():
             with self.lock:
@@ -1265,8 +1284,6 @@ class Tracker(object):
         slots = self.hp.analyze(frame, max_slots)
         names = self.hp.read_names(frame, slots)
         now = time.time()
-        thr = int(self.cfg.get("hp_threshold", 30))
-        secs = float(self.cfg.get("hp_seconds", 3))
         with self.lock:
             # 4.6.9: uyarı durumu adla değil parti listesindeki SIRAYLA (slot) tutulur. Ad her karede farklı okunabiliyor
             # ('SamGG' / 'iSemGG'): eskiden her yeni yazım ayrı kişi sayılıp ölen üye için peş peşe uyarı geliyordu.
@@ -1285,7 +1302,7 @@ class Tracker(object):
                         self._hp_name[slot] = m
                     who = self._hp_name.get(slot) or "Üye %d" % (slot + 1)
                 else:
-                    nk = self.names.resolve(raw, party_only=True) if raw else None
+                    nk = self.names.resolve(raw, party_only=True, create=False) if raw else None
                     if not s.get("bar", True) and (nk is None or nk[0] != "p"):
                         continue                    # boş bar + partide olmayan ad: oyun dünyası, sayma
                     if nk is not None and nk[0] == "p":
@@ -1295,37 +1312,15 @@ class Tracker(object):
                         who = self._hp_name.get(slot) or (self.names.display(nk) if nk else "Üye %d" % (slot + 1))
                 self._hp_seen[slot] = now
                 pct = int(round(s["pct"]))
-                watched = self._hp_watch(who)
-                members.append({"name": who, "pct": pct, "watched": watched, "low": slot in self._hp_alarmed})
-                if not watched:
-                    self._hp_low.pop(slot, None)
-                    self._hp_alarmed.discard(slot)
-                    continue
-                if pct < thr:
-                    self._hp_ok_since.pop(slot, None)
-                    since = self._hp_low.setdefault(slot, now)
-                    if now - since >= secs and slot not in self._hp_alarmed:
-                        self._hp_alarmed.add(slot)
-                        # 4.7.1: aynı kişiye 3 dk içinde ikinci uyarı gitmez (okuma gidip gelse de)
-                        if now - self._hp_last_alarm.get(who, 0) >= 180:
-                            self._hp_last_alarm[who] = now
-                            msg = "%s: can barı boş (ölmüş olabilir)" % who if pct <= 1 else "%s canı %%%d (eşik %%%d)" % (who, pct, thr)
-                            self.log("can", msg, "alarm")
-                elif pct >= thr + 5:
-                    self._hp_low.pop(slot, None)
-                    if slot in self._hp_alarmed:
-                        ok0 = self._hp_ok_since.setdefault(slot, now)
-                        if now - ok0 >= 10:             # 4.7.1: 10 sn düzgün kalırsa düzeldi say
-                            self._hp_alarmed.discard(slot)
-                            self._hp_ok_since.pop(slot, None)
-                            self.log("can", "%s canı düzeldi (%%%d)" % (who, pct))
+                members.append({"name": who, "pct": pct, "watched": True, "low": False})
+                # 4.7.4: parti can eşiği uyarısı kaldırıldı (kullanıcı isteği); barlar yalnız Parti sekmesinde gösterilir
             for slot in list(self._hp_seen):
                 if now - self._hp_seen[slot] > 30:          # 30 sn'dir görünmeyen slot (parti küçüldü)
                     self._hp_seen.pop(slot, None)
                     self._hp_low.pop(slot, None)
                     self._hp_alarmed.discard(slot)
             self.party_hp = members
-            self.state["hp"] = bool(self._hp_alarmed)
+            self.state["hp"] = False
             self.version += 1
 
     # ------------------------------------------------------------ parti
@@ -1526,8 +1521,7 @@ class Tracker(object):
         m = [("dc", "alarm_dc", "Bağlantı koptu"), ("dead", "alarm_dead", "Karakter öldü"),
              ("party_low", "alarm_party", "Parti azaldı"), ("game", "alarm_game", "Oyun penceresi kapalı"),
              ("genie", "genie_enabled", "Genie kapalı"), ("inv", "inv_enabled", "Envanter dolu"),
-             ("hp", "hp_enabled", "Parti üyesinin canı düşük"),
-             ("stall", "stall_enabled", "Kazanç yok (takılma)"), ("self_hp", "self_enabled", "Canın düşük"),
+             ("stall", "stall_enabled", "Kazanç yok (takılma)"),
              ("self_mp", "self_enabled", "Mana az"), ("weight", "weight_enabled", "Ağırlık dolu"),
              ("pot", "pots_enabled", "Pot azaldı"), ("ks", "stranger_enabled", "KS olabilir (kazanç düştü)")]
         with self.lock:

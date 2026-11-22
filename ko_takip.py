@@ -1220,10 +1220,7 @@ class App(tk.Tk):
         switch(s, "genie_party", "Parti üyelerinin Genie'sini de izle")
 
         s = sec(0, "Parti sağlığı", "can barı eşiği", ui.RED)
-        switch(s, "hp_enabled", "Can düşünce uyar", "sadece partideyken çalışır")
-        row(s, "Can eşiği (%)", lambda p: self._spin(p, strv("hp_threshold"), 1, 99), "bu yüzdenin altına inince")
-        row(s, "En az süre (sn)", lambda p: self._spin(p, strv("hp_seconds"), 0, 120), "bu kadar süre düşük kalırsa")
-        row(s, "Sadece şu üyeler", lambda p: self._entry(p, strv("hp_members"), 22), "virgülle, boş = herkes")
+        switch(s, "hp_enabled", "Parti can barlarını oku", "Parti sekmesinde gösterilir · 4.7.4: can uyarısı yok")
 
         s = sec(0, "Envanter ve altın", "envanter penceresi açık kalmalı", ui.BLUE)
         switch(s, "inv_enabled", "Envanter dolunca uyar", "dolu slotlar piksel ölçülerek sayılır")
@@ -1235,7 +1232,6 @@ class App(tk.Tk):
 
         s = sec(0, "Karakter durumu", "kendi canın, manan, ağırlık ve pot", ui.RED)
         switch(s, "self_enabled", "Kendi can / manamı oku", "sol üstteki barlar ('Bölgeleri Ayarla' 9. adım)")
-        row(s, "Can eşiği (%)", lambda p: self._spin(p, strv("self_hp_pct"), 0, 99), "altına inince uyar · 0 = kapalı")
         row(s, "Mana eşiği (%)", lambda p: self._spin(p, strv("self_mp_pct"), 0, 99), "0 = kapalı")
         switch(s, "weight_enabled", "Ağırlık dolunca uyar", "envanter açık olmalı (10. adım)")
         row(s, "Ağırlık eşiği (%)", lambda p: self._spin(p, strv("weight_pct"), 50, 100), "bu yüzdeye gelince")
@@ -1407,8 +1403,8 @@ class App(tk.Tk):
     def _settings_save(self):
         c, sv = dict(self.cfg), self.sv
         try:
-            for k in ("ref_party", "genie_minutes", "hp_threshold", "hp_seconds", "stop_after_h", "fps",
-                      "inv_free", "inv_cols", "inv_rows", "self_hp_pct", "self_mp_pct", "weight_pct", "pots_min",
+            for k in ("ref_party", "genie_minutes", "stop_after_h", "fps",
+                      "inv_free", "inv_cols", "inv_rows", "self_mp_pct", "weight_pct", "pots_min",
                       "stall_min", "tg_summary_min", "tg_repeat_min", "pots_eta_min", "stranger_learn_sec",
                       "stranger_repeat_min", "stranger_gap_min", "ks_drop_pct", "ks_window_min", "slot_radius",
                       "dry_value", "dry_mult", "tur_min_slots"):
@@ -1424,7 +1420,7 @@ class App(tk.Tk):
         for k, v in sv.items():
             if isinstance(v, tk.BooleanVar):
                 c[k] = bool(v.get())
-        for k in ("main_name", "hp_members", "inv_keywords", "game_title", "party_members", "spots", "tg_token", "tg_chat",
+        for k in ("main_name", "inv_keywords", "game_title", "party_members", "spots", "tg_token", "tg_chat",
                   "pots_min_each", "pots_every", "stranger_known", "slots", "price_pr_token", "pots_price",
                   "market_server", "market_items", "town_spots"):
             c[k] = sv[k].get().strip()
@@ -3238,18 +3234,13 @@ class App(tk.Tk):
         if not members and not (s and s.get("solo")):
             cv.create_text(16, 20, anchor="w", fill=MUTED, font=ui.font(10),
                            text="Can barları okunmuyor. Takibi başlat; okunmazsa 'Parti paneli' bölgesini ayarla / Test Et.")
-        thr = int(self.cfg.get("hp_threshold", 30))
         y = 16
         bx0, bx1 = 220, W - 80
         for m in members:
-            color = GREEN if m["pct"] >= 60 else (AMBER if m["pct"] >= thr else BAD)
-            if m.get("low"):
-                color = BAD
+            color = GREEN if m["pct"] >= 60 else (AMBER if m["pct"] >= 30 else BAD)     # 4.7.4: yalnız renk, uyarı yok
             cv.create_text(16, y + 11, anchor="w", fill=FG if m["watched"] else MUTED, text=m["name"], font=ui.font(11, "bold"))
             cv.create_rectangle(bx0, y, bx1, y + 22, fill=ui.PANEL2, outline="")
             cv.create_rectangle(bx0, y, bx0 + (bx1 - bx0) * m["pct"] / 100.0, y + 22, fill=color, outline="")
-            tx = bx0 + (bx1 - bx0) * thr / 100.0
-            cv.create_line(tx, y - 3, tx, y + 25, fill=MUTED, dash=(2, 2))
             cv.create_text(bx1 + 12, y + 11, anchor="w", fill=FG, text="%%%d" % m["pct"], font=ui.font(11, "bold", num=True))
             y += 38
         gs = (s or {}).get("genie") or {}
@@ -3269,7 +3260,7 @@ class App(tk.Tk):
                 cv.create_text(bx0, y, anchor="w", fill=col, text=txt, font=ui.font(10, "bold"))
                 y += 24
         cv.create_text(16, max(y + 16, cv.winfo_height() - 14), anchor="w", fill=MUTED, font=ui.font(9),
-                       text="Kesik çizgi: uyarı eşiği (%%%d) · Ayarlar → Parti sağlığı" % thr)
+                       text="Can barları yalnız gösterim içindir (4.7.4: can uyarısı yok) · Ayarlar → Parti sağlığı")
 
     def _overlap_region(self):
         try:
