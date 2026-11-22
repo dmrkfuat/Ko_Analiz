@@ -135,6 +135,7 @@ DEFAULT_CONFIG = {
     "status_file": True, "save_lines": False, "tray_enabled": True, "autostart": False,
     "debug_record": True,   # oturumun ilk ~5 dk'sında mesaj kutusu karelerini Raporlar\teshis_log'a kaydet
     "sched_start": "", "sched_stop": "", "stop_after_h": 0,
+    "report_min_min": 15,          # 4.8: bundan kısa (dk) takipte rapor / geçmiş kaydı / Telegram bitiş özeti oluşmaz
     "spot": "",
     "spots": "",            # kayıtlı spot adları, virgülle
 }
@@ -239,6 +240,7 @@ def load_config(path):
     cfg["inv_cols"] = max(1, min(12, cfg["inv_cols"]))
     cfg["inv_rows"] = max(1, min(10, cfg["inv_rows"]))
     cfg["stop_after_h"] = max(0, min(48, cfg["stop_after_h"]))
+    cfg["report_min_min"] = max(0, min(240, cfg["report_min_min"]))
     if cfg["valuable_scope"] not in ("all", "me"):
         cfg["valuable_scope"] = "all"
     for k in ("sched_start", "sched_stop", "tg_quiet_start", "tg_quiet_end"):

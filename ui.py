@@ -148,6 +148,8 @@ class StatCard(tk.Frame):
         self.value.pack(fill="x")
         self.inner = inner
         self.sub = None
+        # 4.8: uzun alt satır (parti oyuncuları, son droplar) kart genişliğinde alt satıra geçsin
+        inner.bind("<Configure>", lambda e: self.sub is not None and self.sub.config(wraplength=max(120, e.width - 4)))
 
     def set(self, text, color=FG, sub=None):
         self.value.config(text=text, fg=color)
@@ -155,7 +157,8 @@ class StatCard(tk.Frame):
         self.stripe.config(bg=color if color not in (FG, MUTED) else LINE)
         if sub is not None:                     # 4.2: değerin altında küçük, soluk ikinci satır
             if self.sub is None:
-                self.sub = tk.Label(self.inner, text="", bg=PANEL, fg=MUTED, font=font(9, num=True), anchor="w")
+                self.sub = tk.Label(self.inner, text="", bg=PANEL, fg=MUTED, font=font(9, num=True), anchor="w",
+                                    justify="left", wraplength=max(120, self.inner.winfo_width() - 4))
                 self.sub.pack(fill="x")
             self.sub.config(text=sub)
 

@@ -684,6 +684,14 @@ class Tracker(object):
         value = coins + sum(c * prices.get(i, 0) for i, c in items.items())
         return {"start": self.tur_start, "end": None, "drops": sum(items.values()), "value": value, "coins": coins}
 
+    def _party_names(self, main):
+        """4.8: partideki oyuncular (sen hariç): Party War Board'dan okunanlar, yoksa 'Parti üyeleri' ayarı."""
+        if not self.party_known():
+            return []
+        if self.party_keys:
+            return [self.names.display(("p", k)) for k in self.party_keys]
+        return [n for n in (self.names.manual or []) if not core.same_player(n, main)]
+
     def _prices(self):
         """Kazanç hesabında kullanılan birim değerler. 4.8: 'kazanca dahil değil' işaretli eşyalar girmez."""
         db = self.itemdb
@@ -1509,6 +1517,8 @@ class Tracker(object):
                 "version": self.version, "main": main, "coins": self.coins,
                 "coin_lines": self.coin_lines, "coin_bad": self.coin_bad,
                 "items": items, "unknown": unknown, "prices": prices,
+                "party_names": self._party_names(main),                # 4.8: Ana ekrandaki Parti kartı
+                "coin_recent": list(self.coin_log)[-40:],              # 4.8: canlı olaylarda 'Picked up X Coins'
                 "noearn": sorted(n for n, v in self.itemdb.items.items() if v.get("noearn")),
                 "value": value, "value_total": sum(value.values()) + unnamed * self.coins_shared,
                 "value_me": value.get(main, 0),

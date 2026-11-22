@@ -2,9 +2,14 @@ KO TAKIP v4.8.0 - kullanim
 ==========================
 
 4.8.0
-- ANA EKRAN: ilk sekme 'Ana ekran'. Solda 11 kucuk kart (Baglanti, Karakter, Parti, Genie, Coin / altin net,
-  Tahmini / saat, Kesilen mob, Envanter, Can / mana, Potlar, Agirlik), sagda ekranin 1/3'unde canli olay akisi
-  (en yeni ustte; cift tik: o anin ekran goruntusu). 'Okuma kaynagi' alttaki cubukta yazar.
+- ANA EKRAN: ilk sekme 'Ana ekran'. Solda kucuk kartlar (Baglanti, Karakter, Parti, Genie, Tahmini kazanc,
+  Tahmini / saat, Coin / altin net, Kesilen mob, Envanter, Agirlik, Can / mana, Potlar, Son drop), sagda ekranin
+  1/3'unde canli olay akisi (en yeni ustte; 'Picked up X Coins' satirlari da akar; cift tik: o anin ekran
+  goruntusu). Parti kartinda partideki oyuncularin adlari (Party War Board'dan, yoksa 'Parti uyeleri' ayarindan).
+  Potlar kartinda envanterde olmayan pot 0 yazar (Telegram /pot da). 'Okuma kaynagi' alttaki cubukta yazar.
+- 15 DK'DAN KISA TAKIP RAPOR OLUSTURMAZ: Durdur'da takip 15 dk'dan kisaysa rapor dosyasi, Gecmis kaydi ve
+  Telegram bitis ozeti olusmaz (Ayarlar > Zamanlayici > 'En kisa rapor (dk)', 0 = hep). Slot degisen uzun
+  takipte 15 dk'dan kisa slot parcasi yanindaki slota katilir (coin / esya kaybolmaz).
 - SEKMELER TAM EKRAN: Drop'lar / Olaylar / Esyalar / Gecmis / Analiz / Ayarlar'a tiklayinca kartlar gizlenir,
   sekme tum alani kullanir. Ana ekrana 'Ana ekran' sekmesiyle donulur. Drop'lar'daki ozet kartlari kuculdu.
 - PARTI SEKMESI KALDIRILDI (parti sagligi ve Genie): parti can barlari artik okunmaz, Ayarlar'daki 'Parti

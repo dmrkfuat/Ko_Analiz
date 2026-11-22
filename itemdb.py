@@ -264,6 +264,43 @@ def session_from_slot(s, g, hours, report_base):
     }
 
 
+def merge_short_slots(segs, min_sec):
+    """4.8: takip içindeki slot parçalarından min_sec'ten kısa olanı komşusuna katar (önce öncekine, yoksa
+    sonrakine): geçmişte 15 dk'dan kısa kayıt kalmaz, toplam coin / eşya / kazanç kaybolmaz. Ad uzun olanın adıdır."""
+    out = [dict(g) for g in segs or []]
+    if not min_sec:
+        return out
+
+    def merge(a, b):
+        keep = a if a.get("sec", 0) >= b.get("sec", 0) else b
+        m = dict(keep)
+        m["start"], m["end"] = min(a["start"], b["start"]), max(a["end"], b["end"])
+        for k in ("sec", "kills", "coins", "pot_cost", "value_main", "value_total"):
+            m[k] = (a.get(k) or 0) + (b.get(k) or 0)
+        pu = collections.Counter(a.get("pots_used") or {})
+        pu.update(b.get("pots_used") or {})
+        m["pots_used"] = dict(pu)
+        items = {}
+        for src in (a.get("items") or {}, b.get("items") or {}):
+            for who, ctr in src.items():
+                d = items.setdefault(who, collections.Counter())
+                d.update(ctr)
+        m["items"] = {w: dict(c) for w, c in items.items()}
+        return m
+
+    changed = True
+    while changed and len(out) > 1:
+        changed = False
+        for i, g in enumerate(out):
+            if g.get("sec", 0) < min_sec:
+                j = i - 1 if i > 0 else i + 1
+                lo, hi = min(i, j), max(i, j)
+                out[lo:hi + 1] = [merge(out[lo], out[hi])]
+                changed = True
+                break
+    return out
+
+
 def session_from_snapshot(s, spot, report_base):
     """Durdurulan takipten geçmiş kaydı."""
     dur = max(1, int(s.get("active_sec") or ((s["ended"] or time.time()) - s["started"])))

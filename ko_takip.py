@@ -752,10 +752,11 @@ class App(tk.Tk):
     # (öznitelik, başlık, satır, sütun, kaç satır) · kartlar küçük ve sabit yükseklikte, üstten dizilir
     HOME_CARDS = [("chip_dc", "Bağlantı", 0, 0, 1), ("chip_dead", "Karakter", 0, 1, 1),
                   ("chip_party", "Parti", 1, 0, 1), ("chip_genie", "Genie", 1, 1, 1),
-                  ("chip_coin", "Coin · altın net", 2, 0, 1), ("chip_rate", "Tahmini / saat", 2, 1, 1),
-                  ("chip_kill", "Kesilen mob", 3, 0, 1), ("chip_inv", "Envanter", 3, 1, 1),
-                  ("chip_self", "Canın · mana", 4, 0, 1), ("chip_pot", "Potlar", 4, 1, 2),
-                  ("chip_weight", "Ağırlık", 5, 0, 1)]
+                  ("chip_value", "Tahmini kazanç", 2, 0, 1), ("chip_rate", "Tahmini / saat", 2, 1, 1),
+                  ("chip_coin", "Coin · altın net", 3, 0, 1), ("chip_kill", "Kesilen mob", 3, 1, 1),
+                  ("chip_inv", "Envanter", 4, 0, 1), ("chip_weight", "Ağırlık", 4, 1, 1),
+                  ("chip_self", "Canın · mana", 5, 0, 1), ("chip_pot", "Potlar", 5, 1, 2),
+                  ("chip_last", "Son drop", 6, 0, 1)]
 
     def _build_home(self):
         f = self._tab("Ana ekran")
@@ -1350,6 +1351,9 @@ class App(tk.Tk):
         row(s, "Otomatik başlat", lambda p: self._entry(p, strv("sched_start"), 7), "SS:DD (ör. 01:30), boş = kapalı")
         row(s, "Otomatik durdur", lambda p: self._entry(p, strv("sched_stop"), 7), "SS:DD, boş = kapalı")
         row(s, "Şu kadar saat sonra durdur", lambda p: self._spin(p, strv("stop_after_h"), 0, 48), "0 = kapalı")
+        row(s, "En kısa rapor (dk)", lambda p: self._spin(p, strv("report_min_min"), 0, 240),
+            "bundan kısa takipte rapor, geçmiş kaydı ve Telegram bitiş özeti oluşmaz · slot parçası bundan kısaysa "
+            "yanındaki slota katılır · 0 = hep oluştur")
 
         s = sec(1, "Telegram", "uyarılar telefona mesaj + ekran görüntüsü olarak gelsin", ui.BLUE)
         switch(s, "tg_enabled", "Telegram bildirimi", "@BotFather → /newbot → token'ı aşağıya yapıştır → Bağlan")
@@ -1425,7 +1429,7 @@ class App(tk.Tk):
     def _settings_save(self):
         c, sv = dict(self.cfg), self.sv
         try:
-            for k in ("ref_party", "genie_minutes", "stop_after_h", "fps",
+            for k in ("ref_party", "genie_minutes", "stop_after_h", "report_min_min", "fps",
                       "inv_free", "inv_cols", "inv_rows", "self_mp_pct", "weight_pct",
                       "stall_min", "tg_summary_min", "tg_repeat_min", "stranger_learn_sec",
                       "stranger_repeat_min", "stranger_gap_min", "ks_drop_pct", "ks_window_min", "slot_radius",
@@ -1742,6 +1746,7 @@ class App(tk.Tk):
         self.ttree.delete(*self.ttree.get_children())
         for lb in (self.events, self.events_live):
             lb.delete(0, "end")
+        self._coin_feed_t = 0
         self.alarm = None
         self.last_version = -1
         self.worker = Worker(self.cfg, self.q, self.itemdb.copy())
@@ -1813,11 +1818,22 @@ class App(tk.Tk):
             log_error("saatlik veri", traceback.format_exc())
         self.last_snap = snap
         self._refresh(snap, force=True)
+        min_sec = int(self.cfg.get("report_min_min", 15) or 0) * 60
+        dur = int(snap.get("active_sec") or 0)
+        if min_sec and dur < min_sec:
+            # 4.8: kısa takip (ör. yanlışlıkla Başlat): rapor, geçmiş kaydı ve Telegram bitiş özeti oluşmaz
+            msg = "Takip %s sürdü (%d dk'dan kısa): rapor ve geçmiş kaydı oluşturulmadı." % (core._hms(dur), min_sec // 60)
+            self.set_banner("Durduruldu. " + msg)
+            self.add_event(msg, "info")
+            if show:
+                self._price_pr(blocking=False)
+            return
         self.set_banner("Durduruldu. Rapor hazır.")
         res = self._save_report(tr)
         try:
-            segs = snap.get("slots") or []
-            if len(segs) >= 2:                   # 4.4: slot değiştiyse her slot ayrı kayıt (analiz slot bazlı olsun)
+            segs0 = snap.get("slots") or []
+            segs = itemdb.merge_short_slots(segs0, min_sec)      # 4.8: kısa slot parçası komşusuna katılır
+            if len(segs) >= 2 or (len(segs0) >= 2 and segs):     # 4.4: slot değiştiyse her slot ayrı kayıt
                 for g in segs:
                     self.history.add(itemdb.session_from_slot(snap, g, tr.slot_hours(g), res[1] if res else ""))
             else:
@@ -2327,6 +2343,7 @@ class App(tk.Tk):
             p = {k: v for k, v in (s.get("pots") or {}).items() if v is not None}
             if not p:
                 return "Pot okunamadı (envanter açık mı? 'potlar' klasöründe simge var mı?)"
+            p = {k: (v if v is not None else 0) for k, v in (s.get("pots") or {}).items()}     # 4.8: yoksa 0
             pe = s.get("pots_eta") or {}
             L = ["🧪 Potlar" + (" · %d sn önce okundu" % (time.time() - s["pots_t"]) if s.get("pots_t") else "")]
             pu = s.get("pots_used") or {}
@@ -3053,13 +3070,15 @@ class App(tk.Tk):
         else:
             mins = int((time.time() - (g["stopped"] or time.time())) // 60)
             self.chip_genie.set("KAPALI (%d dk)" % mins, BAD if g["alarmed"] else WARN)
+        pn = s.get("party_names") or []
+        who = " · ".join([s["main"]] + pn) if pn else ""          # 4.8: partideki oyuncular
         if s.get("solo") and s["party_now"] is not None:
-            self.chip_party.set("Solo", MUTED)
+            self.chip_party.set("Solo", MUTED, sub="")
         elif s["party_now"] is None:
-            self.chip_party.set("okunuyor…", FG)
+            self.chip_party.set("okunuyor…", FG, sub=who)
         else:
             ref = "/%d" % s["ref"] if s["ref"] else ""
-            self.chip_party.set("%d%s üye" % (s["party_now"], ref), WARN if st["party_low"] else GOOD)
+            self.chip_party.set("%d%s üye" % (s["party_now"], ref), WARN if st["party_low"] else GOOD, sub=who)
         net = s.get("gold_net")
         self.chip_coin.set(core.fmt_coin(s["coins"]) + (" · %s%s" % ("+" if net >= 0 else "−", core.fmt_coin(abs(net)))
                                                         if net is not None else ""), GOLD,
@@ -3082,6 +3101,7 @@ class App(tk.Tk):
             self.chip_inv.set("%d / %d dolu" % (inv["used"], inv["total"]), col,
                               sub="~%s içinde dolar" % core.fmt_eta(ie[1]) if ie and ie[1] > 0 else "")
         self._refresh_extra(s, st)
+        self._coin_feed(s)
         if force or s["version"] != self.last_version:
             self.last_version = s["version"]
             self._fill_tree(s)
@@ -3091,6 +3111,21 @@ class App(tk.Tk):
         if self.tray and self.worker and self.started_at:
             self.tray.set_title("KO Takip — %s · %s" % (core._hms(s.get("active_sec", 0)),
                                                          "duraklatıldı" if s.get("paused") else (", ".join(s["active"]) or "sorun yok")))
+
+    def _coin_feed(self, s):
+        """4.8: Ana ekrandaki canlı olaylara 'Picked up X Coins' satırları (yalnız orada; Olaylar sekmesi sade kalır)."""
+        lb = getattr(self, "events_live", None)
+        cr = s.get("coin_recent") or []
+        last = getattr(self, "_coin_feed_t", 0)
+        new = [(t, c) for t, c in cr if t > last]
+        if lb is None or not new:
+            return
+        for t, c in new:
+            lb.insert(0, "%s  Picked up %d Coins" % (datetime.datetime.fromtimestamp(t).strftime("%H:%M:%S"), c))
+            lb.itemconfig(0, fg="#d6b45c")
+        self._coin_feed_t = new[-1][0]
+        if lb.size() > MAX_EVENTS:
+            lb.delete(MAX_EVENTS, "end")
 
     def _refresh_extra(self, s, st):
         """4.2: mob, kendi can/mana, ağırlık, pot kartları."""
@@ -3145,7 +3180,7 @@ class App(tk.Tk):
                 used = (s.get("pots_used") or {}).get(name)
                 if used:
                     label += "  ·  %d harcandı" % used                                   # 4.6.1
-                rows.append((label, "%d" % v if v is not None else "?", col))
+                rows.append((label, "%d" % v if v is not None else "0", col))      # 4.8: envanterde yoksa 0
             self.chip_pot.set_rows(rows, GOOD)
         else:
             self.chip_pot.set_rows([], MUTED, "envanteri aç" if self.worker else "—")
@@ -3181,6 +3216,10 @@ class App(tk.Tk):
                            "Coin %s  ·  eşya %s%s%s" % (core.fmt_coin(coin_val), core.fmt_coin(items_val),
                                                        "  ·  pot −%s" % core.fmt_coin(pot) if pot else "",
                                                        "  ·  parti: %s" % core.fmt_coin(s["value_total"]) if mine else ""))
+        self.chip_value.set(core.fmt_int(val), GOLD if val else MUTED,
+                            sub="coin %s · eşya %s%s" % (core.fmt_coin(coin_val), core.fmt_coin(items_val),
+                                                         " · pot −%s" % core.fmt_coin(pot) if pot else "")
+                            + (" · %s" % ("bu tur" if s.get("_tur") else "oturum")))
         act = max(1, s.get("active_sec", 0))
         net = s.get("gold_net")
         if act >= 120:
@@ -3218,8 +3257,11 @@ class App(tk.Tk):
                     L.append("%s → %s · %s" % (w2, v[1], "%d dk" % (a2 // 60) if a2 >= 60 else "%d sn" % a2))
             self.big_last.set("%d dk %02d sn" % (ago // 60, ago % 60) if ago >= 60 else "%d sn" % ago, "önce",
                               "\n".join(L[:8]))
+            self.chip_last.set("%s → %s · %s önce" % (who, label, "%d dk %02d sn" % (ago // 60, ago % 60) if ago >= 60
+                                                      else "%d sn" % ago), BLUE, sub="\n".join(L[:8]))
         else:
             self.big_last.set("—", "", "henüz drop yok")
+            self.chip_last.set("—", MUTED, sub="henüz drop yok")
 
     def _match(self, label, who, s):
         f = self.drop_filter
