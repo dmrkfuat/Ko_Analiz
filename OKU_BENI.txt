@@ -1,5 +1,11 @@
-KO TAKIP v4.7.4 - kullanim
+KO TAKIP v4.7.5 - kullanim
 ==========================
+
+4.7.5
+- TAKIP SURERKEN EKLENEN DEGERLI ESYA: Esyalar'da yeni bir esyayi degerli isaretleyince fiyati pazardan
+  cekiliyordu ama suren takibe uygulanmiyordu (yalniz Baslat'tan sonraki 2 dk'da gelen veri uygulaniyordu);
+  esya takip bitene kadar fiyatsiz kaliyordu. Artik yeni eklenen degerli esyanin pazar fiyati suren takibe de
+  girer (~1 dk icinde); takipte zaten olan esyalarin fiyati takip boyunca degismez.
 
 4.7.4
 - PARTIDE YANLIS ADLAR: drop satiri bozuk okununca ('yvemos got wate weyine', 'aeons got Mage otall') o ad

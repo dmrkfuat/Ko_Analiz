@@ -2386,9 +2386,15 @@ class App(tk.Tk):
         if w and self.cfg.get("market_enabled") and not w.tracker.market_prices:
             w.tracker.market_prices = self.market.prices(self.cfg)     # takip pazar fiyatı yokken başladıysa
             self.last_version = -1
-        if w and not w.tracker.market_item_prices:
-            w.tracker.market_item_prices = self._market_items_now()
-            self.last_version = -1
+        if w:
+            # 4.7.5: takip sürerken değerli listesine yeni eşya eklendiyse onun pazar fiyatı da süren takibe girer;
+            # takipte zaten olan eşyaların fiyatı değişmez (takip başında sabitlenir)
+            cur = dict(w.tracker.market_item_prices or {})
+            new = {k: v for k, v in self._market_items_now().items() if k not in cur}
+            if new:
+                cur.update(new)
+                w.tracker.market_item_prices = cur
+                self.last_version = -1
         if self.lbl_market is not None:
             try:
                 self.lbl_market.config(text=self._market_label())
