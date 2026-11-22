@@ -18,6 +18,12 @@ KO TAKIP v4.8.0 - kullanim
   filtreler: Bugun / Son 7 gun / Son 30 gun / Tumu, spot secimi ve esya / mob aramasi; spot karsilastirmasi da
   bu filtrelere uyar. RAPOR ACMA: program klasoru tasininca (or. masaustune) kayitlardaki eski yol yerine
   Raporlar klasorundeki ayni adli rapor acilir (.html, yoksa .txt).
+- GUNCELLE VE YENIDEN BASLAT: program klasorune 'KO_Takip_<surum>_yeni.exe' birakilinca ya da depoda yeni surum
+  cikinca ustte '⟳ Yeni surum hazir — Guncelle ve yeniden baslat' yazar. Tiklayip onaylayinca: suren takip kaydedilir
+  (rapor / gecmis, 15 dk'dan uzunsa), program kapanir, exe degistirilir (bir onceki surum 'KO_Takip_yedek_<surum>.exe'
+  olarak kalir, daha eskisi silinir; ayni surumun yeni derlemesinde yedek degismez), yeni surum acilir ve takip
+  kendiliginden yeniden baslar (oyun hazir degilse 30 sn'de bir dener). Depodaki surum once indirilir.
+  Kayit: Raporlar\guncelleme_kaydi.txt
 - PARTI BILDIRIMI TASKINI: Party War Board'da ad her okumada farkli cikinca ('SamGG' / 'Samce') 5-10 sn'de bir
   'Partiden ayrildi: SamGG · Partiye katildi: Samce' Telegram bildirimi gidiyordu. Artik tablodaki ad 'Parti
   uyeleri' ayarindaki en yakin ada baglanir; ayrica 2 dk icinde eski hâline donen parti degisikligi okuma hatasi

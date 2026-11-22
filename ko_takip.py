@@ -1,7 +1,7 @@
 # -*- coding: utf-8 -*-
 """KO Takip - Knight Online ekran takip uygulaması.
 Sadece ekrana bakar (OCR); oyuna dokunmaz, telefon araması yapmaz."""
-import os, sys, json, time, threading, queue, datetime, traceback, re, collections
+import os, sys, json, time, threading, queue, datetime, traceback, re, collections, subprocess
 
 FROZEN = getattr(sys, "frozen", False)
 APP_DIR = os.path.dirname(os.path.abspath(sys.executable if FROZEN else __file__))
@@ -105,6 +105,27 @@ def write_capture_diag(text):
             f.write("KO Takip v%s · %s\n%s\n" % (core.VERSION, datetime.datetime.now().strftime("%d.%m.%Y %H:%M:%S"), text))
     except Exception:
         pass
+
+
+def _proc_exe(pid):
+    """4.8: bir sürecin exe yolu (Windows); bulunamazsa None."""
+    try:
+        import ctypes
+        from ctypes import wintypes
+        k = ctypes.windll.kernel32
+        h = k.OpenProcess(0x1000, False, int(pid))          # PROCESS_QUERY_LIMITED_INFORMATION
+        if not h:
+            return None
+        try:
+            buf = ctypes.create_unicode_buffer(1024)
+            n = wintypes.DWORD(1024)
+            if k.QueryFullProcessImageNameW(h, 0, buf, ctypes.byref(n)):
+                return buf.value
+        finally:
+            k.CloseHandle(h)
+    except Exception:
+        pass
+    return None
 
 
 def save_cfg_file(cfg):
@@ -316,7 +337,7 @@ class Worker(threading.Thread):
 class App(tk.Tk):
     POLL_MS = 400
 
-    def __init__(self, start_hidden=False):
+    def __init__(self, start_hidden=False, resume=False, updated=False):
         super().__init__()
         ui.init_fonts(self)
         self.title("KO Takip v%s" % core.VERSION)
@@ -367,6 +388,14 @@ class App(tk.Tk):
         self.after(1000, self._tick1s)
         self.after(3000, self._check_update)
         self.after(4000, self._sync_items)
+        self._upd_release = None                 # 4.8: depodaki yeni sürüm (etiket, indirme adresi, boyut)
+        self._upd_busy = False
+        self.after(2000, self._check_staged)
+        if updated:
+            self.add_event("Güncellendi: KO Takip v%s" % core.VERSION, "info")
+            self.set_banner("Güncellendi: KO Takip v%s%s" % (core.VERSION, " — takip birazdan yeniden başlıyor" if resume else ""))
+        if resume:
+            self.after(5000, self._resume_after_update)
         if start_hidden:
             self.after(500, self.hide_to_tray if self.tray else self.iconify)
 
@@ -447,7 +476,7 @@ class App(tk.Tk):
         self.pill.pack(side="left")
         self.lbl_update = tk.Label(head, text="", bg=ui.BAR, fg=ui.GOLD, font=ui.font(10, "bold"), cursor="hand2")
         self.lbl_update.pack(side="left", padx=12)
-        self.lbl_update.bind("<Button-1>", lambda e: self._open_releases())
+        self.lbl_update.bind("<Button-1>", lambda e: self._update_click())
         self.var_top = tk.BooleanVar(value=bool(self.cfg.get("topmost")))
         tf = tk.Frame(head, bg=ui.BAR)
         tf.pack(side="right", padx=16)
@@ -2672,12 +2701,17 @@ class App(tk.Tk):
                 import urllib.request as _ur
                 rq = _ur.Request(core.RELEASES_API, headers={"User-Agent": "KO-Takip/%s" % core.VERSION})
                 with _ur.urlopen(rq, timeout=10) as r:
-                    tag = (_json.loads(r.read().decode("utf-8")) or {}).get("tag_name", "")
+                    rel = _json.loads(r.read().decode("utf-8")) or {}
+                tag = rel.get("tag_name", "")
             except Exception:
                 return
             if core.version_tuple(tag) > core.version_tuple(core.VERSION):
+                asset = next((a for a in rel.get("assets") or [] if a.get("name") == "KO_Takip.exe"), None)
+
                 def show():
-                    self.lbl_update.config(text="⬆  Yeni sürüm %s çıktı — indirmek için tıkla" % tag)
+                    if asset and FROZEN:
+                        self._upd_release = (tag.lstrip("vV"), asset.get("browser_download_url"), int(asset.get("size") or 0))
+                    self._update_label()
                     self.add_event("Yeni sürüm %s çıktı: %s" % (tag, core.RELEASES_URL), "info")
                 self.q.put(("ui", show, None))
         threading.Thread(target=job, daemon=True).start()
@@ -2838,6 +2872,143 @@ class App(tk.Tk):
         win.focus_set()
         self.wait_window(win)
         return res["changed"]
+
+    # ------------------------------------------- 4.8: güncelle ve yeniden başlat
+    def _check_staged(self):
+        """Program klasörüne bırakılmış 'KO_Takip_<sürüm>_yeni.exe' var mı (yalnız exe olarak çalışırken)."""
+        self._upd_staged = core.staged_update(APP_DIR) if FROZEN else None
+        self._update_label()
+        if self._upd_staged and os.environ.get("KO_TAKIP_TEST_GUNCELLE") and not getattr(self, "_upd_test_done", False):
+            self._upd_test_done = True                   # yalnız otomatik test için: onaysız uygula
+            self.after(1500, lambda: self._apply_update(*self._upd_staged))
+
+    def _update_label(self):
+        st, rel = getattr(self, "_upd_staged", None), self._upd_release
+        if self._upd_busy:
+            return
+        if st:
+            txt = "⟳  Yeni sürüm hazır (%s) — Güncelle ve yeniden başlat" % st[1]
+        elif rel:
+            txt = "⬆  Yeni sürüm %s çıktı — İndir, güncelle ve yeniden başlat" % rel[0]
+        else:
+            txt = ""
+        if self.lbl_update.cget("text") != txt:
+            self.lbl_update.config(text=txt)
+
+    def _update_click(self):
+        st, rel = getattr(self, "_upd_staged", None), self._upd_release
+        if self._upd_busy:
+            return
+        if st:
+            self._apply_update(st[0], st[1])
+        elif rel:
+            self._download_update(*rel)
+        else:
+            self._open_releases()
+
+    def _download_update(self, ver, url, size):
+        if not url or not messagebox.askokcancel(
+                "KO Takip", "KO Takip %s indirilsin mi? (~%d MB)\n\nİnince güncelleme için onay istenir." % (ver, size // 1048576 or 190)):
+            return
+        self._upd_busy = True
+        part = os.path.join(APP_DIR, "KO_Takip_%s_yeni.exe.part" % ver)
+        final = os.path.join(APP_DIR, "KO_Takip_%s_yeni.exe" % ver)
+
+        def job():
+            err = None
+            try:
+                import urllib.request as _ur
+                rq = _ur.Request(url, headers={"User-Agent": "KO-Takip/%s" % core.VERSION})
+                got, last = 0, 0.0
+                with _ur.urlopen(rq, timeout=30) as r, open(part, "wb") as f:
+                    while True:
+                        b = r.read(1 << 20)
+                        if not b:
+                            break
+                        f.write(b)
+                        got += len(b)
+                        if time.time() - last > 0.5:
+                            last = time.time()
+                            pct = " %%%d" % (100 * got // size) if size else ""
+                            self.q.put(("ui", lambda t="⬇  İndiriliyor%s (%d MB)" % (pct, got // 1048576):
+                                        self.lbl_update.config(text=t), None))
+                if size and got != size:
+                    raise IOError("eksik indi (%d / %d bayt)" % (got, size))
+                os.replace(part, final)
+            except Exception as e:
+                err = str(e)
+                try:
+                    os.remove(part)
+                except OSError:
+                    pass
+
+            def done():
+                self._upd_busy = False
+                if err:
+                    log_error("güncelleme indirme", err)
+                    self.lbl_update.config(text="⬆  İndirme başarısız — tekrar denemek için tıkla")
+                    self.add_event("Güncelleme indirilemedi: %s" % err, "warn")
+                    return
+                self._check_staged()
+                if self._upd_staged:
+                    self._apply_update(*self._upd_staged)
+            self.q.put(("ui", done, None))
+        threading.Thread(target=job, daemon=True).start()
+
+    def _apply_update(self, new_exe, new_ver):
+        resume = bool(self.worker)
+        msg = ("KO Takip %s → %s\n\n%s"
+               "Program kapanıp yeni sürümle açılacak%s. Bir önceki sürüm yedek olarak klasörde kalır.\n\nDevam?" % (
+                   core.VERSION, new_ver,
+                   "Süren takip kaydedilecek (rapor ve geçmiş, 15 dk'dan uzunsa).\n" if resume else "",
+                   " ve takip kendiliğinden yeniden başlayacak" if resume else ""))
+        if not os.environ.get("KO_TAKIP_TEST_GUNCELLE") and not messagebox.askokcancel("KO Takip — güncelle", msg):
+            return
+        try:
+            pids = [os.getpid()]
+            try:
+                pp = os.getppid()               # PyInstaller tek dosya: üst süreç exe'yi kilitler
+                if pp and os.path.basename(_proc_exe(pp) or "").lower() == "ko_takip.exe":
+                    pids.append(pp)
+            except Exception:
+                pass
+            if self.worker:
+                self.stop(show=False)
+            import tempfile
+            ps1 = os.path.join(tempfile.gettempdir(), "ko_takip_guncelle_%d.ps1" % os.getpid())
+            text = core.update_script(APP_DIR, new_exe, core.VERSION, new_ver, pids, resume,
+                                      os.path.join(APP_DIR, "Raporlar", "guncelleme_kaydi.txt"))
+            with open(ps1, "w", encoding="utf-8-sig") as f:
+                f.write(text)
+            flags = 0x00000008 | 0x00000200 | 0x08000000     # DETACHED | NEW_PROCESS_GROUP | NO_WINDOW
+            subprocess.Popen(["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-WindowStyle", "Hidden",
+                              "-File", ps1], creationflags=flags, close_fds=True)
+        except Exception:
+            log_error("güncelleme", traceback.format_exc())
+            messagebox.showerror("KO Takip", "Güncelleme başlatılamadı (hata_kaydi.txt).")
+            return
+        self._quit_for_update()
+
+    def _quit_for_update(self):
+        try:
+            self._price_pr(blocking=True)
+        except Exception:
+            log_error("fiyat PR (güncelleme)", traceback.format_exc())
+        if self.tray:
+            self.tray.stop()
+        self.destroy()
+
+    def _resume_after_update(self):
+        """Güncellemeden sonra takibi kendiliğinden başlat (oyun penceresi henüz hazır değilse 30 sn'de bir, 10 dk)."""
+        if self.worker:
+            return
+        if self.start(quiet=True):
+            self.add_event("Güncellemeden sonra takip yeniden başladı", "info")
+            return
+        n = getattr(self, "_resume_try", 0) + 1
+        self._resume_try = n
+        if n < 20:
+            self.after(30000, self._resume_after_update)
 
     def _open_releases(self):
         try:
@@ -3463,6 +3634,7 @@ class App(tk.Tk):
                 self._report_tick()
                 self._dry_tick()
                 self._market_tick()
+                self._check_staged()                         # 4.8: yeni sürüm bırakıldı mı
         except Exception:
             log_error("saat", traceback.format_exc())
         self.after(1000, self._tick1s)
@@ -3754,7 +3926,8 @@ class App(tk.Tk):
 
 def main():
     try:
-        App(start_hidden="--tepside" in sys.argv).mainloop()
+        App(start_hidden="--tepside" in sys.argv, resume="--devam" in sys.argv,
+            updated="--guncellendi" in sys.argv).mainloop()
     except Exception:
         tb = traceback.format_exc()
         log_error("ana", tb)

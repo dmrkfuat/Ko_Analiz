@@ -152,6 +152,72 @@ RELEASES_API = "https://git.uxidee.com/api/v1/repos/dmrkfuat/KO_Takip/releases/l
 ITEMS_URL = "https://git.uxidee.com/dmrkfuat/KO_Takip/raw/branch/main/esyalar.json"
 
 
+STAGED_RE = re.compile(r"^KO_Takip_(\d+(?:\.\d+)+)_yeni\.exe$", re.I)
+
+
+def staged_update(app_dir, min_size=20 * 1024 * 1024):
+    """4.8: program klasörüne bırakılmış yeni sürüm: 'KO_Takip_4.8.1_yeni.exe' -> (yol, '4.8.1') ya da None.
+    Yarım kalmış (küçük) dosya sayılmaz; birden çoksa en yüksek sürüm."""
+    best = None
+    try:
+        names = os.listdir(app_dir)
+    except OSError:
+        return None
+    for n in names:
+        m = STAGED_RE.match(n)
+        if not m:
+            continue
+        p = os.path.join(app_dir, n)
+        try:
+            if os.path.getsize(p) < min_size:
+                continue
+        except OSError:
+            continue
+        if best is None or version_tuple(m.group(1)) > version_tuple(best[1]):
+            best = (p, m.group(1))
+    return best
+
+
+def update_script(app_dir, new_exe, cur_ver, new_ver, pids, resume, log_path):
+    """4.8: program kapandıktan sonra exe'yi değiştirip yeniden açan PowerShell betiği (metin).
+    Sürüm değişiyorsa eski exe 'KO_Takip_yedek_<eski>.exe' olur ve daha eski yedekler silinir (tek yedek);
+    aynı sürümün yeni derlemesiyse yedek dokunulmaz. Değiştirme olmazsa eski exe yeniden açılır."""
+    def q(s):
+        return "'" + str(s).replace("'", "''") + "'"
+    exe = os.path.join(app_dir, "KO_Takip.exe")
+    same = version_tuple(new_ver) == version_tuple(cur_ver)
+    bak = os.path.join(app_dir, "KO_Takip_yedek_%s.exe" % cur_ver) if not same else os.path.join(app_dir, "KO_Takip.exe.eski")
+    args = "--guncellendi --devam" if resume else "--guncellendi"
+    return "\r\n".join([
+        "$ErrorActionPreference = 'Stop'",
+        "$dir = %s; $exe = %s; $new = %s; $bak = %s; $same = %s; $log = %s" % (
+            q(app_dir), q(exe), q(new_exe), q(bak), "$true" if same else "$false", q(log_path)),
+        "function L($m) { try { Add-Content -LiteralPath $log -Value ((Get-Date -Format 'yyyy-MM-dd HH:mm:ss') + '  ' + $m) -Encoding UTF8 } catch {} }",
+        "L 'güncelleme: %s -> %s'" % (cur_ver, new_ver),
+        "$ids = @(%s)" % ", ".join(str(int(p)) for p in pids if p),
+        "for ($i = 0; $i -lt 240; $i++) { if (-not (Get-Process -Id $ids -ErrorAction SilentlyContinue)) { break }; Start-Sleep -Milliseconds 500 }",
+        "Start-Sleep -Seconds 1",
+        "$ok = $false",
+        "for ($i = 0; $i -lt 30 -and -not $ok; $i++) {",
+        "  try {",
+        "    if (Test-Path -LiteralPath $bak) { Remove-Item -LiteralPath $bak -Force }",
+        "    Move-Item -LiteralPath $exe -Destination $bak -Force",
+        "    try { Move-Item -LiteralPath $new -Destination $exe -Force; $ok = $true }",
+        "    catch { Move-Item -LiteralPath $bak -Destination $exe -Force; throw }",
+        "  } catch { L ('bekleniyor: ' + $_.Exception.Message); Start-Sleep -Seconds 1 }",
+        "}",
+        "if ($ok) {",
+        "  if ($same) { Remove-Item -LiteralPath $bak -Force -ErrorAction SilentlyContinue }",
+        "  else { Get-ChildItem -LiteralPath $dir -Filter 'KO_Takip_yedek_*.exe' | Where-Object { $_.FullName -ne $bak } |"
+        " Remove-Item -Force -ErrorAction SilentlyContinue }",
+        "  L 'exe değiştirildi'",
+        "} else { L 'exe değiştirilemedi, eski sürüm açılıyor' }",
+        "Start-Process -FilePath $exe -ArgumentList %s -WorkingDirectory $dir" % q(args),
+        "L 'program açıldı'",
+        "Remove-Item -LiteralPath $MyInvocation.MyCommand.Path -Force -ErrorAction SilentlyContinue",
+    ]) + "\r\n"
+
+
 def version_tuple(v):
     """'v4.3.1' -> (4, 3, 1)"""
     return tuple(int(x) for x in re.findall(r"\d+", v or "")[:4])
