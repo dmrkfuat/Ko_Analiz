@@ -180,6 +180,7 @@ class Tracker(object):
             # 4.6: parti değişimi bildirimi (ad ad): duyurulan üye kümesi ve aday küme (art arda okunma)
             self._party_seen = None
             self._party_cand = (None, 0)
+            self._party_last = (None, 0.0)       # 4.8: son bildirilen değişiklikten önceki küme ve zamanı
             # 4.6: pot masrafı — harcanan pot adedi (alım sayılmaz) ve zamanı (slot bazlı masraf için)
             self.pots_used = collections.Counter()
             self.pot_use_log = collections.deque(maxlen=30000)    # (zaman, pot adı, adet)
@@ -1380,8 +1381,16 @@ class Tracker(object):
             return
         joined = [self.names.display(("p", k)) for k in pk if k not in self._party_seen]
         left = [self.names.display(("p", k)) for k in self._party_seen if k not in cur]
+        prev, t_prev = self._party_last
+        now = time.time()
+        self._party_last = (self._party_seen, now)
         self._party_seen = cur
         self._party_cand = (None, 0)
+        if prev is not None and cur == prev and now - t_prev < 120:
+            # 4.8: 2 dk içinde eski hâline döndü: okuma hatası (ad gidip geliyor), bildirim yok
+            self.log("parti", "Parti okuması eski hâline döndü (%s) — okuma hatası sayıldı, bildirilmedi"
+                     % ", ".join(sorted(joined + left, key=str.casefold)), "info")
+            return
         size = len(pk) + 1
         parts = []
         if left:

@@ -666,7 +666,19 @@ class NameBook(object):
             if not spells:
                 continue
             best = None
+            if self.manual:
+                # 4.8: 'Parti üyeleri' yazılıysa tablodaki OCR'lı ad en yakın üyeye bağlanır ('Samce' -> SamGG).
+                # Eskiden yeni kişi sayılıp her okumada 'SamGG ayrıldı · Samce katıldı' bildirimi gidiyordu.
+                for sp in spells:
+                    m = match_manual(sp, self.manual)
+                    if m:
+                        sc = self.party.scores(_clean_name(m))
+                        if sc and sc[0][0] >= 0.99 and sc[0][1] not in used:
+                            best = (1.0, sc[0][1])
+                            break
             for sp in spells:
+                if best is not None and best[0] >= 1.0:
+                    break
                 for r, k in self.party.scores(sp):
                     if k not in used:
                         if r >= 0.85 and (best is None or r > best[0]):

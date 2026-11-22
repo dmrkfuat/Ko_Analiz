@@ -18,6 +18,10 @@ KO TAKIP v4.8.0 - kullanim
   filtreler: Bugun / Son 7 gun / Son 30 gun / Tumu, spot secimi ve esya / mob aramasi; spot karsilastirmasi da
   bu filtrelere uyar. RAPOR ACMA: program klasoru tasininca (or. masaustune) kayitlardaki eski yol yerine
   Raporlar klasorundeki ayni adli rapor acilir (.html, yoksa .txt).
+- PARTI BILDIRIMI TASKINI: Party War Board'da ad her okumada farkli cikinca ('SamGG' / 'Samce') 5-10 sn'de bir
+  'Partiden ayrildi: SamGG · Partiye katildi: Samce' Telegram bildirimi gidiyordu. Artik tablodaki ad 'Parti
+  uyeleri' ayarindaki en yakin ada baglanir; ayrica 2 dk icinde eski hâline donen parti degisikligi okuma hatasi
+  sayilir, bildirilmez. Gercek katilma / ayrilma bir kez bildirilir.
 - ANALIZ: kisi listesi ve 'Tum parti' yalniz Ayarlar'daki 'Parti uyeleri' (ve sen); bozuk okunan adlar
   ('yvemos', 'RES' ...) analizde sayilmaz. Gecmis dosyasi degismez.
 - PARTI SEKMESI KALDIRILDI (parti sagligi ve Genie): parti can barlari artik okunmaz, Ayarlar'daki 'Parti
