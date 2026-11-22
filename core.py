@@ -6,7 +6,7 @@ import os, re, sys, json, time, difflib, datetime, html, collections, threading
 import numpy as np
 import cv2
 
-VERSION = "4.7.3"
+VERSION = "4.7.4"
 FROZEN = getattr(sys, "frozen", False)
 # Ayarlar, raporlar, geçmiş: exe'nin / betiğin yanında. Gömülü dosyalar (Tesseract): exe'nin içinde.
 APP_DIR = os.path.dirname(os.path.abspath(sys.executable if FROZEN else __file__))
@@ -636,6 +636,7 @@ class NameBook(object):
         self.party = Clusters(_nk)
         self.other = Clusters(_nk)
         self.manual = []
+        self.trusted = set()            # 4.7.4: parti tablosundan / ayardan / ana karakterden gelen (güvenilir) kişiler
 
     def set_manual(self, names):
         """Ayarlardaki 'Parti üyeleri': kesin adlar. Okunan her isim önce bunlara bağlanır."""
@@ -645,6 +646,7 @@ class NameBook(object):
             key = sc[0][1] if sc and sc[0][0] >= 0.85 else nm
             self.party.add(nm, key)
             self.party.fixed[key] = nm
+            self.trusted.add(key)
         self.manual = names
 
     def merge(self, src, dst):
@@ -692,6 +694,7 @@ class NameBook(object):
                 self.party.add(sp, key)
             used.add(key)
             keys.append(key)
+            self.trusted.add(key)
         return keys                                  # 4.5: satır satır kişi anahtarları
 
     def add_main(self, name, fixed=False):
@@ -703,6 +706,7 @@ class NameBook(object):
         self.party.add(nm, key)
         if fixed:
             self.party.fixed[key] = nm
+        self.trusted.add(key)
         return ("p", key)
 
     def score(self, raw):
@@ -711,10 +715,26 @@ class NameBook(object):
             return 0.0
         return self.party.scores(nm)[0][0]
 
-    def resolve(self, raw, party_only=False):
-        """party_only: partideyken drop satırları sadece parti üyelerinden gelir; en yakın üye seçilir."""
+    def resolve(self, raw, party_only=False, create=True):
+        """party_only: partideyken drop satırları sadece parti üyelerinden gelir; en yakın üye seçilir.
+        4.7.4 create=False: güvenilir kişilerden (tablo / ayar / ana karakter) hiçbirine benzemiyorsa None döner;
+        bozuk okunan bir satırdaki ad ('yvemos', 'egisimen') partiye yeni üye diye eklenmez."""
         nm = _clean_name(raw)
         if len(nm) < 3:
+            return None
+        if party_only and not create and self.trusted:
+            sc = self.party.scores(nm, [k for k in self.party.spell if k in self.trusted])
+            if not sc:
+                return None
+            b1 = sc[0][0]
+            b2 = sc[1][0] if len(sc) > 1 else 0.0
+            if len(nm) < 4 and b1 < 0.8:
+                return None                          # 'RES', 'SEN': 3 harfli parça okuma, kimseye bağlanmaz
+            if b1 >= 0.8 or (b1 >= 0.6 and b1 - b2 >= 0.15) or (b1 >= 0.75 and b1 - b2 >= 0.1):
+                return ("p", sc[0][1])
+            if any(ch.isdigit() for ch in nm) and b1 >= 0.4 and b1 - b2 >= 0.1:
+                self.party.add(nm, sc[0][1])
+                return ("p", sc[0][1])
             return None
         sc = self.party.scores(nm)
         if sc:

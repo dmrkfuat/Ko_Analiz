@@ -1,5 +1,15 @@
-KO TAKIP v4.7.3 - kullanim
+KO TAKIP v4.7.4 - kullanim
 ==========================
+
+4.7.4
+- PARTIDE YANLIS ADLAR: drop satiri bozuk okununca ('yvemos got wate weyine', 'aeons got Mage otall') o ad
+  partiye yeni uye diye ekleniyor, drop listesinde tek drop'lu garip kisiler cikiyordu. Artik partideyken drop
+  sahibi yalniz bilinen kisilerden (Party War Board, 'Parti uyeleri' ayari, kendin) secilir; hicbirine benzemeyen
+  ad sayilmaz. Tabloda / ayarda olmayan gercek bir uye (or. SilentBoss) ayni adla 2. kez gorulunce uye sayilir,
+  ilk drop'u da yazilir ve 'Partide yeni ad' bilgisi gelir: onu 'Parti uyeleri'ne eklemen iyi olur.
+- CAN UYARISI KALDIRILDI: parti uyesinin cani dusunce / bar bosalinca ve kendi canin dusunce uyari (Telegram
+  dahil) gelmez; ilgili ayarlar (can esigi, en az sure, sadece su uyeler, kendi can esigi) kaldirildi.
+  Can barlari Parti sekmesinde gosterilmeye devam eder; mana uyarisi duruyor.
 
 4.7.3
 - ESYA ADI DUZELTMESI: listede olmayan 'Blessed Reduce Scroll' %82 benzerlikle 'Blessed Upgrade Scroll' sayiliyor
@@ -207,7 +217,7 @@ KO TAKIP v4.7.3 - kullanim
   ve Telegram'da; saatlik hiz ve mob adi ('Uruk Tron received ... damage' satirindan) ile.
 - TAKILMA UYARISI: ayarlanan surede (varsayilan 10 dk) hic coin/drop gelmezse alarm
   (karakter takildi, mob bitti, Genie durdu...). Ayarlar > Uyarilar.
-- KENDI CAN / MANA: sol ustteki barlar okunur; can esigin altina inince alarm (mana istege bagli).
+- KENDI CAN / MANA: sol ustteki barlar okunur; mana esigin altina inince alarm (istege bagli). 4.7.4: can uyarisi yok.
 - AGIRLIK: envanterdeki 'Weight' okunur; esige (varsayilan %95) gelince alarm. Envanter acik olmali.
 - POTLAR (otomatik, bolge cizmek gerekmez): 'potlar' klasorundeki simgeler (1920 MP, 720 HP, 480 MP)
   envanterde kendiliginden bulunur, slottaki adet okunur ve 'Potlar' kartinda ayri ayri yazar
@@ -219,7 +229,7 @@ KO TAKIP v4.7.3 - kullanim
 - TELEGRAM:
   * Her X dakikada ozet (varsayilan 60): altin net, coin, mob, drop, uyari.
   * Yeni komutlar: /ozet /rapor /duraklat /devam (eskiler: /durum /goruntu /yardim)
-  * Sessiz saatler (or. 00:30-08:00): bu arada sadece olum, DC, oyun kapanmasi ve kendi canin sesli
+  * Sessiz saatler (or. 00:30-08:00): bu arada sadece olum, DC, ve oyun kapanmasi sesli
     gelir; parti/envanter/agirlik gibi uyarilar sessiz gelir (bildirim yine gorunur).
   * Hatirlatma: olum / DC / oyun kapali / takilma surerse X dakikada bir yeniden (varsayilan 5).
   * Takip bitince ozet.
@@ -325,13 +335,13 @@ ILK AYAR
 
 SEKMELER
 - Drop'lar : karakter bazinda drop, adet ve tahmini deger.
-- Parti    : uyelerin can barlari (kesik cizgi = uyari esigi) ve Genie durumu.
+- Parti    : uyelerin can barlari (yalniz gosterim, uyari yok) ve Genie durumu.
 - Olaylar  : tum olaylar; gorunrulu olaya cift tikla -> o anin ekran goruntusu.
 - Esyalar  : esya listesi, fiyat (50k, 1.5m ...), "Degerli" isareti; taninmayan OCR adlarini
              dogru esyaya bagla ya da yeni esya yap. (items.txt yerine esyalar.json kullanilir.)
 - Gecmis   : her oturum (spot, sure, coin, kazanc, kazanc/saat) ve spot ortalamalari; raporu ac,
              spot adini degistir, sil.
-- Ayarlar  : her uyariyi ac/kapa; Genie suresi, can esigi/suresi/izlenen uyeler, envanter mesaji,
+- Ayarlar  : her uyariyi ac/kapa; Genie suresi, parti can barlarini okuma, envanter mesaji,
              degerli drop kapsami, ekran goruntusu, zamanlayici, tepsi, Windows'la baslat,
              durum dosyasi, goruntu kaynagi.
 
