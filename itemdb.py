@@ -223,16 +223,21 @@ class History(object):
         return seen
 
     def by_spot(self):
-        agg = collections.OrderedDict()
-        for s in self.sessions:
-            k = s.get("spot") or "(adsız)"
-            a = agg.setdefault(k, {"n": 0, "sec": 0, "coins": 0, "value": 0, "dead": 0})
-            a["n"] += 1
-            a["sec"] += s.get("duration", 0)
-            a["coins"] += s.get("coins", 0)
-            a["value"] += s.get("value_main", s.get("value_total", 0))
-            a["dead"] += s.get("counts", {}).get("dead", 0)
-        return agg
+        return spot_stats(self.sessions)
+
+
+def spot_stats(sessions):
+    """Spot başına toplamlar (Geçmiş > Spot karşılaştırması); 4.8: filtrelenmiş oturumlarla da çağrılır."""
+    agg = collections.OrderedDict()
+    for s in sessions:
+        k = s.get("spot") or "(adsız)"
+        a = agg.setdefault(k, {"n": 0, "sec": 0, "coins": 0, "value": 0, "dead": 0})
+        a["n"] += 1
+        a["sec"] += s.get("duration", 0)
+        a["coins"] += s.get("coins", 0)
+        a["value"] += s.get("value_main", s.get("value_total", 0))
+        a["dead"] += s.get("counts", {}).get("dead", 0)
+    return agg
 
 
 def session_from_slot(s, g, hours, report_base):

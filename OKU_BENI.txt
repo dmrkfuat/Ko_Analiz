@@ -10,8 +10,16 @@ KO TAKIP v4.8.0 - kullanim
 - 15 DK'DAN KISA TAKIP RAPOR OLUSTURMAZ: Durdur'da takip 15 dk'dan kisaysa rapor dosyasi, Gecmis kaydi ve
   Telegram bitis ozeti olusmaz (Ayarlar > Zamanlayici > 'En kisa rapor (dk)', 0 = hep). Slot degisen uzun
   takipte 15 dk'dan kisa slot parcasi yanindaki slota katilir (coin / esya kaybolmaz).
-- SEKMELER TAM EKRAN: Drop'lar / Olaylar / Esyalar / Gecmis / Analiz / Ayarlar'a tiklayinca kartlar gizlenir,
+- SEKMELER TAM EKRAN: Drop'lar / Esyalar / Gecmis / Analiz / Ayarlar'a tiklayinca kartlar gizlenir,
   sekme tum alani kullanir. Ana ekrana 'Ana ekran' sekmesiyle donulur. Drop'lar'daki ozet kartlari kuculdu.
+- OLAYLAR SEKMESI KALDIRILDI: tum olaylar Ana ekrandaki 'Canli olaylar' listesinde (kaydirilabilir; altta
+  'Goruntuler klasoru' dugmesi).
+- GECMIS: ust yari 'Spot karsilastirmasi' (adi olmayan spotlar sayilmaz), alt yari 'Oturumlar'. Oturumlarda
+  filtreler: Bugun / Son 7 gun / Son 30 gun / Tumu, spot secimi ve esya / mob aramasi; spot karsilastirmasi da
+  bu filtrelere uyar. RAPOR ACMA: program klasoru tasininca (or. masaustune) kayitlardaki eski yol yerine
+  Raporlar klasorundeki ayni adli rapor acilir (.html, yoksa .txt).
+- ANALIZ: kisi listesi ve 'Tum parti' yalniz Ayarlar'daki 'Parti uyeleri' (ve sen); bozuk okunan adlar
+  ('yvemos', 'RES' ...) analizde sayilmaz. Gecmis dosyasi degismez.
 - PARTI SEKMESI KALDIRILDI (parti sagligi ve Genie): parti can barlari artik okunmaz, Ayarlar'daki 'Parti
   sagligi' bolumu de kalkti. Kendi Genie durumun Ana ekrandaki Genie kartinda.
 - ESYALAR - PAZAR FIYATI: listede 'Pazar (satis · alis)' sutunu: internetten (enucuzgb) cekilen en dusuk
@@ -365,9 +373,8 @@ ILK AYAR
 3) Spot adini yaz (or. Military Camp 2) ve Baslat.
 
 SEKMELER (4.8: tiklayinca tam ekran acilir)
-- Ana ekran: durum kartlari + canli olay akisi.
+- Ana ekran: durum kartlari + canli olay akisi (Olaylar sekmesi yerine).
 - Drop'lar : karakter bazinda drop, adet ve tahmini deger.
-- Olaylar  : tum olaylar; gorunrulu olaya cift tikla -> o anin ekran goruntusu.
 - Esyalar  : esya listesi, fiyat (50k, 1.5m ...), pazar fiyati, "Degerli" isareti, kazanca dahil / degil;
              taninmayan OCR adlarini
              dogru esyaya bagla ya da yeni esya yap. (items.txt yerine esyalar.json kullanilir.)
