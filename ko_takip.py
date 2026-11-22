@@ -2707,10 +2707,13 @@ class App(tk.Tk):
                 return
             if core.version_tuple(tag) > core.version_tuple(core.VERSION):
                 asset = next((a for a in rel.get("assets") or [] if a.get("name") == "KO_Takip.exe"), None)
+                url = (asset or {}).get("browser_download_url") or ""
+                m = re.search(r"sha-?256\W{0,3}([0-9a-fA-F]{64})", rel.get("body") or "", re.I)
+                trusted = url.startswith(core.UPDATE_HOST + "/") and m is not None
 
                 def show():
-                    if asset and FROZEN:
-                        self._upd_release = (tag.lstrip("vV"), asset.get("browser_download_url"), int(asset.get("size") or 0))
+                    if asset and FROZEN and trusted:      # 4.8: yalnız bizim depo + sürüm notundaki SHA256 ile
+                        self._upd_release = (tag.lstrip("vV"), url, int(asset.get("size") or 0), m.group(1).lower())
                     self._update_label()
                     self.add_event("Yeni sürüm %s çıktı: %s" % (tag, core.RELEASES_URL), "info")
                 self.q.put(("ui", show, None))
@@ -2906,7 +2909,7 @@ class App(tk.Tk):
         else:
             self._open_releases()
 
-    def _download_update(self, ver, url, size):
+    def _download_update(self, ver, url, size, sha256):
         if not url or not messagebox.askokcancel(
                 "KO Takip", "KO Takip %s indirilsin mi? (~%d MB)\n\nİnince güncelleme için onay istenir." % (ver, size // 1048576 or 190)):
             return
@@ -2917,15 +2920,21 @@ class App(tk.Tk):
         def job():
             err = None
             try:
-                import urllib.request as _ur
+                import urllib.request as _ur, hashlib as _hl
+                if not url.startswith(core.UPDATE_HOST + "/"):
+                    raise IOError("beklenmeyen indirme adresi")
                 rq = _ur.Request(url, headers={"User-Agent": "KO-Takip/%s" % core.VERSION})
                 got, last = 0, 0.0
+                h = _hl.sha256()
                 with _ur.urlopen(rq, timeout=30) as r, open(part, "wb") as f:
+                    if not r.geturl().startswith(core.UPDATE_HOST + "/"):
+                        raise IOError("indirme başka bir adrese yönlendirildi")
                     while True:
                         b = r.read(1 << 20)
                         if not b:
                             break
                         f.write(b)
+                        h.update(b)
                         got += len(b)
                         if time.time() - last > 0.5:
                             last = time.time()
@@ -2934,6 +2943,8 @@ class App(tk.Tk):
                                         self.lbl_update.config(text=t), None))
                 if size and got != size:
                     raise IOError("eksik indi (%d / %d bayt)" % (got, size))
+                if h.hexdigest() != sha256:
+                    raise IOError("SHA256 tutmadı (dosya bozuk ya da değiştirilmiş): kurulmadı")
                 os.replace(part, final)
             except Exception as e:
                 err = str(e)
@@ -2950,8 +2961,7 @@ class App(tk.Tk):
                     self.add_event("Güncelleme indirilemedi: %s" % err, "warn")
                     return
                 self._check_staged()
-                if self._upd_staged:
-                    self._apply_update(*self._upd_staged)
+                self._apply_update(final, ver)              # indirilen (SHA256'sı doğrulanmış) dosya
             self.q.put(("ui", done, None))
         threading.Thread(target=job, daemon=True).start()
 
@@ -2980,7 +2990,7 @@ class App(tk.Tk):
                                       os.path.join(APP_DIR, "Raporlar", "guncelleme_kaydi.txt"))
             with open(ps1, "w", encoding="utf-8-sig") as f:
                 f.write(text)
-            flags = 0x00000008 | 0x00000200 | 0x08000000     # DETACHED | NEW_PROCESS_GROUP | NO_WINDOW
+            flags = 0x00000200 | 0x08000000     # NEW_PROCESS_GROUP | NO_WINDOW (DETACHED_PROCESS ile PowerShell açılmıyor)
             subprocess.Popen(["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-WindowStyle", "Hidden",
                               "-File", ps1], creationflags=flags, close_fds=True)
         except Exception:

@@ -148,6 +148,7 @@ REGION_NAMES = collections.OrderedDict([
 # 4.3: sürümler (yeni sürüm bildirimi)
 RELEASES_URL = "https://git.uxidee.com/dmrkfuat/KO_Takip/releases"
 RELEASES_API = "https://git.uxidee.com/api/v1/repos/dmrkfuat/KO_Takip/releases/latest"
+UPDATE_HOST = "https://git.uxidee.com"     # 4.8: otomatik güncelleme yalnız buradan (sürüm notundaki SHA256 ile)
 # 4.4: ortak eşya listesi (main dalı)
 ITEMS_URL = "https://git.uxidee.com/dmrkfuat/KO_Takip/raw/branch/main/esyalar.json"
 
