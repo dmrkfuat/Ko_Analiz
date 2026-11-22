@@ -685,8 +685,10 @@ class Tracker(object):
         return {"start": self.tur_start, "end": None, "drops": sum(items.values()), "value": value, "coins": coins}
 
     def _prices(self):
-        p = {n: v["price"] for n, v in self.itemdb.items.items() if v.get("price")}
-        p.update(self.market_item_prices or {})
+        """Kazanç hesabında kullanılan birim değerler. 4.8: 'kazanca dahil değil' işaretli eşyalar girmez."""
+        db = self.itemdb
+        p = {n: v["price"] for n, v in db.items.items() if v.get("price") and not v.get("noearn")}
+        p.update({n: v for n, v in (self.market_item_prices or {}).items() if not db.noearn(n)})
         return p
 
     def new_tur(self, reason="elle", auto=False, sold=None, learn=False):
@@ -891,10 +893,6 @@ class Tracker(object):
         seen = {k: v for k, v in res.items() if v is not None}
         if not seen:
             return
-        lim0 = int(self.cfg.get("pots_min", 20) or 0)
-        each = core.parse_thresholds(self.cfg.get("pots_min_each", ""))
-        every = core.parse_thresholds(self.cfg.get("pots_every", ""), float)
-        eta_min = int(self.cfg.get("pots_eta_min", 0) or 0)
         now = time.time()
         with self.lock:
             for name in res:
@@ -922,65 +920,10 @@ class Tracker(object):
             self.version += 1
             for name, n in accepted.items():
                 self.pot_hist[name].append((now, n))
-                lim = each.get(name.lower(), lim0)             # 4.3: pot başına eşik
-                key = "pot:" + name
-                self.state.setdefault(key, False)
-                eta = self._pot_eta(name, n, every, now)
-                self._low_alarm(key, bool(lim) and n <= lim, n >= lim + 5, "pot",       # 4.3: eşiğe inince (dahil)
-                                "POT AZALDI: %s — %d adet kaldı%s (eşik %d)" % (
-                                    name, n, " (~%s yeter)" % core.fmt_eta(eta[1]) if eta else "", lim),
-                                "%s dolduruldu (%d adet)" % (name, n))
-                # 4.3: bitmeden önce uyar (tüketim hızına göre; kullanım süresi bilinenlerde eşik yeterli)
-                ek = "pote:" + name
-                if name.lower() in every:
-                    continue
-                if not lim:                                    # 4.4: eşiği olmayan pot (ör. 480 MP) sadece gösterilir
-                    self.state[ek] = False
-                    continue
-                if eta_min and eta and n > 0 and eta[1] <= eta_min * 60 and not self.state.get(ek):
-                    self.state[ek] = True
-                    self.log("pot", "POT BİTMEK ÜZERE: %s ~%s içinde biter (%d adet, saatte ~%d gidiyor)"
-                             % (name, core.fmt_eta(eta[1]), n, round(eta[0])), "alarm")
-                elif self.state.get(ek) and (not eta or eta[1] > eta_min * 60 * 1.5):
-                    self.state[ek] = False
-            self._pot_groups(each, accepted, every, eta_min, now)
-            self.state["pot"] = any(v for k, v in self.state.items() if k.startswith("pot:"))
+            # 4.8: pot eşiği ve 'bitmeden uyar' kaldırıldı (kullanıcı isteği): potlar yalnız okunur / gösterilir
+            self.state["pot"] = False
 
     POT_GONE_READS = 2          # 4.6.7: slotu art arda bu kadar okuma boş olan pot bitti sayılır (~10 sn'de bir okunur)
-
-    def _pot_groups(self, each, accepted, every, eta_min, now):
-        """4.6.2: toplam eşik, ör. '1920 MP+1920 MP DC=20': grubun TOPLAMI eşiğin altına inince uyar (aynı işi
-        gören iki farklı pot). Envanter açıkken simgesi art arda 3 karede hiç görünmeyen grup potu bitmiş sayılır (0)."""
-        groups = [(k, v) for k, v in each.items() if "+" in k]
-        if not groups:
-            return
-        byl = {n.lower(): n for n in self.pots}
-        for gk, glim in groups:
-            members = [byl.get(m.strip(), m.strip()) for m in gk.split("+") if m.strip()]
-            if not any(m in accepted for m in members):
-                continue                                    # grubun hiçbir potu bu karede okunmadı (envanter kapalı)
-            vals = {m: 0 if self._pot_absent[m] >= self.POT_GONE_READS else (self.pots.get(m) or 0) for m in members}
-            total = sum(vals.values())
-            label = " + ".join(members)
-            key = "pot:" + "+".join(members)
-            self.state.setdefault(key, False)
-            detail = ", ".join("%s %d" % (m, vals[m]) for m in members)
-            self._low_alarm(key, total < glim, total >= glim + 5, "pot",
-                            "POT AZALDI: %s — toplam %d kaldı (%s; eşik: %d'nin altı)" % (label, total, detail, glim),
-                            "%s dolduruldu (toplam %d)" % (label, total))
-            ek = "pote:" + "+".join(members)
-            rate = 0.0
-            for m in members:
-                e = self._pot_eta(m, vals[m], every, now) if vals[m] else None
-                if e and e[0] > 0:
-                    rate += e[0]
-            sec = total * 3600.0 / rate if rate > 0 else None
-            if eta_min and sec and total > 0 and sec <= eta_min * 60 and not self.state.get(ek):
-                self.state[ek] = True
-                self.log("pot", "POT BİTMEK ÜZERE: %s toplamı ~%s içinde biter (%d adet, saatte ~%d gidiyor)"
-                         % (label, core.fmt_eta(sec), total, round(rate)), "alarm")
-            elif self.state.get(ek) and (not sec or sec > eta_min * 60 * 1.5):
-                self.state[ek] = False
 
     # ------------------------------------------- 4.4: yakındaki yabancı oyuncular
     def known_players(self):
@@ -1523,7 +1466,7 @@ class Tracker(object):
              ("genie", "genie_enabled", "Genie kapalı"), ("inv", "inv_enabled", "Envanter dolu"),
              ("stall", "stall_enabled", "Kazanç yok (takılma)"),
              ("self_mp", "self_enabled", "Mana az"), ("weight", "weight_enabled", "Ağırlık dolu"),
-             ("pot", "pots_enabled", "Pot azaldı"), ("ks", "stranger_enabled", "KS olabilir (kazanç düştü)")]
+             ("ks", "stranger_enabled", "KS olabilir (kazanç düştü)")]
         with self.lock:
             out = [txt for k, opt, txt in m if self.state.get(k) and self.on(opt)]
             if self.state.get("stranger") and self.on("stranger_enabled") and self.cfg.get("stranger_mode") == "all":
@@ -1548,8 +1491,7 @@ class Tracker(object):
                     d[label] += c
                     if ik[0] == "u":
                         unknown.add(label)
-            prices = {n: v["price"] for n, v in self.itemdb.items.items() if v.get("price")}
-            prices.update(self.market_item_prices or {})          # 4.6.9: pazardan (takip başında sabitlenir)
+            prices = self._prices()          # 4.6.9: pazardan (takip başında sabitlenir) · 4.8: hariç tutulanlar yok
             items = collections.OrderedDict((n, c) for n, c in items.items() if c or n == main)
             # 4.5: partide coin ortak: tablodaki her üyeye senin partideyken aldığın coin de yazılır
             members = [self.names.display(("p", k)) for k in self.party_keys] if self.coins_shared else []
@@ -1567,6 +1509,7 @@ class Tracker(object):
                 "version": self.version, "main": main, "coins": self.coins,
                 "coin_lines": self.coin_lines, "coin_bad": self.coin_bad,
                 "items": items, "unknown": unknown, "prices": prices,
+                "noearn": sorted(n for n, v in self.itemdb.items.items() if v.get("noearn")),
                 "value": value, "value_total": sum(value.values()) + unnamed * self.coins_shared,
                 "value_me": value.get(main, 0),
                 "coins_shared": self.coins_shared, "party_members": members, "party_size": size,

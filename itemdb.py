@@ -31,8 +31,10 @@ def parse_price(s):
 
 
 class ItemDB(object):
-    """{ad: {"price": int, "valuable": bool, "junk": bool, "aliases": [OCR yazımları]}}
-    junk (değersiz): sayılmaz, drop listesine ve rapora girmez."""
+    """{ad: {"price": int, "valuable": bool, "junk": bool, "aliases": [OCR yazımları], "noearn": bool}}
+    junk (değersiz): sayılmaz, drop listesine ve rapora girmez.
+    noearn (4.8, kazanca dahil değil): drop listesinde görünür ama tahmini kazanca / rapora değer katmaz.
+    Yalnız yerel tercihtir: ortak listeye (fiyat PR'ı) gönderilmez, sunucu eşitlemesi ezmez."""
 
     def __init__(self, path=None):
         self.path = path
@@ -51,7 +53,7 @@ class ItemDB(object):
             for it in data["items"]:
                 if isinstance(it, dict) and it.get("name"):
                     db.set(it["name"], it.get("price", 0), it.get("valuable", False), it.get("aliases", []),
-                           junk=it.get("junk", False))
+                           junk=it.get("junk", False), noearn=bool(it.get("noearn", False)))
         else:                                   # ilk açılış: yerleşik liste + eski items.txt
             for n in seed_names:
                 db.set(n, 0, False)
@@ -69,7 +71,8 @@ class ItemDB(object):
     def copy(self):
         return copy.deepcopy(self)
 
-    def set(self, name, price=0, valuable=False, aliases=None, old_name=None, junk=False):
+    def set(self, name, price=0, valuable=False, aliases=None, old_name=None, junk=False, noearn=None):
+        """noearn=None: önceki değer korunur (sunucu eşitlemesi, ad değişikliği)."""
         name = re.sub(r"\s+", " ", str(name)).strip()
         if not name:
             raise ValueError("Eşya adı boş olamaz")
@@ -79,9 +82,24 @@ class ItemDB(object):
             price = int(price)
         except (TypeError, ValueError):
             price = 0
+        if noearn is None:
+            noearn = bool((prev or {}).get("noearn", False))
         self.items[name] = {"price": max(0, price), "valuable": bool(valuable) and not junk, "junk": bool(junk),
                             "aliases": [a for a in al if a and a != name]}
+        if noearn:
+            self.items[name]["noearn"] = True          # yalnız işaretliyken yazılır (dosya sade kalsın)
         return name
+
+    def noearn(self, name):
+        """4.8: kazanca dahil değil mi (Eşyalar sekmesindeki düğme)."""
+        return bool(self.items.get(name, {}).get("noearn", False))
+
+    def set_noearn(self, name, on):
+        if name in self.items:
+            if on:
+                self.items[name]["noearn"] = True
+            else:
+                self.items[name].pop("noearn", None)
 
     def delete(self, name):
         self.items.pop(name, None)

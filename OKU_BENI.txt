@@ -1,5 +1,25 @@
-KO TAKIP v4.7.5 - kullanim
+KO TAKIP v4.8.0 - kullanim
 ==========================
+
+4.8.0
+- ANA EKRAN: ilk sekme 'Ana ekran'. Solda 11 kucuk kart (Baglanti, Karakter, Parti, Genie, Coin / altin net,
+  Tahmini / saat, Kesilen mob, Envanter, Can / mana, Potlar, Agirlik), sagda ekranin 1/3'unde canli olay akisi
+  (en yeni ustte; cift tik: o anin ekran goruntusu). 'Okuma kaynagi' alttaki cubukta yazar.
+- SEKMELER TAM EKRAN: Drop'lar / Olaylar / Esyalar / Gecmis / Analiz / Ayarlar'a tiklayinca kartlar gizlenir,
+  sekme tum alani kullanir. Ana ekrana 'Ana ekran' sekmesiyle donulur. Drop'lar'daki ozet kartlari kuculdu.
+- PARTI SEKMESI KALDIRILDI (parti sagligi ve Genie): parti can barlari artik okunmaz, Ayarlar'daki 'Parti
+  sagligi' bolumu de kalkti. Kendi Genie durumun Ana ekrandaki Genie kartinda.
+- ESYALAR - PAZAR FIYATI: listede 'Pazar (satis · alis)' sutunu: internetten (enucuzgb) cekilen en dusuk
+  satis (S) ve en yuksek alis (A) ilani, '+1' ilanlardan geldiyse '(+1)'. Ustte son cekim saati ve
+  'Pazardan simdi cek' dugmesi (6 saati beklemeden). Yalniz Degerli isaretli esyalar pazardan cekilir.
+- ESYALAR - KAZANCA DAHIL ET / ETME: listeden esya sec (Ctrl / Shift ile birden cok) -> alttaki
+  'Kazanca dahil et' / 'Kazanca dahil etme' dugmeleri; ya da duzenle panelinde 'Kazanca: Dahil / Dahil degil'.
+  Dahil olmayan esya drop listesinde gorunur ('hariç' yazar) ama tahmini kazanca, saatlik hiza, tura,
+  rapora, gecmise ve Telegram ozetine deger katmaz; fiyati da sorulmaz. Tercih yalniz sende kalir (ortak
+  esya listesine gonderilmez). Takip surerken degistirirsen hemen uygulanir.
+- POT ESIGI KALDIRILDI: 'Pot basina esik', 'Pot esigi (adet)' ve 'Bitmeden uyar (dk)' ayarlari ve 'POT AZALDI' /
+  'POT BITMEK UZERE' uyarilari yok. Potlar okunmaya, harcanan adet, maliyet ve ne kadar yetecegi gosterilmeye
+  devam eder.
 
 4.7.5
 - TAKIP SURERKEN EKLENEN DEGERLI ESYA: Esyalar'da yeni bir esyayi degerli isaretleyince fiyati pazardan
@@ -205,7 +225,7 @@ KO TAKIP v4.7.5 - kullanim
 4.3 YENILIKLER
 - BITIS TAHMINI: potlarin tuketim hizi olculur; Potlar kartinda her potun yaninda ne kadar yetecegi
   yazar (or. 720 HP · ~3 sa 10 dk). Envanter ve agirlik kartinin altinda 'ne zaman dolar' tahmini.
-  Ayarlar > Karakter durumu > 'Bitmeden uyar (dk)': bir pot bu surede bitecekse onceden alarm (varsayilan 30).
+  (4.8: 'Bitmeden uyar' kaldirildi.)
 - POT BASINA ESIK: 'Pot basina esik' alanina or. 720 HP=20, 1920 MP=50 yaz; yazilmayanlar icin genel esik.
   Uyari, sayi esige INDIGINDE gelir (esik dahil).
 - WOLF ve GENIE: potlar/ klasorune eklendi, envanterde otomatik bulunur. Varsayilan: Wolf 10'a, Genie 1'e
@@ -227,7 +247,7 @@ KO TAKIP v4.7.5 - kullanim
 - AGIRLIK: envanterdeki 'Weight' okunur; esige (varsayilan %95) gelince alarm. Envanter acik olmali.
 - POTLAR (otomatik, bolge cizmek gerekmez): 'potlar' klasorundeki simgeler (1920 MP, 720 HP, 480 MP)
   envanterde kendiliginden bulunur, slottaki adet okunur ve 'Potlar' kartinda ayri ayri yazar
-  (or. 1920 MP 323 · 720 HP 8 · 480 MP 155). Herhangi biri esigin (varsayilan 20) altina inince alarm.
+  (or. 1920 MP 323 · 720 HP 8 · 480 MP 155). 4.8: pot uyarisi yok, yalniz gosterilir.
   Envanter acik olmali; kapaliyken son gorulen degerler kalir.
   Baska bir pot eklemek icin: slotun ekran goruntusunu (rakam dahil, ~45x45) 'potlar' klasorune
   '4 - Ad.png' olarak koy (bastaki sayi kartta siralamadir).
@@ -339,15 +359,16 @@ ILK AYAR
 2) "Test Et": her kutunun ne okudugunu resimli gosterir (parti canlari, Genie satirlari dahil).
 3) Spot adini yaz (or. Military Camp 2) ve Baslat.
 
-SEKMELER
+SEKMELER (4.8: tiklayinca tam ekran acilir)
+- Ana ekran: durum kartlari + canli olay akisi.
 - Drop'lar : karakter bazinda drop, adet ve tahmini deger.
-- Parti    : uyelerin can barlari (yalniz gosterim, uyari yok) ve Genie durumu.
 - Olaylar  : tum olaylar; gorunrulu olaya cift tikla -> o anin ekran goruntusu.
-- Esyalar  : esya listesi, fiyat (50k, 1.5m ...), "Degerli" isareti; taninmayan OCR adlarini
+- Esyalar  : esya listesi, fiyat (50k, 1.5m ...), pazar fiyati, "Degerli" isareti, kazanca dahil / degil;
+             taninmayan OCR adlarini
              dogru esyaya bagla ya da yeni esya yap. (items.txt yerine esyalar.json kullanilir.)
 - Gecmis   : her oturum (spot, sure, coin, kazanc, kazanc/saat) ve spot ortalamalari; raporu ac,
              spot adini degistir, sil.
-- Ayarlar  : her uyariyi ac/kapa; Genie suresi, parti can barlarini okuma, envanter mesaji,
+- Ayarlar  : her uyariyi ac/kapa; Genie suresi, envanter mesaji,
              degerli drop kapsami, ekran goruntusu, zamanlayici, tepsi, Windows'la baslat,
              durum dosyasi, goruntu kaynagi.
 
@@ -355,7 +376,6 @@ UYARILAR (hepsi Ayarlar'dan acilip kapatilabilir)
 - Olum, Disconnect, parti azalmasi, oyun penceresi kapanmasi.
 - Genie: "X has stopped using Genie" goruldukten sonra ayarlanan surede (varsayilan 5 dk)
   "X used Genie" gelmezse. Varsayilan sadece kendi karakterin; istersen parti uyeleri de.
-- Parti cani: bir uyenin cani esigin altinda ayarlanan sure kalirsa (bar bossa "olmus olabilir").
 - Envanter dolu: envanter penceresindeki dolu slot sayisi (istege bagli: oyundaki mesaj metni).
 - Degerli drop: Esyalar'da "Degerli" isaretli esya dusunce ayri ses + altin serit.
 - Uyari aninda ve degerli dropta oyun goruntusu Raporlar\Goruntuler'e kaydedilir.

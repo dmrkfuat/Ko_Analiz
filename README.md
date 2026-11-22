@@ -4,7 +4,7 @@ Knight Online için **ekran okuyan** drop / uyarı takipçisi (Windows).
 Oyun penceresini Windows Graphics Capture ile okur, yazıları Tesseract OCR ile çözer.
 **Oyuna dokunmaz:** belleğe erişmez, tuşa basmaz, paket göndermez; yalnızca ekrana bakar.
 
-Sürüm: **4.7.5**
+Sürüm: **4.8.0**
 
 ## Neler yapar?
 
@@ -22,10 +22,10 @@ Sürüm: **4.7.5**
 
 **Uyarılar** (ses + ekran + isteğe bağlı Telegram, olay anının ekran görüntüsüyle)
 - Karakter öldü, bağlantı koptu (DC), oyun penceresi kapandı.
-- Parti kişi sayısı azaldı (üyelerin can barları Parti sekmesinde gösterilir; can uyarısı yok).
+- Parti kişi sayısı azaldı.
 - Manan düştü, ağırlık doldu, envanter doldu.
-- Pot azaldı: `potlar/` klasöründeki simgeler envanterde **kendiliğinden bulunur**, adetleri okunur; pot başına eşik (varsayılan: yalnızca 1920 MP / 720 HP ile Wolf ve Genie uyarır). Hazır simgeler: 1920 MP, 1920 MP DC (satın alınan, mor), 720 HP, 480 MP, Wolf, Genie, Genie Hammer (Wolf ve Genie için kalan süre = adet × kullanım süresi). Toplam eşik: `1920 MP+1920 MP DC=20` iki potun toplamı 20'nin altına inince uyarır.
-- **Bitiş tahmini:** potlar ne kadar yeter, envanter / ağırlık ne zaman dolar; pot bitmeden önce uyarı.
+- Potlar (uyarı yok, yalnız gösterilir): `potlar/` klasöründeki simgeler envanterde **kendiliğinden bulunur**, adetleri, harcanan adet ve ne kadar yeteceği Potlar kartında yazar. Hazır simgeler: 1920 MP, 1920 MP DC (satın alınan, mor), 720 HP, 480 MP, Wolf, Genie, Genie Hammer (Wolf ve Genie için kalan süre = adet × kullanım süresi).
+- **Bitiş tahmini:** potlar ne kadar yeter, envanter / ağırlık ne zaman dolar.
 - Genie durdu, X dakikadır kazanç yok (takılma), değerli drop düştü.
 - Değerli drop normalden çok uzun süredir gelmiyor (geçmişteki sıklığa göre).
 - Parti üyesi ayrıldı / katıldı (adıyla).

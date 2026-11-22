@@ -137,13 +137,14 @@ class StatCard(tk.Frame):
         self.stripe = tk.Frame(self, bg=LINE, width=3)
         self.stripe.pack(side="left", fill="y")
         inner = tk.Frame(self, bg=PANEL)
-        inner.pack(side="left", fill="both", expand=True, padx=(10, 8), pady=7)
+        inner.pack(side="left", fill="both", expand=True, padx=(9, 7), pady=5)
         top = tk.Frame(inner, bg=PANEL)
         top.pack(fill="x")
         tk.Label(top, text=title.upper(), bg=PANEL, fg=MUTED, font=font(8, "bold")).pack(side="left")
         self.dot = tk.Label(top, text="●", bg=PANEL, fg=DIM, font=font(8))
         self.dot.pack(side="right")
-        self.value = tk.Label(inner, text="—", bg=PANEL, fg=FG, font=font(12, "bold", num=True), anchor="w")
+        self.value = tk.Label(inner, text="—", bg=PANEL, fg=FG, font=font(11, "bold", num=True), anchor="w",
+                              justify="left")
         self.value.pack(fill="x")
         self.inner = inner
         self.sub = None
@@ -177,9 +178,9 @@ class ListCard(StatCard):
         while len(self.rows) < len(rows):
             r = tk.Frame(self.box, bg=PANEL)
             r.pack(fill="x")
-            a = tk.Label(r, bg=PANEL, fg=MUTED, font=font(10), anchor="w")
+            a = tk.Label(r, bg=PANEL, fg=MUTED, font=font(9), anchor="w")
             a.pack(side="left")
-            b = tk.Label(r, bg=PANEL, font=font(12, "bold", num=True), anchor="e")
+            b = tk.Label(r, bg=PANEL, font=font(11, "bold", num=True), anchor="e")
             b.pack(side="right")
             self.rows.append((r, a, b))
         for i, (r, a, b) in enumerate(self.rows):
@@ -198,22 +199,23 @@ class BigStat(tk.Frame):
 
     def __init__(self, parent, title, color=FG, bar=False):
         super().__init__(parent, bg=PANEL, highlightthickness=1, highlightbackground=LINE)
-        self.title = tk.Label(self, text=title.upper(), bg=PANEL, fg=MUTED, font=font(9, "bold"))
-        self.title.pack(anchor="w", padx=14, pady=(12, 0))
+        # 4.8: küçültüldü (rakam 24 -> 17 pt, kenar boşlukları azaldı)
+        self.title = tk.Label(self, text=title.upper(), bg=PANEL, fg=MUTED, font=font(8, "bold"))
+        self.title.pack(anchor="w", padx=10, pady=(8, 0))
         row = tk.Frame(self, bg=PANEL)
-        row.pack(fill="x", padx=14)
-        self.value = tk.Label(row, text="0", bg=PANEL, fg=color, font=font(24, "bold", num=True))
+        row.pack(fill="x", padx=10)
+        self.value = tk.Label(row, text="0", bg=PANEL, fg=color, font=font(17, "bold", num=True))
         self.value.pack(side="left")
-        self.unit = tk.Label(row, text="", bg=PANEL, fg=MUTED, font=font(10))
-        self.unit.pack(side="left", padx=(6, 0), pady=(10, 0))
-        self.badge = tk.Label(row, text="", bg=PANEL, fg=GREEN, font=font(9, "bold"))
-        self.badge.pack(side="right", pady=(8, 0))
-        self.sub = tk.Label(self, text="", bg=PANEL, fg=MUTED, font=font(9), anchor="w")
-        self.sub.pack(fill="x", padx=14, pady=(0, 10 if not bar else 4))
+        self.unit = tk.Label(row, text="", bg=PANEL, fg=MUTED, font=font(9))
+        self.unit.pack(side="left", padx=(5, 0), pady=(6, 0))
+        self.badge = tk.Label(row, text="", bg=PANEL, fg=GREEN, font=font(8, "bold"))
+        self.badge.pack(side="right", pady=(5, 0))
+        self.sub = tk.Label(self, text="", bg=PANEL, fg=MUTED, font=font(8), anchor="w")
+        self.sub.pack(fill="x", padx=10, pady=(0, 7 if not bar else 3))
         self.bar = None
         if bar:
-            self.bar = tk.Canvas(self, height=4, bg=PANEL2, highlightthickness=0)
-            self.bar.pack(fill="x", padx=14, pady=(0, 12))
+            self.bar = tk.Canvas(self, height=3, bg=PANEL2, highlightthickness=0)
+            self.bar.pack(fill="x", padx=10, pady=(0, 8))
 
     def set(self, value, unit="", sub="", badge="", badge_bg=None, parts=None):
         self.value.config(text=value)
@@ -227,7 +229,7 @@ class BigStat(tk.Frame):
             x = 0
             for n, col in parts:
                 dx = w * n / tot
-                self.bar.create_rectangle(x, 0, x + dx, 4, fill=col, outline="")
+                self.bar.create_rectangle(x, 0, x + dx, 3, fill=col, outline="")
                 x += dx
 
 

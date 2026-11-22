@@ -264,8 +264,6 @@ class Worker(threading.Thread):
                         jobs = [("log", tr.process_log)]
                         if tick % 2 == 0 and (self.cfg.get("genie_enabled") or self.cfg.get("save_lines")):
                             jobs.append(("chat", tr.process_chat))
-                        if tick % 2 == 1 and self.cfg.get("hp_enabled") and tr.party_known():
-                            jobs.append(("party_hp", tr.process_party_hp))
                         if tick % 6 == 3 and self.cfg.get("inv_enabled"):
                             jobs.append(("inventory", tr.process_inventory))     # hızlı (renk sayımı)
                         for name, fn in jobs:
@@ -504,26 +502,6 @@ class App(tk.Tk):
         self.banner.bind("<Button-1>", lambda e: self.ack_alarm())
         self.bind("<Configure>", lambda e: e.widget is self and self.banner.config(wraplength=max(400, e.width - 60)))
 
-        # --- durum kartları
-        chips = tk.Frame(self, bg=BG)
-        chips.pack(fill="x", padx=16)
-        names = [("chip_dc", "Bağlantı"), ("chip_dead", "Karakter"), ("chip_genie", "Genie"), ("chip_inv", "Envanter"),
-                 ("chip_party", "Parti"), ("chip_coin", "Coin · altın net"), ("chip_rate", "Tahmini / saat"),
-                 ("chip_src", "Okuma kaynağı")]
-        for i, (attr, title) in enumerate(names):
-            chips.grid_columnconfigure(i, weight=1, uniform="chip")
-            c = ui.StatCard(chips, title)
-            c.grid(row=0, column=i, sticky="nsew", padx=(0 if i == 0 else 6, 0))
-            setattr(self, attr, c)
-        # 4.2: ikinci sıra
-        names2 = [("chip_kill", "Kesilen mob"), ("chip_self", "Canın · mana"), ("chip_weight", "Ağırlık"),
-                  ("chip_pot", "Potlar"), ("chip_gain", "Son kazanç")]
-        spans = [(0, 2), (2, 2), (4, 1), (5, 2), (7, 1)]
-        for (attr, title), (col, span) in zip(names2, spans):
-            c = (ui.ListCard if attr == "chip_pot" else ui.StatCard)(chips, title)
-            c.grid(row=1, column=col, columnspan=span, sticky="nsew", padx=(0 if col == 0 else 6, 0), pady=(6, 0))
-            setattr(self, attr, c)
-
         # --- alt durum çubuğu
         foot = tk.Frame(self, bg=ui.BAR)
         foot.pack(side="bottom", fill="x")
@@ -537,9 +515,9 @@ class App(tk.Tk):
         # --- sekmeler
         self._wheel = {}
         self.nb = ui.TabView(self, right_text="Sadece ekrana bakar · oyuna dokunmaz")
-        self.nb.pack(fill="both", expand=True, pady=(12, 0))
+        self.nb.pack(fill="both", expand=True, pady=(4, 0))
+        self._build_home()                 # 4.8: kartlar + canlı olaylar; diğer sekmeler tam ekran açılır
         self._build_drops()
-        self._build_party()
         self._build_events()
         self._build_items()
         self._build_history()
@@ -629,7 +607,7 @@ class App(tk.Tk):
             c.pack(side="left", padx=(0, 8))
             self.chips[key] = c
         self.chips["all"].set(active=True)
-        self.drop_search = ui.SearchBox(flt, "Eşya veya kişi ara…", lambda t: self._refill(), width=22)
+        self.drop_search = ui.SearchBox(flt, "Eşya / kişi ara…", lambda t: self._refill(), width=14)
         self.drop_search.pack(side="left", padx=(8, 0), fill="y")
         seg = ui.Segmented(flt, self.drop_view, [("group", "Kişiye göre", "#2f6fed"), ("time", "Zaman akışı", "#2f6fed")])
         seg.configure(bg=BG)
@@ -770,14 +748,36 @@ class App(tk.Tk):
     def _mine(self):
         return getattr(self, "drop_scope", None) is None or self.drop_scope.get() == "me"
 
-    # --- Parti
-    def _build_party(self):
-        f = self._tab("Parti")
-        c = ui.Card(f, "Parti sağlığı ve Genie", subtitle="can barları parti panelinden piksel ölçülerek okunur", accent=ui.RED)
-        c.pack(fill="both", expand=True, padx=16, pady=14)
-        self.party_canvas = tk.Canvas(c.body, bg=PANEL, highlightthickness=0, height=300)
-        self.party_canvas.pack(fill="both", expand=True)
-        self.party_canvas.bind("<Configure>", lambda e: self._draw_party(self.last_snap))
+    # --- 4.8: Ana ekran — durum kartları (2/3) + canlı olay akışı (1/3)
+    # (öznitelik, başlık, satır, sütun, kaç satır) · kartlar küçük ve sabit yükseklikte, üstten dizilir
+    HOME_CARDS = [("chip_dc", "Bağlantı", 0, 0, 1), ("chip_dead", "Karakter", 0, 1, 1),
+                  ("chip_party", "Parti", 1, 0, 1), ("chip_genie", "Genie", 1, 1, 1),
+                  ("chip_coin", "Coin · altın net", 2, 0, 1), ("chip_rate", "Tahmini / saat", 2, 1, 1),
+                  ("chip_kill", "Kesilen mob", 3, 0, 1), ("chip_inv", "Envanter", 3, 1, 1),
+                  ("chip_self", "Canın · mana", 4, 0, 1), ("chip_pot", "Potlar", 4, 1, 2),
+                  ("chip_weight", "Ağırlık", 5, 0, 1)]
+
+    def _build_home(self):
+        f = self._tab("Ana ekran")
+        body = tk.Frame(f, bg=BG)
+        body.pack(fill="both", expand=True, padx=16, pady=(10, 12))
+        body.grid_columnconfigure(0, weight=2, uniform="home")
+        body.grid_columnconfigure(1, weight=1, uniform="home")
+        body.grid_rowconfigure(0, weight=1)
+        grid = tk.Frame(body, bg=BG)
+        grid.grid(row=0, column=0, sticky="new", padx=(0, 10))
+        for c in range(2):
+            grid.grid_columnconfigure(c, weight=1, uniform="hc")
+        for attr, title, r, col, rs in self.HOME_CARDS:
+            w = (ui.ListCard if attr == "chip_pot" else ui.StatCard)(grid, title)
+            w.grid(row=r, column=col, rowspan=rs, sticky="nsew", padx=(0 if col == 0 else 6, 0), pady=(0 if r == 0 else 6, 0))
+            setattr(self, attr, w)
+        ev = ui.Card(body, "Canlı olaylar", subtitle="en yeni üstte · çift tık: ekran görüntüsü", accent=AMBER, pad=10)
+        ev.grid(row=0, column=1, sticky="nsew")
+        self.events_live = tk.Listbox(ev.body, bg=PANEL, fg=FG, relief="flat", font=("Consolas", 9), height=6,
+                                      selectbackground="#1f3b63", activestyle="none", highlightthickness=0, bd=0)
+        self.events_live.pack(fill="both", expand=True)
+        self.events_live.bind("<Double-Button-1>", self._open_event_shot)
 
     # --- Olaylar
     def _build_events(self):
@@ -819,13 +819,43 @@ class App(tk.Tk):
         right = tk.Frame(body, bg=BG, width=380)
         right.pack(side="right", fill="y", padx=(12, 0))
         right.pack_propagate(False)
-        left = ui.Card(body, "Eşya listesi", subtitle="fiyatlar tahmini kazancı hesaplar", accent=GREEN)
-        left.pack(side="left", fill="both", expand=True)
-        tf, self.items_tree = self._tree(left.body, ("ad", "tur", "fiyat"), ("Eşya adı", "Tür", "Birim fiyat"),
-                                         (300, 130, 140), height=10, stretch_col="ad")
+        leftcol = tk.Frame(body, bg=BG)
+        leftcol.pack(side="left", fill="both", expand=True)
+        # 4.8: 'Tanınmayan adlar' listenin altında (sağ sütunda düzenleme kartının altında kalıp görünmüyordu)
+        uk = ui.Card(leftcol, "Tanınmayan adlar", subtitle="bu oturumda okunan, listede olmayan", accent=AMBER, pad=10)
+        uk.pack(side="bottom", fill="x", pady=(10, 0))
+        ub = tk.Frame(uk.body, bg=PANEL)
+        ub.pack(side="right", fill="y", padx=(8, 0))
+        ui.Btn(ub, "⊕  Yeni eşya", self._unk_as_new, kind="green").pack(fill="x")
+        ui.Btn(ub, "⇄  Seçili eşyaya bağla", self._unk_link).pack(fill="x", pady=(6, 0))
+        self.unk_list = tk.Listbox(uk.body, bg=ui.PANEL2, fg=AMBER, relief="flat", height=3, highlightthickness=0, bd=0,
+                                   font=ui.font(10), selectbackground="#1f3b63", exportselection=False)
+        self.unk_list.pack(side="left", fill="both", expand=True)
+        left = ui.Card(leftcol, "Eşya listesi", subtitle="fiyatlar tahmini kazancı hesaplar · pazar fiyatı internetten",
+                       accent=GREEN)
+        left.pack(side="top", fill="both", expand=True)
+        # 4.8: pazardan son çekilen veri + elle yenileme
+        mb = tk.Frame(left.body, bg=PANEL)
+        mb.pack(fill="x", pady=(0, 6))
+        self.lbl_items_market = tk.Label(mb, text="", bg=PANEL, fg=MUTED, font=ui.font(9), anchor="w", justify="left")
+        self.lbl_items_market.pack(side="left", fill="x", expand=True)
+        ui.Btn(mb, "↻  Pazardan şimdi çek", self._items_market_fetch).pack(side="right")
+        # 4.8: seçili eşyalar kazanca dahil / değil (çoklu seçim: Ctrl / Shift)
+        eb = tk.Frame(left.body, bg=ui.PANEL2)
+        eb.pack(side="bottom", fill="x", pady=(6, 0))
+        self.lbl_items_sel = tk.Label(eb, text="Eşya seç (Ctrl/Shift ile birden çok) → kazanca dahil et / etme",
+                                      bg=ui.PANEL2, fg=MUTED, font=ui.font(9))
+        self.lbl_items_sel.pack(side="left", padx=10, pady=6)
+        ui.Btn(eb, "✗  Kazanca dahil etme", lambda: self._items_set_earn(False)).pack(side="right", padx=(6, 8), pady=5)
+        ui.Btn(eb, "✓  Kazanca dahil et", lambda: self._items_set_earn(True), kind="green").pack(side="right", pady=5)
+        tf, self.items_tree = self._tree(left.body, ("ad", "tur", "kazanc", "fiyat", "pazar"),
+                                         ("Eşya adı", "Tür", "Kazanç", "Listedeki fiyat", "Pazar (satış · alış)"),
+                                         (240, 110, 80, 120, 220), height=10, stretch_col="ad")
         tf.pack(fill="both", expand=True)
+        self.items_tree.configure(selectmode="extended")
         self.items_tree.tag_configure("valuable", foreground=GOLD)
         self.items_tree.tag_configure("junk", foreground=DIM)
+        self.items_tree.tag_configure("noearn", foreground=MUTED)
         self.items_tree.bind("<<TreeviewSelect>>", self._item_selected)
 
         ed = ui.Card(right, "Eşya düzenle / yeni ekle", accent=ui.BLUE)
@@ -837,12 +867,21 @@ class App(tk.Tk):
         tk.Label(b, text="BİRİM FİYAT", bg=PANEL, fg=MUTED, font=ui.font(8, "bold")).pack(anchor="w")
         self.var_iprice = tk.StringVar()
         self._entry(b, self.var_iprice, 34).pack(fill="x", ipady=6, pady=(2, 2))
-        tk.Label(b, text="ⓘ  50000 · 50k · 1.5m · 1m 350k", bg=PANEL, fg=MUTED, font=ui.font(9)).pack(anchor="w", pady=(0, 10))
+        tk.Label(b, text="ⓘ  50000 · 50k · 1.5m · 1m 350k", bg=PANEL, fg=MUTED, font=ui.font(9)).pack(anchor="w", pady=(0, 2))
+        self.lbl_imarket = tk.Label(b, text="", bg=PANEL, fg=ui.CYAN, font=ui.font(9), anchor="w", justify="left",
+                                    wraplength=340)
+        self.lbl_imarket.pack(anchor="w", fill="x", pady=(0, 8))
         tk.Label(b, text="TÜR", bg=PANEL, fg=MUTED, font=ui.font(8, "bold")).pack(anchor="w")
         self.var_ikind = tk.StringVar(value="normal")
         ui.Segmented(b, self.var_ikind, [("normal", "Normal", "#3a4250"), ("valuable", "★ Değerli", AMBER),
                                          ("junk", "Değersiz", "#4b5563")]).pack(fill="x", pady=(4, 4))
         tk.Label(b, text="★ Değerli: ayrı ses + ekran görüntüsü · Değersiz: listede ve raporda görünmez",
+                 bg=PANEL, fg=MUTED, font=ui.font(9), wraplength=340, justify="left").pack(anchor="w", pady=(0, 8))
+        tk.Label(b, text="KAZANCA", bg=PANEL, fg=MUTED, font=ui.font(8, "bold")).pack(anchor="w")
+        self.var_iearn = tk.StringVar(value="dahil")
+        ui.Segmented(b, self.var_iearn, [("dahil", "✓ Dahil", ui.GREEN_D), ("haric", "✗ Dahil değil", "#4b5563")]).pack(
+            fill="x", pady=(4, 4))
+        tk.Label(b, text="Dahil değil: drop listesinde görünür ama tahmini kazanca, hıza ve rapora değer katmaz",
                  bg=PANEL, fg=MUTED, font=ui.font(9), wraplength=340, justify="left").pack(anchor="w", pady=(0, 10))
         bf = tk.Frame(b, bg=PANEL)
         bf.pack(fill="x")
@@ -850,15 +889,6 @@ class App(tk.Tk):
         ui.Btn(bf, "Sil", self._item_delete).pack(side="left", padx=6)
         ui.Btn(bf, "+ Yeni", self._item_clear).pack(side="left")
 
-        uk = ui.Card(right, "Tanınmayan adlar", subtitle="bu oturumda okunan, listede olmayan", accent=AMBER)
-        uk.pack(fill="both", expand=True, pady=(12, 0))
-        self.unk_list = tk.Listbox(uk.body, bg=ui.PANEL2, fg=AMBER, relief="flat", height=3, highlightthickness=0, bd=0,
-                                   font=ui.font(10), selectbackground="#1f3b63", exportselection=False)
-        self.unk_list.pack(fill="both", expand=True)
-        ub = tk.Frame(uk.body, bg=PANEL)
-        ub.pack(fill="x", pady=(8, 0))
-        ui.Btn(ub, "⊕  Yeni eşya", self._unk_as_new, kind="green").pack(side="left", fill="x", expand=True)
-        ui.Btn(ub, "⇄  Seçili eşyaya bağla", self._unk_link).pack(side="left", fill="x", expand=True, padx=(6, 0))
         self._fill_items()
 
     def _set_item_filter(self, key):
@@ -994,6 +1024,8 @@ class App(tk.Tk):
     def _an_price(self, label, s):
         if self.itemdb.junk(label):
             return None
+        if self.itemdb.noearn(label):                            # 4.8: kazanca dahil değil
+            return 0
         m = (s.get("item_market") or {}).get(label)             # 4.6.9: o oturumdaki pazar fiyatı
         if m:
             return m
@@ -1193,8 +1225,8 @@ class App(tk.Tk):
         row(s, "Karakter adı", lambda p: self._entry(p, strv("main_name"), 18), "boş = sol üstten okunur")
         row(s, "Normal parti sayısı", lambda p: self._spin(p, strv("ref_party"), 0, 8), "0 = otomatik")
         row(s, "Parti üyeleri", lambda p: self._entry(p, strv("party_members"), 26),
-            "virgülle ayır; bozuk okunan adlar bunlara bağlanır · 4.7.1: yazılıysa can uyarıları yalnız bu adları "
-            "kullanır ('iSemGG' → SamGG), benzemeyen ad 'Üye N' olur")
+            "virgülle ayır; bozuk okunan adlar bunlara bağlanır · drop sahibi yalnız bunlardan, Party War Board'dan "
+            "ve senden seçilir")
         row(s, "Spot listesi", lambda p: self._entry(p, strv("spots"), 26),
             "üstteki Spot kutusunun seçenekleri; virgülle ayır, silmek için buradan çıkar")
         switch(s, "spot_auto", "Slotu otomatik algıla",
@@ -1219,9 +1251,6 @@ class App(tk.Tk):
         row(s, "Bekleme süresi", lambda p: self._spin(p, strv("genie_minutes"), 1, 120), "dakika içinde yeniden başlamazsa")
         switch(s, "genie_party", "Parti üyelerinin Genie'sini de izle")
 
-        s = sec(0, "Parti sağlığı", "can barı eşiği", ui.RED)
-        switch(s, "hp_enabled", "Parti can barlarını oku", "Parti sekmesinde gösterilir · 4.7.4: can uyarısı yok")
-
         s = sec(0, "Envanter ve altın", "envanter penceresi açık kalmalı", ui.BLUE)
         switch(s, "inv_enabled", "Envanter dolunca uyar", "dolu slotlar piksel ölçülerek sayılır")
         row(s, "Kaç boş slot kalınca", lambda p: self._spin(p, strv("inv_free"), 0, 20), "0 = tamamen dolunca")
@@ -1237,15 +1266,8 @@ class App(tk.Tk):
         row(s, "Ağırlık eşiği (%)", lambda p: self._spin(p, strv("weight_pct"), 50, 100), "bu yüzdeye gelince")
         switch(s, "pots_enabled", "Potları oku (otomatik)",
                "'potlar' klasöründeki simgeler envanterde kendiliğinden bulunur; bölge çizmek gerekmez. Envanter açık olmalı.")
-        row(s, "Pot başına eşik", lambda p: self._entry(p, strv("pots_min_each"), 24),
-            "bu sayıya inince uyar, ör. 720 HP=20, Wolf=10, Genie=1 · toplam: 1920 MP+1920 MP DC=20 (toplamı 20'nin "
-            "altına inince) · yazılmayanlar için aşağıdaki eşik")
         row(s, "Kullanım süresi (dk)", lambda p: self._entry(p, strv("pots_every"), 24),
             "bir basışın süresi, ör. Wolf=2, Genie=120 → kalan süre = adet × süre")
-        row(s, "Bitmeden uyar (dk)", lambda p: self._spin(p, strv("pots_eta_min"), 0, 600),
-            "tüketim hızına göre bir pot bu sürede bitecekse önceden uyar · 0 = kapalı")
-        row(s, "Pot eşiği (adet)", lambda p: self._spin(p, strv("pots_min"), 0, 9999, 6),
-            "diğer potlar bu sayıya inince uyar · 0 = sadece göster")
         row(s, "Pot fiyatları", lambda p: self._entry(p, strv("pots_price"), 24),
             "harcanan pot / Genie kazancından düşülür (net kazanç), ör. 1920 MP DC=1500, 720 HP=900, Genie=..., "
             "Genie Hammer=..., Wolf=... · slottan düşen bedava pota fiyat yazma · boş = düşülmez · alım harcama sayılmaz")
@@ -1404,8 +1426,8 @@ class App(tk.Tk):
         c, sv = dict(self.cfg), self.sv
         try:
             for k in ("ref_party", "genie_minutes", "stop_after_h", "fps",
-                      "inv_free", "inv_cols", "inv_rows", "self_mp_pct", "weight_pct", "pots_min",
-                      "stall_min", "tg_summary_min", "tg_repeat_min", "pots_eta_min", "stranger_learn_sec",
+                      "inv_free", "inv_cols", "inv_rows", "self_mp_pct", "weight_pct",
+                      "stall_min", "tg_summary_min", "tg_repeat_min", "stranger_learn_sec",
                       "stranger_repeat_min", "stranger_gap_min", "ks_drop_pct", "ks_window_min", "slot_radius",
                       "dry_value", "dry_mult", "tur_min_slots"):
                 c[k] = int(str(sv[k].get()).strip().replace(".", "").replace(" ", "") or 0)
@@ -1421,7 +1443,7 @@ class App(tk.Tk):
             if isinstance(v, tk.BooleanVar):
                 c[k] = bool(v.get())
         for k in ("main_name", "inv_keywords", "game_title", "party_members", "spots", "tg_token", "tg_chat",
-                  "pots_min_each", "pots_every", "stranger_known", "slots", "price_pr_token", "pots_price",
+                  "pots_every", "stranger_known", "slots", "price_pr_token", "pots_price",
                   "market_server", "market_items", "town_spots"):
             c[k] = sv[k].get().strip()
         c["valuable_scope"] = sv["valuable_scope"].get()
@@ -1448,6 +1470,8 @@ class App(tk.Tk):
         q = self.item_search.get().casefold() if hasattr(self, "item_search") else ""
         f = getattr(self, "item_filter", "all")
         cnt = {"all": 0, "valuable": 0, "normal": 0, "junk": 0}
+        info = self.market.info() if getattr(self, "market", None) is not None else {}
+        esya = info.get("_esya") or {}
         for n in sorted(self.itemdb.items, key=str.lower):
             v = self.itemdb.items[n]
             kind = "valuable" if v["valuable"] else ("junk" if v.get("junk") else "normal")
@@ -1456,10 +1480,67 @@ class App(tk.Tk):
             if (f != "all" and kind != f) or (q and q not in n.casefold()):
                 continue
             label = {"valuable": "★ DEĞERLİ", "junk": "DEĞERSİZ", "normal": "NORMAL"}[kind]
-            self.items_tree.insert("", "end", iid=n, values=(n, label, core.fmt_coin(v["price"]) if v["price"] else "—"),
-                                   tags=(kind,))
+            earn = "—" if kind == "junk" else ("✗ hariç" if v.get("noearn") else "✓ dahil")
+            self.items_tree.insert("", "end", iid=n, values=(n, label, earn,
+                                                             core.fmt_coin(v["price"]) if v["price"] else "—",
+                                                             self._market_cell(esya.get(n.lower()))),
+                                   tags=(kind,) + (("noearn",) if v.get("noearn") and kind != "junk" else ()))
         for k, c in getattr(self, "ichips", {}).items():
             c.set(count=cnt[k])
+        if getattr(self, "lbl_items_market", None) is not None:
+            self.lbl_items_market.config(text=self._items_market_text(info))
+
+    @staticmethod
+    def _market_cell(m):
+        """4.8: Eşyalar listesindeki pazar sütunu: 'S 10.4M · A 9.6M (+1)'."""
+        if not m:
+            return "—"
+        if not m.get("sell") and not m.get("buy"):
+            return "pazarda ilan yok"
+        parts = []
+        if m.get("sell"):
+            parts.append("S %s" % core.fmt_coin(m["sell"]))
+        if m.get("buy"):
+            parts.append("A %s" % core.fmt_coin(m["buy"]))
+        return " · ".join(parts) + (" (%s)" % m["var"] if m.get("var") else "")
+
+    def _items_market_text(self, info):
+        srv = (self.cfg.get("market_server") or "").strip()
+        if not self.cfg.get("market_enabled") or not srv:
+            return "Pazar fiyatı kapalı (Ayarlar → Karakter durumu → Pazar sunucusu)"
+        if getattr(self, "market", None) is not None and self.market.busy:
+            return "Pazar (%s): çekiliyor…" % srv
+        t = info.get("_t")
+        n = len(info.get("_esya") or {})
+        if not t:
+            return "Pazar (%s): henüz çekilmedi" % srv
+        mode = {"satis": "satış", "alis": "alış", "orta": "orta"}.get(self.cfg.get("market_item_mode", "satis"), "satış")
+        return ("Pazar (%s) · son çekim %s · %d değerli eşya · drop değeri: %s · S = en düşük satış, A = en yüksek alış"
+                % (srv, datetime.datetime.fromtimestamp(t).strftime("%d.%m %H:%M"), n, mode))
+
+    def _items_market_fetch(self):
+        """4.8: 'Pazardan şimdi çek' — 6 saati beklemeden."""
+        if not self.cfg.get("market_enabled") or not (self.cfg.get("market_server") or "").strip():
+            messagebox.showinfo("KO Takip", "Pazar fiyatı kapalı ya da sunucu yazılmadı (Ayarlar → Karakter durumu).")
+            return
+        self._market_force = True
+        self._market_tick()
+        self.lbl_items_market.config(text=self._items_market_text({}))
+
+    def _items_set_earn(self, on):
+        """4.8: seçili eşyaları kazanca dahil et / etme (hemen kaydedilir, süren takibe de uygulanır)."""
+        sel = [n for n in self.items_tree.selection() if n in self.itemdb.items]
+        if not sel:
+            messagebox.showinfo("KO Takip", "Önce listeden eşya seç (Ctrl / Shift ile birden çok).")
+            return
+        for n in sel:
+            self.itemdb.set_noearn(n, not on)
+        self._items_changed()
+        keep = [n for n in sel if self.items_tree.exists(n)]
+        if keep:
+            self.items_tree.selection_set(keep)
+            self.items_tree.see(keep[0])
+        self.lbl_items_sel.config(text="%d eşya kazanca %s" % (len(sel), "dahil edildi" if on else "dahil değil"))
 
     def _item_selected(self, _e=None):
         sel = self.items_tree.selection()
@@ -1473,6 +1554,16 @@ class App(tk.Tk):
         self.var_iname.set(n)
         self.var_iprice.set(str(v["price"]) if v["price"] else "")
         self.var_ikind.set("valuable" if v["valuable"] else ("junk" if v.get("junk") else "normal"))
+        self.var_iearn.set("haric" if v.get("noearn") else "dahil")
+        m = ((self.market.info().get("_esya") or {}).get(n.lower())) if getattr(self, "market", None) else None
+        if m:
+            t = datetime.datetime.fromtimestamp(m["t"]).strftime("%d.%m %H:%M") if m.get("t") else ""
+            self.lbl_imarket.config(text="Pazar: %s · %s" % (self._market_cell(m), t))
+        else:
+            self.lbl_imarket.config(text="Pazar: — (yalnız ★ Değerli eşyalar pazardan çekilir)" if not v["valuable"]
+                                    else "Pazar: henüz çekilmedi")
+        if len(sel) > 1:
+            self.lbl_items_sel.config(text="%d eşya seçili" % len(sel))
 
     def _item_clear(self):
         self._item_sel = None
@@ -1480,6 +1571,8 @@ class App(tk.Tk):
         self.var_iname.set("")
         self.var_iprice.set("")
         self.var_ikind.set("normal")
+        self.var_iearn.set("dahil")
+        self.lbl_imarket.config(text="")
 
     def _items_changed(self):
         try:
@@ -1507,7 +1600,8 @@ class App(tk.Tk):
             return
         old = self._item_sel if self._item_sel in self.itemdb.items else None
         kind = self.var_ikind.get()
-        name = self.itemdb.set(name, price, kind == "valuable", old_name=old, junk=kind == "junk")
+        name = self.itemdb.set(name, price, kind == "valuable", old_name=old, junk=kind == "junk",
+                               noearn=self.var_iearn.get() == "haric")
         self._items_changed()
         self._item_sel = name
         if self.items_tree.exists(name):
@@ -1608,8 +1702,6 @@ class App(tk.Tk):
         req = ["log", "board", "alert", "hud"]
         if self.cfg.get("genie_enabled"):
             req.append("chat")
-        if self.cfg.get("hp_enabled"):
-            req.append("party_hp")
         if self.cfg.get("inv_enabled"):
             req.append("inventory")
         for opt, k in (("self_enabled", "self_hp"), ("weight_enabled", "weight")):
@@ -1648,7 +1740,8 @@ class App(tk.Tk):
         save_cfg_file(self.cfg)
         self.tree.delete(*self.tree.get_children())
         self.ttree.delete(*self.ttree.get_children())
-        self.events.delete(0, "end")
+        for lb in (self.events, self.events_live):
+            lb.delete(0, "end")
         self.alarm = None
         self.last_version = -1
         self.worker = Worker(self.cfg, self.q, self.itemdb.copy())
@@ -2006,10 +2099,14 @@ class App(tk.Tk):
         self.banner.config(text=text, fg=fg, bg=bg)
 
     def add_event(self, text, kind="info"):
-        self.events.insert(0, "%s  %s" % (datetime.datetime.now().strftime("%H:%M:%S"), text))
-        self.events.itemconfig(0, fg=EVENT_COLORS.get(kind, FG))
-        if self.events.size() > MAX_EVENTS:
-            self.events.delete(MAX_EVENTS, "end")
+        line = "%s  %s" % (datetime.datetime.now().strftime("%H:%M:%S"), text)
+        for lb in (self.events, getattr(self, "events_live", None)):
+            if lb is None:
+                continue
+            lb.insert(0, line)
+            lb.itemconfig(0, fg=EVENT_COLORS.get(kind, FG))
+            if lb.size() > MAX_EVENTS:
+                lb.delete(MAX_EVENTS, "end")
 
     # ------------------------------------------------------------ telegram
     def _shot_path_for(self, text):
@@ -2231,11 +2328,10 @@ class App(tk.Tk):
             if not p:
                 return "Pot okunamadı (envanter açık mı? 'potlar' klasöründe simge var mı?)"
             pe = s.get("pots_eta") or {}
-            st = s["state"]
             L = ["🧪 Potlar" + (" · %d sn önce okundu" % (time.time() - s["pots_t"]) if s.get("pots_t") else "")]
             pu = s.get("pots_used") or {}
             for k, v in p.items():
-                L.append("%s %s: %d%s%s" % ("⚠" if st.get("pot:" + k) or self._pot_group_low(st, k) else "•", k, v,
+                L.append("%s %s: %d%s%s" % ("•", k, v,
                                             " (~%s yeter)" % core.fmt_eta(pe[k][1]) if pe.get(k) else "",
                                             " · %d harcandı" % pu[k] if pu.get(k) else ""))
             pl = core.pot_line(s, max(1, s.get("active_sec", 0)))
@@ -2400,6 +2496,10 @@ class App(tk.Tk):
                 self.lbl_market.config(text=self._market_label())
             except tk.TclError:
                 pass
+        try:
+            self._fill_items()                                   # 4.8: Eşyalar'daki pazar sütunu
+        except tk.TclError:
+            pass
 
     def _market_label(self):
         if not (self.cfg.get("market_server") or "").strip():
@@ -2566,10 +2666,11 @@ class App(tk.Tk):
         """Oturumda düşen ama fiyatı olmayan eşyalar: [(ad, adet)] (çoktan aza). Değersizler ve 'sorma' denenler hariç."""
         skip = {x.lower() for x in core.split_names(self.cfg.get("price_skip", ""))}
         prices = s.get("prices") or {}
+        noearn = set(s.get("noearn") or ())                    # 4.8: kazanca dahil olmayanın fiyatı sorulmaz
         cnt = collections.Counter()
         for _who, ctr in s["items"].items():
             for label, c in ctr.items():
-                if label != "Coin" and not prices.get(label) and label.lower() not in skip:
+                if label != "Coin" and not prices.get(label) and label.lower() not in skip and label not in noearn:
                     cnt[label] += c
         return cnt.most_common(30)
 
@@ -2687,10 +2788,11 @@ class App(tk.Tk):
     def _open_event_shot(self, _e=None):
         """Seçili olayın ekran görüntüsünü açar. Listede görünen saat, olayın oluştuğu saatten 1-2 sn
         sonra olabilir; bu yüzden aynı metinli ve saati ±10 sn içindeki en yakın olay aranır."""
-        sel = self.events.curselection()
+        lb = _e.widget if _e is not None and isinstance(getattr(_e, "widget", None), tk.Listbox) else self.events
+        sel = lb.curselection()
         if not sel:
             return
-        line = self.events.get(sel[0])
+        line = lb.get(sel[0])
         t, _, text = line.partition("  ")
         text = text.strip()
 
@@ -2980,21 +3082,9 @@ class App(tk.Tk):
             self.chip_inv.set("%d / %d dolu" % (inv["used"], inv["total"]), col,
                               sub="~%s içinde dolar" % core.fmt_eta(ie[1]) if ie and ie[1] > 0 else "")
         self._refresh_extra(s, st)
-        src = d.get("source")
-        if s.get("paused"):
-            self.chip_src.set("duraklatıldı", WARN)
-        elif src == "pencere":
-            self.chip_src.set("Pencere", GOOD)
-        elif src == "ekran":
-            self.chip_src.set("Ekran", WARN)
-        elif (d.get("warn") or "").startswith("Oyun arkada"):
-            self.chip_src.set("Arkada · bekliyor", WARN)
-        else:
-            self.chip_src.set("bekliyor", BAD if d.get("warn") else MUTED)
         if force or s["version"] != self.last_version:
             self.last_version = s["version"]
             self._fill_tree(s)
-            self._draw_party(s)
             self._fill_unknown(s)
             self._summary(s)
             self._draw_charts(s)
@@ -3003,7 +3093,7 @@ class App(tk.Tk):
                                                          "duraklatıldı" if s.get("paused") else (", ".join(s["active"]) or "sorun yok")))
 
     def _refresh_extra(self, s, st):
-        """4.2: ikinci sıra kartları — mob, kendi can/mana, ağırlık, pot, son kazanç."""
+        """4.2: mob, kendi can/mana, ağırlık, pot kartları."""
         act = max(1, s.get("active_sec", 0))
         k = s.get("kills", 0)
         if k:
@@ -3050,29 +3140,15 @@ class App(tk.Tk):
                 else:
                     col = (BLUE, ui.CYAN, PURPLE)[mp % 3]
                     mp += 1
-                low = st.get("pot:" + name) or st.get("pote:" + name) or self._pot_group_low(st, name)
                 pe = (s.get("pots_eta") or {}).get(name)
                 label = name + ("  ·  ~%s" % core.fmt_eta(pe[1]) if pe else "")      # 4.3: bitişe kalan süre
                 used = (s.get("pots_used") or {}).get(name)
                 if used:
                     label += "  ·  %d harcandı" % used                                   # 4.6.1
-                rows.append((label, ("⚠ %d" % v if low else "%d" % v) if v is not None else "?", AMBER if low else col))
-            self.chip_pot.set_rows(rows, BAD if st.get("pot") else GOOD)
+                rows.append((label, "%d" % v if v is not None else "?", col))
+            self.chip_pot.set_rows(rows, GOOD)
         else:
             self.chip_pot.set_rows([], MUTED, "envanteri aç" if self.worker else "—")
-        if self.worker and s.get("last_gain"):
-            ago = int(time.time() - s["last_gain"])
-            lim = int(self.cfg.get("stall_min", 10)) * 60
-            txt = "%d dk %02d sn önce" % (ago // 60, ago % 60) if ago >= 60 else "%d sn önce" % ago
-            self.chip_gain.set(txt, BAD if st.get("stall") else (WARN if ago >= lim / 2 else GOOD))
-        else:
-            self.chip_gain.set("—", MUTED)
-
-    @staticmethod
-    def _pot_group_low(st, name):
-        """4.6.2: pot, uyarısı açık bir toplam eşik grubunda mı ('pot:1920 MP+1920 MP DC')."""
-        return any(v and k.split(":", 1)[0] in ("pot", "pote") and "+" in k and name in k.split(":", 1)[1].split("+")
-                   for k, v in st.items())
 
     def _kind(self, label, s):
         if label in s.get("unknown", ()):
@@ -3163,6 +3239,7 @@ class App(tk.Tk):
         sel_label = t.item(sel[0], "text").rstrip(" ?★").strip() if sel else None
         t.delete(*t.get_children())
         prices = s.get("prices", {})
+        noearn = set(s.get("noearn") or ())            # 4.8: kazanca dahil değil
         rates = core.drop_rates(s)                  # 4.3: 'her ~N mobda 1' (parti geneli)
         q = self.drop_search.get()
         mine = self._mine()
@@ -3181,7 +3258,8 @@ class App(tk.Tk):
                 tags = {"unknown": ("unk",), "valuable": ("val",), "coin": ("coin",)}.get(kind, ())
                 text = label + ("  ?" if unk else ("  ★" if kind == "valuable" else ""))
                 p = prices.get(label, 0)
-                iid = t.insert(node, "end", text=text, values=(val, core.fmt_coin(p) if p else "—" if label != "Coin" else "",
+                pt = core.fmt_coin(p) if p else ("hariç" if label in noearn else "—" if label != "Coin" else "")
+                iid = t.insert(node, "end", text=text, values=(val, pt,
                                                               core.fmt_coin(v) if v else "",
                                                               core.rate_text(rates[label]) if label in rates else ""), tags=tags)
                 if label != "Coin":
@@ -3198,7 +3276,8 @@ class App(tk.Tk):
             p = prices.get(label, 0)
             iid = tt.insert("", "end", iid="t%d" % n, values=(
                 datetime.datetime.fromtimestamp(ts).strftime("%H:%M:%S"), who,
-                label + ("  ?" if kind == "unknown" else ("  ★" if kind == "valuable" else "")), core.fmt_coin(p) if p else "—"),
+                label + ("  ?" if kind == "unknown" else ("  ★" if kind == "valuable" else "")),
+                core.fmt_coin(p) if p else ("hariç" if label in noearn else "—")),
                 tags={"unknown": ("unk",), "valuable": ("val",)}.get(kind, ("odd",) if n % 2 else ()))
             self._tree_rows[iid] = label
 
@@ -3226,47 +3305,6 @@ class App(tk.Tk):
         ui.draw_bars(self.dist_canvas, rows)
         h = s.get("hourly") or []
         ui.draw_area_chart(self.chart_canvas, h, ["%d. sa" % (i + 1) for i in range(len(h))], GOLD, core.fmt_coin)
-
-    def _draw_party(self, s):
-        cv = self.party_canvas
-        cv.delete("all")
-        W = max(400, cv.winfo_width())
-        if not self.cfg.get("hp_enabled"):
-            cv.create_text(16, 20, anchor="w", fill=MUTED, font=ui.font(10), text="Parti canı izleme kapalı (Ayarlar sekmesi).")
-            return
-        if s and s.get("solo"):
-            cv.create_text(16, 20, anchor="w", fill=MUTED, font=ui.font(10), text="Solo oynuyorsun — parti canı izlenmiyor.")
-        members = (s or {}).get("party_hp") or []
-        if not members and not (s and s.get("solo")):
-            cv.create_text(16, 20, anchor="w", fill=MUTED, font=ui.font(10),
-                           text="Can barları okunmuyor. Takibi başlat; okunmazsa 'Parti paneli' bölgesini ayarla / Test Et.")
-        y = 16
-        bx0, bx1 = 220, W - 80
-        for m in members:
-            color = GREEN if m["pct"] >= 60 else (AMBER if m["pct"] >= 30 else BAD)     # 4.7.4: yalnız renk, uyarı yok
-            cv.create_text(16, y + 11, anchor="w", fill=FG if m["watched"] else MUTED, text=m["name"], font=ui.font(11, "bold"))
-            cv.create_rectangle(bx0, y, bx1, y + 22, fill=ui.PANEL2, outline="")
-            cv.create_rectangle(bx0, y, bx0 + (bx1 - bx0) * m["pct"] / 100.0, y + 22, fill=color, outline="")
-            cv.create_text(bx1 + 12, y + 11, anchor="w", fill=FG, text="%%%d" % m["pct"], font=ui.font(11, "bold", num=True))
-            y += 38
-        gs = (s or {}).get("genie") or {}
-        if gs:
-            y += 14
-            cv.create_text(16, y, anchor="w", fill=AMBER, text="GENIE", font=ui.font(9, "bold"))
-            y += 24
-            for who, g in gs.items():
-                if g["running"]:
-                    txt, col = "● açık", GOOD
-                elif g["running"] is False:
-                    txt = "● kapalı (%d dk)" % int((time.time() - (g["stopped"] or time.time())) // 60)
-                    col = BAD if g["alarmed"] else WARN
-                else:
-                    txt, col = "● ?", MUTED
-                cv.create_text(16, y, anchor="w", fill=FG, text=who, font=ui.font(10))
-                cv.create_text(bx0, y, anchor="w", fill=col, text=txt, font=ui.font(10, "bold"))
-                y += 24
-        cv.create_text(16, max(y + 16, cv.winfo_height() - 14), anchor="w", fill=MUTED, font=ui.font(9),
-                       text="Can barları yalnız gösterim içindir (4.7.4: can uyarısı yok) · Ayarlar → Parti sağlığı")
 
     def _overlap_region(self):
         try:

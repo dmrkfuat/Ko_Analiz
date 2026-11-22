@@ -6,7 +6,7 @@ import os, re, sys, json, time, difflib, datetime, html, collections, threading
 import numpy as np
 import cv2
 
-VERSION = "4.7.5"
+VERSION = "4.8.0"
 FROZEN = getattr(sys, "frozen", False)
 # Ayarlar, raporlar, geçmiş: exe'nin / betiğin yanında. Gömülü dosyalar (Tesseract): exe'nin içinde.
 APP_DIR = os.path.dirname(os.path.abspath(sys.executable if FROZEN else __file__))
@@ -63,7 +63,7 @@ DEFAULT_CONFIG = {
     # uyarılar (aç/kapa)
     "alarm_dead": True, "alarm_dc": True, "alarm_party": True, "alarm_game": True,
     "genie_enabled": True, "genie_minutes": 5, "genie_party": False,
-    "hp_enabled": True, "hp_threshold": 30, "hp_seconds": 3, "hp_members": "",
+    "hp_enabled": False,           # 4.8: parti can barları okunmaz (Parti sekmesi kaldırıldı)
     "gold_enabled": True, "party_members": "",
     "inv_enabled": True, "inv_free": 0, "inv_cols": 7, "inv_rows": 4, "inv_msg": False,
     "inv_keywords": "inventory is full|inventory full|not enough space|cannot carry|can't carry|bag is full",
@@ -72,14 +72,12 @@ DEFAULT_CONFIG = {
     "tg_enabled": False, "tg_token": "", "tg_chat": "", "tg_alarm": True, "tg_valuable": True,
     "tg_photo": True, "tg_commands": True,
     # 4.2: karakter durumu
-    "self_enabled": True, "self_hp_pct": 30, "self_mp_pct": 0,       # kendi can / mana eşiği (% , 0 = kapalı)
+    "self_enabled": True, "self_mp_pct": 0,                          # mana eşiği (% , 0 = kapalı) · 4.7.4: can uyarısı yok
     "weight_enabled": True, "weight_pct": 95,                        # ağırlık bu yüzdeye gelince
     # potlar: 'potlar' klasöründeki simgeler (ör. '1920 MP.png') envanterde otomatik aranır, adetleri okunur
-    "pots_enabled": True, "pots_min": 0,                             # diğer potlar bu sayıya inince (0 = sadece göster)
-    # 4.3: pot başına eşik (bu sayıya inince uyar); yazılmayanlar için pots_min. 4.4: 480 MP gibi diğerleri sadece gösterilir
-    "pots_min_each": "1920 MP+1920 MP DC=20, 720 HP=20, Wolf=10, Genie=1",   # 4.6.2: 'A+B=20' toplam eşik
+    # 4.8: pot eşiği / 'bitmeden uyar' kaldırıldı: potlar yalnız okunur, harcama ve kalan süre gösterilir
+    "pots_enabled": True,
     "pots_every": "Wolf=2, Genie=120",      # 4.3: bir kullanımın süresi (dk): kalan süre = adet × süre (ölçmeye gerek yok)
-    "pots_eta_min": 30,            # 4.3: bir pot bu kadar dakika içinde bitecekse önceden uyar (0 = kapalı)
     # 4.3: açılışta yeni sürüm var mı bak
     "update_check": True,
     # 4.4: yakına tanımadığın biri gelince uyar (KS'ye karşı) — 'Location' listesi okunur
@@ -240,8 +238,6 @@ def load_config(path):
     cfg["inv_free"] = max(0, min(20, cfg["inv_free"]))
     cfg["inv_cols"] = max(1, min(12, cfg["inv_cols"]))
     cfg["inv_rows"] = max(1, min(10, cfg["inv_rows"]))
-    cfg["hp_threshold"] = max(1, min(99, cfg["hp_threshold"]))
-    cfg["hp_seconds"] = max(0, min(120, cfg["hp_seconds"]))
     cfg["stop_after_h"] = max(0, min(48, cfg["stop_after_h"]))
     if cfg["valuable_scope"] not in ("all", "me"):
         cfg["valuable_scope"] = "all"
@@ -249,11 +245,8 @@ def load_config(path):
         if not re.match(r"^([01]?\d|2[0-3]):[0-5]\d$", cfg[k] or ""):
             cfg[k] = ""
     cfg["ref_party"] = max(0, min(8, cfg["ref_party"]))
-    cfg["self_hp_pct"] = max(0, min(99, cfg["self_hp_pct"]))
     cfg["self_mp_pct"] = max(0, min(99, cfg["self_mp_pct"]))
     cfg["weight_pct"] = max(50, min(100, cfg["weight_pct"]))
-    cfg["pots_min"] = max(0, min(9999, cfg["pots_min"]))
-    cfg["pots_eta_min"] = max(0, min(600, cfg["pots_eta_min"]))
     if not re.match(r"^([01]?\d|2[0-3]):[0-5]\d$", cfg.get("tg_daily_time") or ""):     # 4.6
         cfg["tg_daily_time"] = "00:00"
     try:
@@ -280,13 +273,6 @@ def load_config(path):
     cfg["ks_drop_pct"] = max(30, min(95, cfg["ks_drop_pct"]))
     cfg["ks_window_min"] = max(5, min(60, cfg["ks_window_min"]))
     cfg["slot_radius"] = max(30, min(1000, cfg["slot_radius"]))
-    # 4.4: eski varsayılan pot eşikleri (her pot 20'de uyarıyordu, 480 MP dahil) -> yalnızca 1920 MP / 720 HP
-    if user.get("pots_min") == 20 and (user.get("pots_min_each") or "").replace(" ", "") in ("", "Wolf=10,Genie=1"):
-        cfg["pots_min"] = 0
-        cfg["pots_min_each"] = DEFAULT_CONFIG["pots_min_each"]
-    # 4.6.2: iki çeşit 1920 MP (düşen / satın alınan 'DC'): eski varsayılan -> toplam eşik
-    if (cfg.get("pots_min_each") or "").replace(" ", "") == "1920MP=20,720HP=20,Wolf=10,Genie=1":
-        cfg["pots_min_each"] = DEFAULT_CONFIG["pots_min_each"]
     return cfg
 
 
