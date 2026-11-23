@@ -49,7 +49,7 @@ Sürüm: **4.8.0**
 - İstersen fiyat değişikliklerin takip bitince / program kapanırken depoya **otomatik PR** olarak gider (Ayarlar → Sistem, `repository` yetkili token).
 
 **Parti**
-- Partide coin ortak: senin aldığın coin her üyenin kazancına da yazılır, parti toplamı coin × kişi sayısı + eşyalar.
+- Partide coin ortak: senin aldığın coin her üyenin kazancına da yazılır; her üye yalnız partiye katıldığı andan itibaren alır (sonradan gelen sıfırdan başlar, ayrılanın coini ayrıldığı anda durur). Parti toplamı = herkesin coini + eşyalar.
 
 **Güncelleme:** açılışta yeni sürüm varsa üstte bildirim çıkar, tıklayınca indirme sayfası açılır.
 

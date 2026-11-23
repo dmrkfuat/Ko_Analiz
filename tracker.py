@@ -177,10 +177,13 @@ class Tracker(object):
             # 4.5: partide coin ortak — senin aldığın her coini her üye de alır
             self.coins_shared = 0                              # partideyken aldığın coin (her üyeye de yazılır)
             self.party_keys = []                               # parti tablosundaki üyeler (sen hariç)
+            # 4.8: üye başına coin — her üye partiye katıldığı andan itibaren senin aldığın coini alır
+            # (sonradan gelen sıfırdan başlar, ayrılanın coini ayrıldığı anda durur)
+            self.coins_member = collections.Counter()
             # 4.6: parti değişimi bildirimi (ad ad): duyurulan üye kümesi ve aday küme (art arda okunma)
             self._party_seen = None
             self._party_cand = (None, 0)
-            self._party_last = (None, 0.0)       # 4.8: son bildirilen değişiklikten önceki küme ve zamanı
+            self._party_last = (None, 0.0, 0)    # 4.8: son değişiklikten önceki küme, zamanı ve o anki ortak coin
             # 4.6: pot masrafı — harcanan pot adedi (alım sayılmaz) ve zamanı (slot bazlı masraf için)
             self.pots_used = collections.Counter()
             self.pot_use_log = collections.deque(maxlen=30000)    # (zaman, pot adı, adet)
@@ -435,6 +438,8 @@ class Tracker(object):
                 self.coin_log.append((time.time(), p[1]))
                 if self.party_known():
                     self.coins_shared += p[1]
+                    for k in self._party_seen or ():          # 4.8: yalnız o an partide olan (onaylı) üyeler
+                        self.coins_member[k] += p[1]
                 self.hourly_coin[h] += p[1]
                 self.coins += p[1]
                 self.coin_lines += 1
@@ -684,6 +689,19 @@ class Tracker(object):
         coins = sum(c for t, c in self.coin_log if t >= self.tur_start)
         value = coins + sum(c * prices.get(i, 0) for i, c in items.items())
         return {"start": self.tur_start, "end": None, "drops": sum(items.values()), "value": value, "coins": coins}
+
+    def _member_coins(self):
+        """4.8: {üye adı: coin} — her üye partiye katıldığı andan itibaren aldığın coini alır. Şu anki üyeler
+        tablodaki sırayla önce, partiden ayrılanlar (coini ayrıldığı anda durur) sonra."""
+        seen = self._party_seen or frozenset()
+        order = [k for k in self.party_keys if k in seen]
+        order += sorted((k for k in seen if k not in order), key=str)
+        order += sorted((k for k in self.coins_member if k not in seen and self.coins_member[k] > 0), key=str)
+        out = collections.OrderedDict()
+        for k in order:
+            n = self.names.display(("p", k))
+            out[n] = out.get(n, 0) + self.coins_member.get(k, 0)
+        return out
 
     def _party_names(self, main):
         """4.8: partideki oyuncular (sen hariç): Party War Board'dan okunanlar, yoksa 'Parti üyeleri' ayarı."""
@@ -1121,7 +1139,8 @@ class Tracker(object):
                 if a <= t < b and not self.itemdb.junk(label):
                     items[who][label] += 1
             val_main = coins + sum(c * prices.get(l, 0) for l, c in items.get(main, {}).items())
-            share = (self.coins_shared / float(self.coins)) * max(1, len(self.party_keys)) if self.coins else 0
+            # 4.8: üyelerin coini (her biri katıldığından beri) slotlara senin coinin oranında dağıtılır
+            share = sum(self.coins_member.values()) / float(self.coins) if self.coins and self.coins_shared else 0
             val_all = coins * (1 + share) + sum(c * prices.get(l, 0) for ctr in items.values() for l, c in ctr.items())
             out.append({"name": g["name"], "start": a, "end": b, "sec": int(act * (b - a) / total),
                         "pot_cost": self.pot_cost(a, b), "pots_used": self.pots_used_between(a, b),
@@ -1370,6 +1389,8 @@ class Tracker(object):
         cur = frozenset(pk)
         if self._party_seen is None:
             self._party_seen = cur
+            for k in cur:                     # 4.8: ilk okunan üyeler takip başından beri partide sayılır
+                self.coins_member[k] = self.coins_shared
             return
         if cur == self._party_seen:
             self._party_cand = (None, 0)
@@ -1381,12 +1402,21 @@ class Tracker(object):
             return
         joined = [self.names.display(("p", k)) for k in pk if k not in self._party_seen]
         left = [self.names.display(("p", k)) for k in self._party_seen if k not in cur]
-        prev, t_prev = self._party_last
+        prev, t_prev, c_prev = self._party_last
         now = time.time()
-        self._party_last = (self._party_seen, now)
+        old = self._party_seen
+        self._party_last = (old, now, self.coins_shared)
         self._party_seen = cur
         self._party_cand = (None, 0)
         if prev is not None and cur == prev and now - t_prev < 120:
+            # 4.8: o arada gelen coin yanlış kişilere yazıldı: geri al (okunmayan üye kaybetmez, uydurma ad almaz)
+            d = self.coins_shared - c_prev
+            for k in cur - old:
+                self.coins_member[k] += d
+            for k in old - cur:
+                self.coins_member[k] -= d
+                if self.coins_member[k] <= 0:
+                    del self.coins_member[k]
             # 4.8: 2 dk içinde eski hâline döndü: okuma hatası (ad gidip geliyor), bildirim yok
             self.log("parti", "Parti okuması eski hâline döndü (%s) — okuma hatası sayıldı, bildirilmedi"
                      % ", ".join(sorted(joined + left, key=str.casefold)), "info")
@@ -1511,16 +1541,18 @@ class Tracker(object):
             prices = self._prices()          # 4.6.9: pazardan (takip başında sabitlenir) · 4.8: hariç tutulanlar yok
             items = collections.OrderedDict((n, c) for n, c in items.items() if c or n == main)
             # 4.5: partide coin ortak: tablodaki her üyeye senin partideyken aldığın coin de yazılır
-            members = [self.names.display(("p", k)) for k in self.party_keys] if self.coins_shared else []
+            # 4.8: ama yalnız partiye katıldığı andan itibaren (sonradan gelen sıfırdan başlar)
+            mcoin = self._member_coins() if self.coins_shared else collections.OrderedDict()
+            members = list(mcoin)
             for m in members:
                 items.setdefault(m, collections.Counter())
             value = {n: sum(c * prices.get(i, 0) for i, c in ctr.items()) for n, ctr in items.items()}
             value[main] = value.get(main, 0) + self.coins
-            for m in members:
-                value[m] = value.get(m, 0) + self.coins_shared
+            for m, c in mcoin.items():
+                value[m] = value.get(m, 0) + c
             size = max(self.ref, self.party_now or 0) if self.party_known() else 1
             # tabloda adı okunamayan üyeler de coin alır: toplam = herkesin değeri + adsız üyelerin coini
-            unnamed = max(0, size - 1 - len(members)) if self.coins_shared else 0
+            unnamed = max(0, size - 1 - len(self._party_seen or ())) if self.coins_shared else 0
             me = self.genie.get(main)
             return {
                 "version": self.version, "main": main, "coins": self.coins,
@@ -1532,7 +1564,8 @@ class Tracker(object):
                 "value": value, "value_total": sum(value.values()) + unnamed * self.coins_shared,
                 "value_me": value.get(main, 0),
                 "coins_shared": self.coins_shared, "party_members": members, "party_size": size,
-                "coins_party": self.coins + self.coins_shared * (len(members) + unnamed),
+                "coins_party": self.coins + sum(mcoin.values()) + self.coins_shared * unnamed,
+                "coins_member": dict(mcoin),                           # 4.8: üye başına (katıldığından beri)
                 "state": dict(self.state), "active": self.active_alarms(),
                 "party_now": self.party_now, "ref": self.ref, "party_hp": [dict(m) for m in self.party_hp],
                 "genie": {k: dict(v) for k, v in self.genie.items()}, "my_genie": dict(me) if me else None,

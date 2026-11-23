@@ -28,6 +28,10 @@ KO TAKIP v4.8.0 - kullanim
   'Partiden ayrildi: SamGG · Partiye katildi: Samce' Telegram bildirimi gidiyordu. Artik tablodaki ad 'Parti
   uyeleri' ayarindaki en yakin ada baglanir; ayrica 2 dk icinde eski hâline donen parti degisikligi okuma hatasi
   sayilir, bildirilmez. Gercek katilma / ayrilma bir kez bildirilir.
+- PARTIYE SONRADAN KATILANIN COINI SIFIRDAN: partide coin ortak (senin aldigin her coini uyeler de alir) ama
+  artik her uye yalniz partiye katildigi andan itibaren alir: sonradan gelen 0'dan baslar, ayrilanin coini
+  ayrildigi anda durur (tabloda ve raporda kalir), geri donen kaldigi yerden devam eder. Okuma hatasiyla gidip
+  gelen ad coin almaz, gercek uye coin kaybetmez. Parti toplami ve slot kazanclari buna gore.
 - ANALIZ: kisi listesi ve 'Tum parti' yalniz Ayarlar'daki 'Parti uyeleri' (ve sen); bozuk okunan adlar
   ('yvemos', 'RES' ...) analizde sayilmaz. Gecmis dosyasi degismez.
 - PARTI SEKMESI KALDIRILDI (parti sagligi ve Genie): parti can barlari artik okunmaz, Ayarlar'daki 'Parti

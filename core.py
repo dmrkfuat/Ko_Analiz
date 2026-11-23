@@ -1217,8 +1217,10 @@ def report_rows(s):
         if n == s["main"] and s["coins"]:
             rows.append(("Coin", fmt_coin(s["coins"]), False, s["coins"]))
         elif n in (s.get("party_members") or []) and s.get("coins_shared"):
-            # 4.5: partide coin ortak: senin aldığın kadarını o da alır
-            rows.append(("Coin", fmt_coin(s["coins_shared"]), False, s["coins_shared"]))
+            # 4.5: partide coin ortak: senin aldığın kadarını o da alır · 4.8: partiye katıldığı andan itibaren
+            c = (s.get("coins_member") or {}).get(n, s["coins_shared"])
+            if c:
+                rows.append(("Coin", fmt_coin(c), False, c))
         ctr = s["items"].get(n, collections.Counter())
         for item, c in sorted(ctr.items(), key=lambda x: (-x[1], x[0])):
             rows.append((item, str(c), item in s["unknown"], c * prices.get(item, 0)))
@@ -1308,7 +1310,7 @@ def build_report(t):
             lines.append("   (drop yok)")
         for label, val, unk, v in rows:
             if label == "Coin" and n != s["main"]:
-                lines.append("   %s Coin   (partide ortak: senin aldığın kadar)" % val)
+                lines.append("   %s Coin   (partide ortak: katıldığından beri senin aldığın kadar)" % val)
             elif label == "Coin":
                 extra = "%d satır" % s["coin_lines"]
                 if fmt_coin(s["coins"]) != str(s["coins"]):
