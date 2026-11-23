@@ -657,12 +657,22 @@ def read_slot_digits(region, thr=135, red=False):
 
 class PotReader(object):
     """'potlar' klasöründeki pot simgelerini (ör. '1920 MP.png') oyun karesinde bulur ve slottaki adedi okur.
-    Bölge çizmek gerekmez: simge karede şablon eşleştirmeyle aranır (envanter açık olmalı)."""
+    Bölge çizmek gerekmez: simge karede şablon eşleştirmeyle aranır (envanter açık olmalı).
+    4.8: aynı pottan birden çok yığın olabilir (Spirit of Genie 10'luk, Genie Hammer 30'luk yığılır): hepsi bulunur,
+    adetleri toplanır."""
     MIN_SCORE = 0.85
+    MAX_STACKS = 12             # 4.8: bir pottan en fazla bu kadar yığın aranır
+    SAME_SLOT = 12              # 4.8: iki karede bu kadar pikselden yakın konum aynı yığın sayılır
+    HIDDEN_READS = 3            # 4.8: kaybolan (boşalmamış) yığın bu kadar okuma sürerse yeni durum kabul edilir
 
     def __init__(self, dirs):
         self.tpl = collections.OrderedDict()        # ad -> (anahtar_parça, kx, ky, h, w)
-        self.last = {}                              # ad -> son bulunan konum (simge sol üstü)
+        self.last = {}                              # ad -> son bulunan konum (simge sol üstü; ilk yığın)
+        self.stacks = {}                            # 4.8: ad -> son kabul edilen karedeki yığın konumları
+        self.counts = {}                            # 4.8: ad -> son okunan yığın adetleri (tanı için)
+        self._hidden = collections.Counter()        # 4.8: ad -> art arda kaç okumada bir yığın örtülü kaldı
+        self.rebase = set()                         # 4.8: bu okumada toplamı harcamasız alınacak potlar
+        self._rebase_wait = set()                   # 4.8: rakamı okunamadığı için henüz verilemeyenler
         self.seen_with = {}                         # 4.6.7: ad -> son bulunduğu karede yanında bulunan potlar
         self.found, self.gone = set(), set()
         for d in dirs:
@@ -683,48 +693,70 @@ class PotReader(object):
     def names(self):
         return list(self.tpl)
 
-    def _locate(self, frame, name):
+    def _locate_all(self, frame, name):
+        """4.8: simgenin karedeki TÜM yerleri (yukarıdan aşağı, soldan sağa)."""
         key, kx, ky, h, w = self.tpl[name]
         H, W = frame.shape[:2]
-        if name in self.last:                       # önce son konumun çevresi (hızlı)
-            ox, oy = self.last[name]
-            x0, y0 = max(0, ox + kx - 8), max(0, oy + ky - 8)
-            sub = frame[y0:y0 + key.shape[0] + 16, x0:x0 + key.shape[1] + 16]
-            if sub.shape[0] >= key.shape[0] and sub.shape[1] >= key.shape[1]:
-                r = cv2.matchTemplate(sub, key, cv2.TM_CCOEFF_NORMED)
-                _, mv, _, ml = cv2.minMaxLoc(r)
-                if mv >= self.MIN_SCORE:
-                    return x0 + ml[0] - kx, y0 + ml[1] - ky
         if H < key.shape[0] or W < key.shape[1]:
-            return None
+            return []
         r = cv2.matchTemplate(frame, key, cv2.TM_CCOEFF_NORMED)
-        _, mv, _, ml = cv2.minMaxLoc(r)
-        if mv < self.MIN_SCORE:
-            return None
-        return ml[0] - kx, ml[1] - ky
+        out = []
+        for _ in range(self.MAX_STACKS):
+            _, mv, _, ml = cv2.minMaxLoc(r)
+            if mv < self.MIN_SCORE:
+                break
+            out.append((ml[0] - kx, ml[1] - ky))
+            r[max(0, ml[1] - h // 2):ml[1] + h // 2 + 1, max(0, ml[0] - w // 2):ml[0] + w // 2 + 1] = -1
+        out.sort(key=lambda p: (p[1] // 8, p[0]))
+        return out
+
+    @staticmethod
+    def _count_at(frame, pos, h, w):
+        """Slotun altındaki adet (okunamazsa None)."""
+        ox, oy = pos
+        reg = frame[max(0, oy + int(h * 0.55)):oy + h + 2, max(0, ox):ox + int(w * 0.8)]
+        for red in (False, True):                       # 4.3: önce beyaz rakam; yoksa kırmızı (ör. Genie)
+            reads = [read_slot_digits(reg, t, red) for t in ((110, 125, 140) if red else (125, 145, 165))]   # 4.6.3
+            c = collections.Counter(r for r in reads if r is not None).most_common(1)
+            if c and c[0][1] >= 2:                      # üç parlaklık eşiğinden en az ikisi aynı okumalı
+                return c[0][0]
+        return None
 
     def read(self, frame):
-        """{ad: adet | None (görünmüyor)}"""
+        """{ad: adet | None (görünmüyor)}. 4.8: birden çok yığın varsa adetler toplanır."""
         out = collections.OrderedDict()
         self.found = set()                          # 4.6.2: bu karede simgesi bulunan potlar (rakamı okunamasa da)
         self.gone = set()                           # 4.6.7: son görüldüğü slot artık BOŞ olan potlar (bitti)
+        self.rebase = set()                         # 4.8: toplamı bir yığın görünmez olduğu için değişen potlar
         for name, (_key, _kx, _ky, h, w) in self.tpl.items():
-            pos = self._locate(frame, name)
-            if pos is None:
+            stacks = self._locate_all(frame, name)
+            if not stacks:
                 out[name] = None
                 continue
             self.found.add(name)
-            self.last[name] = pos
-            ox, oy = pos
-            reg = frame[max(0, oy + int(h * 0.55)):oy + h + 2, max(0, ox):ox + int(w * 0.8)]
-            v = None
-            for red in (False, True):                   # 4.3: önce beyaz rakam; yoksa kırmızı (ör. Genie)
-                reads = [read_slot_digits(reg, t, red) for t in ((110, 125, 140) if red else (125, 145, 165))]   # 4.6.3
-                c = collections.Counter(r for r in reads if r is not None).most_common(1)
-                if c and c[0][1] >= 2:                  # üç parlaklık eşiğinden en az ikisi aynı okumalı
-                    v = c[0][0]
-                    break
-            out[name] = v
+            self.last[name] = stacks[0]
+            prev = self.stacks.get(name) or []
+            if len(stacks) < len(prev):
+                # 4.8: önceki okumadaki bir yığın yok. Slotu boşsa bitti (toplam doğru); boş değilse üstü örtülü
+                # (araç ipucu, pencere) ya da çanta kapandı: eksik toplam 'harcandı' sayılmasın diye bu okuma
+                # verilmez. Durum art arda HIDDEN_READS okuma sürerse yeni hâli kabul edilir.
+                d = self.SAME_SLOT
+                missing = [p for p in prev if not any(abs(p[0] - q[0]) <= d and abs(p[1] - q[1]) <= d for q in stacks)]
+                empty = sum(1 for p in missing if self._empty_at(frame, p, h, w))
+                if len(stacks) + empty < len(prev):
+                    self._hidden[name] += 1
+                    if self._hidden[name] < self.HIDDEN_READS:
+                        out[name] = None
+                        continue
+                    self._rebase_wait.add(name)         # yeni toplam harcama sayılmasın (görünmeyen yığın bitmedi)
+            self._hidden[name] = 0
+            self.stacks[name] = stacks
+            vals = [self._count_at(frame, p, h, w) for p in stacks]
+            self.counts[name] = vals
+            out[name] = None if any(v is None for v in vals) else sum(vals)    # bir yığın okunamazsa toplam verilmez
+            if out[name] is not None and name in self._rebase_wait:
+                self._rebase_wait.discard(name)
+                self.rebase.add(name)
         # 4.6.7: bitti = son görüldüğünde yanında görünen potların HEPSİ şimdi yine görünüyor (envanter açık ve
         # örtülü değil), yalnız bu potun slotu boş. Birden çok pot birlikte kaybolduysa (sohbet kutusu / araç ipucu /
         # başka pencere örttü) hiçbiri bitti sayılmaz.
@@ -740,8 +772,11 @@ class PotReader(object):
     def slot_empty(self, frame, name):
         """4.6.7: potun son görüldüğü slot boş mu (koyu, düz). Üstü örtülüyse (araç ipucu, başka pencere,
         imleç) ya da envanter kaymışsa boş sayılmaz: yanlışlıkla 'bitti' denmesin."""
-        ox, oy = self.last[name]
-        h, w = self.tpl[name][3], self.tpl[name][4]
+        return self._empty_at(frame, self.last[name], self.tpl[name][3], self.tpl[name][4])
+
+    @staticmethod
+    def _empty_at(frame, pos, h, w):
+        ox, oy = pos
         c = frame[max(0, oy + int(h * 0.2)):oy + int(h * 0.8), max(0, ox + int(w * 0.2)):ox + int(w * 0.8)]
         if c.size == 0 or c.shape[0] < 5 or c.shape[1] < 5:
             return False

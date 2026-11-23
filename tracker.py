@@ -964,7 +964,16 @@ class Tracker(object):
             for name in res:
                 self.pots.setdefault(name, None)
             accepted = {}
+            rebase = getattr(self.pot_reader, "rebase", None) or set()
             for name, v in seen.items():
+                if name in rebase:
+                    # 4.8: bir yığın uzun süre görünmedi (pencere örttü / çanta kapandı): yeni toplam harcama
+                    # sayılmadan alınır; yığın yeniden görününce artış da pot alımı gibi kabul edilir
+                    self.pots[name] = v
+                    self._pot_cand.pop(name, None)
+                    self.pot_hist[name].clear()
+                    accepted[name] = v
+                    continue
                 n = self._pot_confirm(name, v)
                 if n is not None:
                     accepted[name] = n
@@ -1834,6 +1843,10 @@ def diagnose(frame, regions, cfg=None):
         out["potlar"] = {"crop": None, "lines": ["'potlar' klasöründe pot simgesi yok (ör. '1920 MP.png')."]}
     else:
         res = pr.read(frame)
-        lines = ["  %-10s %s" % (n, v if v is not None else "bulunamadı (envanter açık mı?)") for n, v in res.items()]
+        lines = ["  %-10s %s%s" % (n, v if v is not None else "bulunamadı (envanter açık mı?)",
+                                   # 4.8: birden çok yığın: '58 (30 + 28)'
+                                   " (%s)" % " + ".join(str(c) for c in pr.counts[n])
+                                   if v is not None and len(pr.counts.get(n) or []) > 1 else "")
+                 for n, v in res.items()]
         out["potlar"] = {"crop": None, "lines": lines}
     return out

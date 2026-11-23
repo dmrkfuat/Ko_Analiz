@@ -47,6 +47,11 @@ KO TAKIP v4.8.0 - kullanim
   (Ayarlar'da durur ama kullanilmaz), slotta satis town ogretmez; envanterdeki degisim ancak ~5 sn ve 3 okuma
   surerse sayilir; bir tur basladiktan sonra 10 dk (takip basinda 2 dk) yeni otomatik tur acilmaz - town'daki
   ikinci satis / bankaya koyma ayni turda kalir, satis altini biten tura eklenir. Elle 'Yeni tur' her zaman.
+- AYNI POTTAN BIRDEN COK YIGIN TOPLANIR: Spirit of Genie (10'luk) ve Genie Hammer (30'luk) gibi yiginlar
+  ekranda birden fazla olunca eskiden yalniz biri sayiliyordu (2 Genie 9+3 -> 9, 2 Hammer 30+28 -> 30). Artik
+  ekrandaki butun yiginlar bulunup toplanir (canta acikken cantadakiler de). Bir yigin arac ipucu / pencere
+  altinda kalirsa toplam dusmez; uzun surerse kalan kabul edilir ama harcama sayilmaz. Biten yigin (slot
+  bosaldi) harcama olarak dusulur. Tanida '58 (28 + 30)' gibi yiginlar gorunur.
 - ANALIZ: kisi listesi ve 'Tum parti' yalniz Ayarlar'daki 'Parti uyeleri' (ve sen); bozuk okunan adlar
   ('yvemos', 'RES' ...) analizde sayilmaz. Gecmis dosyasi degismez.
 - PARTI SEKMESI KALDIRILDI (parti sagligi ve Genie): parti can barlari artik okunmaz, Ayarlar'daki 'Parti
