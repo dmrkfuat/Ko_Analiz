@@ -50,6 +50,7 @@ try:
     import ko_fiyat_pr
     import ko_piyasa
     import analiz
+    import mini                          # 4.8: mini bilgi ekranı
 except Exception:                                    # pragma: no cover - kurulum eksikse
     _tb = traceback.format_exc()
     log_error("başlangıç", _tb)
@@ -377,6 +378,7 @@ class App(tk.Tk):
         self._market_force = True                            # 4.7.3: açılışta güncel pazar verisi (6 sa beklemeden)
         self._market_apply_until = 0                         # bu ana kadar gelen veri süren takibe de uygulanır
         self.lbl_market = None
+        self.mini = None                 # 4.8: mini bilgi ekranı (açıkken MiniPanel)
         self._remind = {}              # 4.2: süren kritik uyarı -> son hatırlatma zamanı
         self._build()
         self.attributes("-topmost", bool(self.cfg.get("topmost")))
@@ -391,6 +393,8 @@ class App(tk.Tk):
         self._upd_release = None                 # 4.8: depodaki yeni sürüm (etiket, indirme adresi, boyut)
         self._upd_busy = False
         self.after(2000, self._check_staged)
+        if self.cfg.get("mini_open"):
+            self.after(600, lambda: self.toggle_mini(True, save=False))     # 4.8: son kapanışta açıktıysa
         if updated:
             self.add_event("Güncellendi: KO Takip v%s" % core.VERSION, "info")
             self.set_banner("Güncellendi: KO Takip v%s%s" % (core.VERSION, " — takip birazdan yeniden başlıyor" if resume else ""))
@@ -483,6 +487,8 @@ class App(tk.Tk):
         tk.Label(tf, text="Üstte tut", bg=ui.BAR, fg=MUTED, font=ui.font(10)).pack(side="left", padx=(0, 8))
         ui.Switch(tf, self.var_top).pack(side="left")
         self.var_top.trace_add("write", lambda *a: self.toggle_topmost())
+        self.btn_mini = ui.Btn(head, "▭  Mini ekran", self.toggle_mini)          # 4.8
+        self.btn_mini.pack(side="right", padx=(8, 0))
         sf = tk.Frame(head, bg=ui.BAR)
         sf.pack(side="right", padx=8)
         tk.Label(sf, text="Spot", bg=ui.BAR, fg=MUTED, font=ui.font(10)).pack(side="left", padx=(0, 8))
@@ -2222,6 +2228,61 @@ class App(tk.Tk):
     def _mute_label(self):
         self.btn_mute.config(text="🔕 Ses kapalı" if self.muted else "🔔 Ses açık")
 
+    # ---------------------------------------------------- 4.8: mini bilgi ekranı
+    def toggle_mini(self, on=None, save=True):
+        """Mini ekranı açar/kapatır; açık olup olmadığı ayara yazılır (program açılınca aynı hâlde gelir)."""
+        if on is None:
+            on = self.mini is None
+        if on and self.mini is None:
+            try:
+                self.mini = mini.MiniPanel(self, pos=self.cfg.get("mini_pos"), alpha=self.cfg.get("mini_alpha", 1.0),
+                                           on_start=lambda: self.worker is None and self.start(),
+                                           on_pause=self.toggle_pause, on_show=self.show_from_tray,
+                                           on_close=lambda: self.toggle_mini(False), on_ack=self.ack_alarm,
+                                           on_move=self._mini_moved, on_alpha=self._mini_alpha)
+            except Exception:
+                log_error("mini ekran", traceback.format_exc())
+                self.mini = None
+                return
+            self._mini_render(self.last_snap if self.worker else None)
+        elif not on and self.mini is not None:
+            try:
+                self.mini.destroy()
+            except Exception:
+                pass
+            self.mini = None
+        self.btn_mini.set_kind("blue" if self.mini else "ghost")
+        if save and bool(self.cfg.get("mini_open")) != (self.mini is not None):
+            self.cfg["mini_open"] = self.mini is not None
+            save_cfg_file(self.cfg)
+
+    def _mini_moved(self, x, y):
+        self.cfg["mini_pos"] = "%d,%d" % (x, y)
+        save_cfg_file(self.cfg)
+
+    def _mini_alpha(self, a):
+        self.cfg["mini_alpha"] = round(float(a), 2)
+        save_cfg_file(self.cfg)
+
+    def _mini_render(self, s):
+        m = self.mini
+        if m is None:
+            return
+        try:
+            w = self.worker
+            src = (s or {}).get("dbg", {}).get("source") if s else None
+            ctx = {"running": w is not None, "paused": bool(w and w.tracker.paused),
+                   "active_sec": w.tracker.active_seconds() if w and self.started_at else 0,
+                   "alarm": self.alarm, "alarm_on": self._alarm_condition(),
+                   "inv_enabled": self.cfg.get("inv_enabled"), "weight_enabled": self.cfg.get("weight_enabled"),
+                   "valuable": self.itemdb.valuable,
+                   "overlap": self._overlap_region(m.rect()) if src == "ekran" else None}
+            m.render(mini.view(s if w else None, ctx), flash=self._flash)
+        except tk.TclError:
+            self.mini = None                 # pencere dışarıdan kapandı
+        except Exception:
+            log_error("mini ekran", traceback.format_exc())
+
     def toggle_topmost(self):
         self.cfg["topmost"] = bool(self.var_top.get())
         self.attributes("-topmost", self.cfg["topmost"])
@@ -3133,7 +3194,8 @@ class App(tk.Tk):
             ui = lambda fn: (lambda: self.q.put(("ui", fn, None)))
             t = traymod.Tray(ui(self.show_from_tray), ui(self.start), ui(self.stop), ui(self._close),
                              lambda: self.worker is not None, ui(self.toggle_pause),
-                             lambda: bool(self.worker and self.worker.tracker.paused))
+                             lambda: bool(self.worker and self.worker.tracker.paused),
+                             on_mini=ui(self.toggle_mini), is_mini=lambda: self.mini is not None)
             self.tray = t if t.ok else None
         elif not want and self.tray:
             self.tray.stop()
@@ -3380,6 +3442,7 @@ class App(tk.Tk):
             self._fill_unknown(s)
             self._summary(s)
             self._draw_charts(s)
+        self._mini_render(s)                                # 4.8
         if self.tray and self.worker and self.started_at:
             self.tray.set_title("KO Takip — %s · %s" % (core._hms(s.get("active_sec", 0)),
                                                          "duraklatıldı" if s.get("paused") else (", ".join(s["active"]) or "sorun yok")))
@@ -3620,12 +3683,14 @@ class App(tk.Tk):
         h = s.get("hourly") or []
         ui.draw_area_chart(self.chart_canvas, h, ["%d. sa" % (i + 1) for i in range(len(h))], GOLD, core.fmt_coin)
 
-    def _overlap_region(self):
+    def _overlap_region(self, win=None):
+        """Pencere (verilmezse ana pencere) ekrandan okunan bir bölgenin üstünde mi? 4.8: mini ekran için de."""
         try:
-            if self.state() != "normal":
-                return None
-            win = (self.winfo_rootx(), self.winfo_rooty(),
-                   self.winfo_rootx() + self.winfo_width(), self.winfo_rooty() + self.winfo_height())
+            if win is None:
+                if self.state() != "normal":
+                    return None
+                win = (self.winfo_rootx(), self.winfo_rooty(),
+                       self.winfo_rootx() + self.winfo_width(), self.winfo_rooty() + self.winfo_height())
             for k, box in self.cfg["regions"].items():
                 if core._valid_box(box) and core.boxes_overlap(win, box):
                     return core.REGION_NAMES.get(k, k)
@@ -3645,6 +3710,7 @@ class App(tk.Tk):
                     self.last_autosave = time.time()
                     self._autosave()
             self._render_alarm()
+            self._mini_render(self.last_snap if self.worker else None)     # 4.8: saat ve uyarı yanıp sönmesi
             self._scheduler()
             self._tg_tick()
             if time.time() - self._min_t >= 60:          # 4.6: dakikalık işler

@@ -138,6 +138,8 @@ DEFAULT_CONFIG = {
     "report_min_min": 15,          # 4.8: bundan kısa (dk) takipte rapor / geçmiş kaydı / Telegram bitiş özeti oluşmaz
     "spot": "",
     "spots": "",            # kayıtlı spot adları, virgülle
+    # 4.8: mini bilgi ekranı (oyunun üstünde küçük pencere)
+    "mini_open": False, "mini_pos": "", "mini_alpha": 1.0,
 }
 
 REGION_NAMES = collections.OrderedDict([
@@ -308,6 +310,10 @@ def load_config(path):
     cfg["inv_rows"] = max(1, min(10, cfg["inv_rows"]))
     cfg["stop_after_h"] = max(0, min(48, cfg["stop_after_h"]))
     cfg["report_min_min"] = max(0, min(240, cfg["report_min_min"]))
+    try:
+        cfg["mini_alpha"] = max(0.3, min(1.0, float(cfg.get("mini_alpha", 1.0))))     # 4.8: mini ekran saydamlığı
+    except (TypeError, ValueError):
+        cfg["mini_alpha"] = 1.0
     if cfg["valuable_scope"] not in ("all", "me"):
         cfg["valuable_scope"] = "all"
     for k in ("sched_start", "sched_stop", "tg_quiet_start", "tg_quiet_end"):

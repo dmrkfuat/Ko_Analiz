@@ -35,6 +35,12 @@ KO TAKIP v4.8.0 - kullanim
 - SPOT KUTUSU BOS ACILIR: 'Slotu otomatik algila' aciksa program onceki oturumun son slotuyla ('Wraith')
   acilmaz; Spot kutusu bos baslar, takip baslayip slot algilaninca (~1,5 dk) kendiliginden dolar. Otomatik
   kapaliysa elle yazdigin spot eskisi gibi korunur.
+- MINI EKRAN: ustteki 'Mini ekran' dugmesi (ya da tepsi menusu) oyunun ustunde duran kucuk bir pencere acar:
+  durum, sure, tahmini kazanc ve saatlik hiz, coin, mob, parti, envanter/agirlik, son drop. Baslik satirindan
+  surukle (yeri hatirlanir); dugmeler: baslat/duraklat, ana pencereyi ac, kapat. Uyari olunca baslik kirmizi
+  yanip soner, uyari satirina tiklayinca kapanir. Sag tik: saydamlik %100/85/70. Ana pencere tepsideyken de
+  acik kalir; kapatirken aciksa program bir dahaki acilista da acar. Ekrandan okurken (oyun penceresinden
+  degil) bir okuma bolgesinin ustune gelirse 'kenara cek' uyarisi cikar.
 - ANALIZ: kisi listesi ve 'Tum parti' yalniz Ayarlar'daki 'Parti uyeleri' (ve sen); bozuk okunan adlar
   ('yvemos', 'RES' ...) analizde sayilmaz. Gecmis dosyasi degismez.
 - PARTI SEKMESI KALDIRILDI (parti sagligi ve Genie): parti can barlari artik okunmaz, Ayarlar'daki 'Parti

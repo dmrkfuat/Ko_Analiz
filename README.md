@@ -51,6 +51,10 @@ Sürüm: **4.8.0**
 **Parti**
 - Partide coin ortak: senin aldığın coin her üyenin kazancına da yazılır; her üye yalnız partiye katıldığı andan itibaren alır (sonradan gelen sıfırdan başlar, ayrılanın coini ayrıldığı anda durur). Parti toplamı = herkesin coini + eşyalar.
 
+**Mini ekran**
+- Üstteki **Mini ekran** düğmesi (ya da tepsi menüsü) oyunun üstünde duran küçük bir pencere açar: durum, süre, tahmini kazanç ve saatlik hız, coin, mob, parti, envanter / ağırlık, son drop.
+- Başlıktan sürüklenir (yeri hatırlanır); başlat / duraklat, ana pencereyi aç, kapat düğmeleri var. Uyarıda başlık kırmızı yanıp söner; sağ tıkla saydamlık seçilir. Ana pencere tepsideyken de açık kalır.
+
 **Güncelleme:** açılışta yeni sürüm varsa üstte bildirim çıkar, tıklayınca indirme sayfası açılır.
 
 ## Kurulum

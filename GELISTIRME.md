@@ -94,6 +94,7 @@ git push
 | `analiz.py` | Geçmişten slot karşılaştırması, drop şansı, gün / hafta özeti ve haftalık grafik (arayüzden bağımsız) |
 | `ko_fiyat_pr.py` | Fiyat değişikliklerini depoya PR olarak gönderme |
 | `ui.py`, `tray.py` | Görsel bileşenler, sistem tepsisi |
+| `mini.py` | Mini bilgi ekranı: `view()` anlık görüntüden yazılacakları hesaplar (Tk'siz), `MiniPanel` çerçevesiz hep üstte pencere |
 
 **Yeni bir ayar eklerken:**
 1. `core.py` → `DEFAULT_CONFIG` içine varsayılan değeri ekle. Sayıysa `load_config` içine sınır (clamp) ekle.
