@@ -140,7 +140,8 @@ class Tracker(object):
             self._tur_gold0 = None                              # tur başındaki altın
             self._tur_undo = None                               # (önceki başlangıç, önceki altın, zaman)
             self._inv_ref = None                                # son kararlı dolu slot sayısı
-            self._inv_drop = 0                                  # art arda kaç okumada belirgin azalma
+            self._inv_reads = collections.deque(maxlen=60)      # 4.8: son envanter okumaları (zaman, dolu slot)
+            self._gain_from = 0                                 # 4.8: satış altını bu andan önce sayıldı
             self._sell_cand = None                              # {"t", "from", "to"}: envanter boşaldı, kanıt bekleniyor
             self._gold_hist = collections.deque(maxlen=600)     # (zaman, altın, o andaki coin toplamı)
             self._dead_t = 0
@@ -599,24 +600,37 @@ class Tracker(object):
         self.version += 1
 
     # ------------------------------------------------------------ 4.7: tur
+    TUR_INV_N, TUR_INV_SEC = 3, 5.0      # 4.8: bir envanter değişimi en az 3 okuma ve 5 sn sürmeli
+    TUR_GAP, TUR_GAP_FIRST = 600, 120    # 4.8: tur başladıktan sonra bu kadar sn yeni otomatik tur açılmaz
+
     def _tur_inv(self, used, now):
-        """Envanterde dolu slot belirgin azaldı mı (satış / bankaya koyma)? Art arda 2 okumada doğrulanır."""
-        if self._inv_ref is None or used > self._inv_ref:
-            self._inv_ref, self._inv_drop = used, 0
-            return
-        if used <= self._inv_ref - max(1, int(self.cfg.get("tur_min_slots", 3) or 3)):
-            self._inv_drop += 1
-            if self._inv_drop >= 2:
-                if not self._sell_cand:
-                    self._sell_cand = {"t": now, "from": self._inv_ref, "to": used}
-                else:
-                    self._sell_cand["to"] = used
-                self._inv_ref, self._inv_drop = used, 0
-                self._tur_check(now)
+        """Envanterde dolu slot belirgin azaldı mı (satış / bankaya koyma)?
+        4.8: tek tük yanlış okumalar (eşya ışıltısı, ipucu kutusu, sürükleme) tur açıyordu: tek bir fazla okuma
+        referansı yükseltiyor, sonraki doğru okuma 'boşaldı' gibi görünüyordu. Artık hem artış hem azalış ancak
+        art arda en az TUR_INV_N okumada ve TUR_INV_SEC sn boyunca sürerse sayılır."""
+        r = self._inv_reads
+        if r and now - r[-1][0] > 30:
+            r.clear()                             # envanter bir süre görünmedi: eski okumalarla karşılaştırılmaz
+        r.append((now, used))
+        win = []
+        for t, u in reversed(r):
+            win.append(u)
+            if len(win) >= self.TUR_INV_N and now - t >= self.TUR_INV_SEC:
+                break
         else:
-            self._inv_drop = 0
-            if used < self._inv_ref:
-                self._inv_ref = used                  # 1-2 slotluk küçük değişim (pot bitti vb.): yeni referans
+            return                                # henüz yeterince uzun okuma yok
+        lo, hi = min(win), max(win)
+        if self._inv_ref is None or lo > self._inv_ref:
+            self._inv_ref = lo                    # ilk referans / kararlı artış (eşya toplandı)
+        elif hi <= self._inv_ref - max(1, int(self.cfg.get("tur_min_slots", 3) or 3)):
+            if not self._sell_cand:
+                self._sell_cand = {"t": now, "from": self._inv_ref, "to": hi}
+            else:
+                self._sell_cand["to"] = hi
+            self._inv_ref = hi
+            self._tur_check(now)
+        elif hi < self._inv_ref:
+            self._inv_ref = hi                    # 1-2 slotluk kararlı azalma (pot bitti vb.): yeni referans
 
     def _gold_gain(self, t0, t1):
         """[t0, t1] arasında coin dışı altın artışı (satış)."""
@@ -630,12 +644,25 @@ class Tracker(object):
         return (gb - ga) - (cb - ca)
 
     def town_list(self):
+        """Öğrenilen town konumları. 4.8: bir slotun dibindeki konum town sayılmaz — slotta altın artınca (takas,
+        yanlış okuma) slot town diye öğreniliyordu ve orada her envanter oynaması 'Yeni tur' açıyordu."""
         out = []
         for part in re.split(r"[;\n]", self.cfg.get("town_spots") or ""):
             m = re.match(r"\s*(.+?):\s*(\d+)\s*,\s*(\d+)\s*$", part)
             if m:
-                out.append((m.group(1).strip(), int(m.group(2)), int(m.group(3))))
+                z, x, y = m.group(1).strip(), int(m.group(2)), int(m.group(3))
+                if not self._near_slot(z, x, y):
+                    out.append((z, x, y))
         return out
+
+    def _near_slot(self, zone, x, y):
+        """4.8: konum kayıtlı bir slotun ya da şu anki slotun yarıçapı içinde mi?"""
+        R = int(self.cfg.get("slot_radius", 150) or 150)
+        pts = [(z, sx, sy) for _n, z, sx, sy in core.parse_slots(self.cfg.get("slots", ""))]
+        if self.slot_segs:
+            g = self.slot_segs[-1]
+            pts.append((g["zone"], g["x"], g["y"]))
+        return any(core.same_zone(z, zone) and abs(sx - x) + abs(sy - y) <= R for z, sx, sy in pts)
 
     def _away(self):
         """Town'da mı / slottan uzakta mı (konuma göre) ya da az önce öldü mü?"""
@@ -660,7 +687,7 @@ class Tracker(object):
         c = self._sell_cand
         if not c or not self.on("tur_auto"):
             return
-        gain = self._gold_gain(c["t"] - 180, now)
+        gain = self._gold_gain(max(c["t"] - 180, self._gain_from), now)      # 4.8: aynı satış iki kez sayılmaz
         why = None
         if gain >= 10000:
             why = "satış"
@@ -668,6 +695,17 @@ class Tracker(object):
             why = self._away()
         if why:
             self._sell_cand = None
+            if now - self.tur_start < (self.TUR_GAP if self.turs else self.TUR_GAP_FIRST):
+                # 4.8: tur az önce başladı (town'da ikinci satış / bankaya koyma ya da okuma hatası): yeni tur yok.
+                # Satışsa altını biten tura eklenir.
+                if why == "satış" and self.turs:
+                    self.turs[-1]["sold"] = (self.turs[-1].get("sold") or 0) + gain
+                    if self._tur_gold0 is not None:
+                        self._tur_gold0 += gain
+                    self._gain_from = now
+                    self.version += 1
+                    self.log("tur", "Satış önceki tura eklendi: altın +%s" % core.fmt_coin(gain))
+                return
             self.new_tur(why, auto=True, sold=gain if gain > 0 else 0, learn=(why == "satış"))
         elif now - c["t"] > 180:
             self._sell_cand = None
@@ -730,9 +768,10 @@ class Tracker(object):
             self.turs.append(prev)
             self._tur_undo = (self.tur_start, self._tur_gold0, now)
             self.tur_start, self._tur_gold0 = now, g1
+            self._gain_from = now
             self._sell_cand = None
             self._inv_ref = self.inv.get("used") if self.inv.get("visible") else None
-            if learn and self.pos:
+            if learn and self.pos and not self._near_slot(*self.pos):        # 4.8: slotta satış town öğretmez
                 z, x, y = self.pos
                 if not any(core.same_zone(tz, z) and abs(tx - x) + abs(ty - y) <= 80 for tz, tx, ty in self.town_list()):
                     spots = [s for s in (self.cfg.get("town_spots") or "").split(";") if s.strip()]

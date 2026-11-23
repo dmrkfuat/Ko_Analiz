@@ -41,6 +41,12 @@ KO TAKIP v4.8.0 - kullanim
   yanip soner, uyari satirina tiklayinca kapanir. Sag tik: saydamlik %100/85/70. Ana pencere tepsideyken de
   acik kalir; kapatirken aciksa program bir dahaki acilista da acar. Ekrandan okurken (oyun penceresinden
   degil) bir okuma bolgesinin ustune gelirse 'kenara cek' uyarisi cikar.
+- 'YENI TUR' BILDIRIM SELI DUZELDI: slotta altin artinca (takas / yanlis okuma) slot 'town' diye ogreniliyor,
+  sonra orada envanter okumasindaki her oynama 'Yeni tur (town'da envanter bosaldi) · 0 dk: 0 drop' acip
+  Telegram'a gonderiyordu (saatte 60-90 mesaj). Artik: kayitli bir slotun dibindeki town konumu sayilmaz
+  (Ayarlar'da durur ama kullanilmaz), slotta satis town ogretmez; envanterdeki degisim ancak ~5 sn ve 3 okuma
+  surerse sayilir; bir tur basladiktan sonra 10 dk (takip basinda 2 dk) yeni otomatik tur acilmaz - town'daki
+  ikinci satis / bankaya koyma ayni turda kalir, satis altini biten tura eklenir. Elle 'Yeni tur' her zaman.
 - ANALIZ: kisi listesi ve 'Tum parti' yalniz Ayarlar'daki 'Parti uyeleri' (ve sen); bozuk okunan adlar
   ('yvemos', 'RES' ...) analizde sayilmaz. Gecmis dosyasi degismez.
 - PARTI SEKMESI KALDIRILDI (parti sagligi ve Genie): parti can barlari artik okunmaz, Ayarlar'daki 'Parti
