@@ -486,6 +486,10 @@ class App(tk.Tk):
         sf = tk.Frame(head, bg=ui.BAR)
         sf.pack(side="right", padx=8)
         tk.Label(sf, text="Spot", bg=ui.BAR, fg=MUTED, font=ui.font(10)).pack(side="left", padx=(0, 8))
+        if self.cfg.get("spot_auto", True):
+            # 4.8: otomatik slotta Spot kutusu önceki oturumun son slotuyla ('Wraith') açılmasın: boş başlar,
+            # takip başlayıp slot algılanınca dolar
+            self.cfg["spot"] = ""
         self.var_spot = tk.StringVar(value=self.cfg.get("spot", ""))
         self.cmb_spot = ttk.Combobox(sf, textvariable=self.var_spot, width=26, values=self._spot_values())
         self.cmb_spot.pack(side="left")

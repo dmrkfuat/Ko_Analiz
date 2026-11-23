@@ -32,6 +32,9 @@ KO TAKIP v4.8.0 - kullanim
   artik her uye yalniz partiye katildigi andan itibaren alir: sonradan gelen 0'dan baslar, ayrilanin coini
   ayrildigi anda durur (tabloda ve raporda kalir), geri donen kaldigi yerden devam eder. Okuma hatasiyla gidip
   gelen ad coin almaz, gercek uye coin kaybetmez. Parti toplami ve slot kazanclari buna gore.
+- SPOT KUTUSU BOS ACILIR: 'Slotu otomatik algila' aciksa program onceki oturumun son slotuyla ('Wraith')
+  acilmaz; Spot kutusu bos baslar, takip baslayip slot algilaninca (~1,5 dk) kendiliginden dolar. Otomatik
+  kapaliysa elle yazdigin spot eskisi gibi korunur.
 - ANALIZ: kisi listesi ve 'Tum parti' yalniz Ayarlar'daki 'Parti uyeleri' (ve sen); bozuk okunan adlar
   ('yvemos', 'RES' ...) analizde sayilmaz. Gecmis dosyasi degismez.
 - PARTI SEKMESI KALDIRILDI (parti sagligi ve Genie): parti can barlari artik okunmaz, Ayarlar'daki 'Parti
