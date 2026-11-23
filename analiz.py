@@ -130,6 +130,21 @@ def rare_interval(table, mob, min_value, valuable_fn=None, min_count=5):
     return m["sec"] / float(n)
 
 
+def item_rate(sessions, label, mob=None):
+    """4.8: geçmiş oturumlarda (mob verilirse yalnız o mobdakiler) bu eşya parti genelinde kaç kez düştü ve o
+    oturumlarda kaç mob kesildi: (mob, adet)."""
+    kills = n = 0
+    for s in sessions:
+        if mob and (s.get("mob") or "") != mob:
+            continue
+        k = int(s.get("kills") or 0)
+        if not k:
+            continue
+        kills += k
+        n += sum(int((d or {}).get(label, 0)) for d in (s.get("items") or {}).values())
+    return kills, n
+
+
 def is_rare(label, price, min_value, valuable_fn=None):
     return bool((min_value and (price or 0) >= min_value) or (valuable_fn and valuable_fn(label)))
 

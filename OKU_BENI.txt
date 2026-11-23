@@ -52,6 +52,30 @@ KO TAKIP v4.8.0 - kullanim
   ekrandaki butun yiginlar bulunup toplanir (canta acikken cantadakiler de). Bir yigin arac ipucu / pencere
   altinda kalirsa toplam dusmez; uzun surerse kalan kabul edilir ama harcama sayilmaz. Biten yigin (slot
   bosaldi) harcama olarak dusulur. Tanida '58 (28 + 30)' gibi yiginlar gorunur.
+- MESAJ KUTUSU KAYINCA / GENISLEYINCE OKUMA KENDILIGINDEN DUZELIR: oyunda mesaj kutusu sola genisleyince okuma
+  bolgesi satirlarin basini kesiyordu: 'Picked up X Coins' taninmiyor (coin ve mob sayaci duruyor), kesik adlar
+  ('rcher', 'herif') partiye yeni uye diye ekleniyor, droplar ikinci bir 'kisiye' yaziliyordu (24.11 gecesi).
+  Artik satirlar bolgenin sol kenarina degince yazinin gercek basi bulunur ve bolge kendiliginden duzeltilir
+  (olaylarda ve Telegram'da yazar). Bulunamazsa bir kez uyarir: 'Bolgeleri Ayarla'dan mesaj kutusunu yeniden ciz.
+  Kesik gelen coin satiri yine sayilir; kesik ad, tek bir uyenin adinin sonuysa o uyeye yazilir.
+- ESYA TURU (PARANTEZ) AYIRT EDILIR: 'Blessed Enchant Scroll(HP)' eskiden '...(MAGIC)' sayilip degerli drop
+  bildirimi gidiyordu. Parantezdeki tur farkliysa ayri esya sayilir (OCR'in bozdugu 'MAG1C' yine MAGIC).
+- TELEGRAM BILDIRIMLERI:
+  * Her gonderilen / atlanan bildirim 'telegram_kaydi.txt'ye yazilir (cok bildirim gelirse buradan bakilir).
+  * Ayni metin 5 dk icinde ikinci kez gitmez.
+  * Kritik olmayan bildirimler 10 dk'da 12'yi gecerse fazlasi tek bir ozet mesajda gelir (olum, DC, oyun
+    kapandi, degerli drop, komut cevaplari ve saatlik / gun sonu ozetleri her zaman gider).
+  * 'HALA OLU / HALA KAZANC YOK / OYUN HALA KAPALI' hatirlatmalari 5 dk'da bir degil, 5-10-20-40 dk, sonra
+    saatte bir.
+  * Parti ayrildi / katildi bildirimi 2 dk bekletilir: o arada okuma eski haline donerse (ad gidip geldi) hic
+    gitmez; 'Parti 6 -> 5 kisi' uyarisi gelirse ayni mesaja eklenir (tek olay icin iki mesaj gitmez).
+- HIZ: ayni kalan ekran alanlari (altin, agirlik, konum, can) yeniden OCR'lanmaz; altin ve can / agirligin iki
+  olcegi tek Tesseract calismasinda okunur; potlar tum ekran yerine envanter / canta cevresinde aranir (arada
+  bir tum ekran); olum / DC kutusu daha kucuk olcekte okunur. Arka plandaki goruntu isleme ~%30 azaldi.
+- DEGERLI ESYALAR - CANLI: Drop'lar sekmesinin sagindaki kart (ve Telegram'da /degerli): degerli isaretli her
+  esya icin bu oturumda kac tane, kime, kac dk once dustu, son drop'tan beri kac mob kesildi, gecmise gore bu
+  mobda kac mobda bir dusuyor ve simdi ne kadar yolunda, degeri. Not: pazar sitesi (enucuzgb) 23.11'den beri
+  otomatik erisimi engelliyor (Cloudflare); pazar fiyatlari son basarili cekimden kalir, kart bunu belirtir.
 - ANALIZ: kisi listesi ve 'Tum parti' yalniz Ayarlar'daki 'Parti uyeleri' (ve sen); bozuk okunan adlar
   ('yvemos', 'RES' ...) analizde sayilmaz. Gecmis dosyasi degismez.
 - PARTI SEKMESI KALDIRILDI (parti sagligi ve Genie): parti can barlari artik okunmaz, Ayarlar'daki 'Parti

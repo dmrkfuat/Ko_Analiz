@@ -1,7 +1,7 @@
 # -*- coding: utf-8 -*-
 """KO Takip - çekirdek: ekran okuma, algılama, drop sayacı, rapor.
 Sadece ekran görüntüsüne bakar; oyuna müdahale etmez, oyun belleğine dokunmaz."""
-import os, re, sys, json, time, difflib, datetime, html, collections, threading
+import os, re, sys, json, time, difflib, datetime, html, collections, threading, hashlib
 
 import numpy as np
 import cv2
@@ -430,11 +430,102 @@ def ocr_text(img, psm=6, whitelist=None):
     yol açıyordu ('Pickedup518Coins'). Listesiz okuma aynı doğrulukta ve boşlukları koruyor."""
     if pytesseract is None or img is None or img.size == 0:
         return ""
+    # 4.8 hız: her okuma ayrı bir tesseract işlemi başlatır (80-250 ms). Altın, ağırlık, konum, can gibi alanlar
+    # çoğu zaman kare kare aynı kalır: piksel piksel aynı girdi için önceki sonuç kullanılır (sonuç değişmez).
+    key = (psm, img.shape, hashlib.blake2b(np.ascontiguousarray(img).tobytes(), digest_size=16).digest())
+    with _OCR_LOCK:
+        hit = _OCR_CACHE.get(key)
+        if hit is not None:
+            _OCR_CACHE.move_to_end(key)
+            OCR_STATS["onbellek"] += 1
+            return hit
     try:
-        return pytesseract.image_to_string(img, config="--psm %d" % psm, timeout=8)
+        txt = pytesseract.image_to_string(img, config="--psm %d" % psm, timeout=8)
     except Exception as e:
         LAST_ERR[0] = "%s %s" % (datetime.datetime.now().strftime("%H:%M"), repr(e)[:70])
         return ""
+    with _OCR_LOCK:
+        OCR_STATS["tesseract"] += 1
+        _OCR_CACHE[key] = txt
+        while len(_OCR_CACHE) > _OCR_CACHE_MAX:
+            _OCR_CACHE.popitem(last=False)
+    return txt
+
+
+def _ocr_key(img, psm):
+    return (psm, img.shape, hashlib.blake2b(np.ascontiguousarray(img).tobytes(), digest_size=16).digest())
+
+
+def _tess_batch(imgs, psm):
+    """4.8 hız: birden çok görüntüyü TEK tesseract işleminde okur (görüntü listesi dosyasıyla). Her görüntünün metni
+    ayrı döner; tesseract sayfaları '\\f' ile ayırır. Biçim pytesseract.image_to_string ile aynı tutulur."""
+    import subprocess, tempfile, shutil
+    d = tempfile.mkdtemp(prefix="kotess_")
+    try:
+        paths = []
+        for n, img in enumerate(imgs):
+            p = os.path.join(d, "%d.png" % n)
+            if not cv2.imwrite(p, img):
+                return None
+            paths.append(p)
+        lst = os.path.join(d, "liste.txt")
+        with open(lst, "w", encoding="utf-8") as f:
+            f.write("\n".join(paths) + "\n")
+        r = subprocess.run([pytesseract.pytesseract.tesseract_cmd, lst, "stdout", "--psm", str(psm)],
+                           capture_output=True, timeout=12, creationflags=0x08000000 if os.name == "nt" else 0)
+        if r.returncode != 0:
+            return None
+        parts = r.stdout.decode("utf-8", "replace").replace("\r\n", "\n").split("\f")
+        if parts and not parts[-1].strip():
+            parts = parts[:-1]
+        return parts
+    finally:
+        shutil.rmtree(d, ignore_errors=True)
+
+
+def ocr_many(imgs, psm=6):
+    """4.8 hız: aynı psm'li birkaç görüntü (ör. altının 3x ve 4x ölçeği) tek tesseract işleminde okunur: her açılış
+    ~75 ms sürüyor. Önbellekte olanlar hiç okunmaz. Bir şey ters giderse görüntüler tek tek okunur (sonuç aynı)."""
+    out, todo = [None] * len(imgs), []
+    for i, img in enumerate(imgs):
+        if pytesseract is None or img is None or img.size == 0:
+            out[i] = ""
+            continue
+        key = _ocr_key(img, psm)
+        with _OCR_LOCK:
+            hit = _OCR_CACHE.get(key)
+            if hit is not None:
+                _OCR_CACHE.move_to_end(key)
+                OCR_STATS["onbellek"] += 1
+                out[i] = hit
+                continue
+        todo.append((i, key, img))
+    texts = None
+    if len(todo) >= 2:
+        try:
+            texts = _tess_batch([img for _i, _k, img in todo], psm)
+        except Exception as e:
+            LAST_ERR[0] = "%s %s" % (datetime.datetime.now().strftime("%H:%M"), repr(e)[:70])
+            texts = None
+    if texts is not None and len(texts) == len(todo):
+        with _OCR_LOCK:
+            OCR_STATS["tesseract"] += 1
+            OCR_STATS["toplu_goruntu"] += len(todo)
+            for (i, key, _img), t in zip(todo, texts):
+                out[i] = t
+                _OCR_CACHE[key] = t
+            while len(_OCR_CACHE) > _OCR_CACHE_MAX:
+                _OCR_CACHE.popitem(last=False)
+    else:
+        for i, _key, img in todo:
+            out[i] = ocr_text(img, psm)
+    return out
+
+
+_OCR_CACHE = collections.OrderedDict()      # 4.8: (psm, boyut, görüntü özeti) -> metin
+_OCR_CACHE_MAX = 600
+_OCR_LOCK = threading.Lock()
+OCR_STATS = collections.Counter()           # 4.8: {'tesseract': n, 'onbellek': n} (teşhis / durum.json)
 
 
 def text_mask(bgr):
@@ -788,6 +879,21 @@ class NameBook(object):
             return 0.0
         return self.party.scores(nm)[0][0]
 
+    def _suffix_member(self, nm):
+        """4.8: satır başı kesik okunan ad ('ntBoss', 'rcher', 'herif'): güvenilir TEK bir üyenin adının sonuysa o üye.
+        Mesaj kutusu kayınca bu adlar partiye yeni üye diye ekleniyor, drop'lar ikinci bir 'kişi'ye yazılıyordu."""
+        d = _nk(nm)
+        if len(d) < 4:
+            return None
+        hits = set()
+        for k in self.party.spell:
+            if k not in self.trusted:
+                continue
+            vs = [v for v, _ in self.party.spell[k].most_common(4)] + ([self.party.fixed[k]] if k in self.party.fixed else [])
+            if any(len(_nk(v)) > len(d) and _nk(v).endswith(d) for v in vs):
+                hits.add(k)
+        return hits.pop() if len(hits) == 1 else None
+
     def resolve(self, raw, party_only=False, create=True):
         """party_only: partideyken drop satırları sadece parti üyelerinden gelir; en yakın üye seçilir.
         4.7.4 create=False: güvenilir kişilerden (tablo / ayar / ana karakter) hiçbirine benzemiyorsa None döner;
@@ -808,6 +914,9 @@ class NameBook(object):
             if any(ch.isdigit() for ch in nm) and b1 >= 0.4 and b1 - b2 >= 0.1:
                 self.party.add(nm, sc[0][1])
                 return ("p", sc[0][1])
+            k = self._suffix_member(nm)
+            if k is not None:
+                return ("p", k)
             return None
         sc = self.party.scores(nm)
         if sc:
@@ -851,18 +960,31 @@ class ItemBook(object):
     def set_vocab(self, vocab):
         self.vds = []
         self.vwords = {}
+        self.vqual = {}                 # 4.8: ad -> parantezli tür ('magic')
         for v in vocab:
             m, c = (v, v) if isinstance(v, str) else v
             d = _ds(m)
             if d:
                 self.vds.append((d, c))
                 self.vwords[d] = _words(m)
+                self.vqual[d] = self._qual(m)
 
-    def _words_ok(self, raw_words, vd):
+    @staticmethod
+    def _qual(name):
+        """4.8: adın sonundaki parantezli tür: 'Blessed Enchant Scroll(HP)' -> 'hp' (OCR ')'yi düşürebilir)."""
+        m = re.search(r"\(\s*([A-Za-z0-9 +]{1,12}?)\s*\)?\s*$", name or "")
+        return re.sub(r"[^a-z0-9]", "", m.group(1).lower()) if m else None
+
+    def _words_ok(self, raw_words, vd, qa=None):
         """4.7.3: çok kelimeli adlarda kelime kelime de bak: OCR bir kelimenin birkaç harfini bozar ('Scrol',
         'B1essed') ama onu bambaşka bir kelimeye çevirmez. 'Blessed Reduce Scroll' %82 benzerlikle 'Blessed
         Upgrade Scroll' sayılıyordu (ve değerli drop uyarısı veriyordu)."""
         vw = self.vwords.get(vd) or []
+        # 4.8: parantezli tür farkı belirleyicidir: 'Blessed Enchant Scroll(HP)' %85 benzerlikle '...(MAGIC)' sayılıp
+        # değerli drop uyarısı veriyordu. İkisinde de tür varsa ve birbirine benzemiyorsa aynı eşya değildir.
+        qb = self.vqual.get(vd)
+        if qa and qb and qa != qb and _ratio(qa, qb) < 0.6:
+            return False
         if len(raw_words) < 2 or len(raw_words) != len(vw):
             return True
         for a, b in zip(raw_words, vw):
@@ -876,9 +998,10 @@ class ItemBook(object):
             return None
         best = {}
         rw = _words(raw)
+        qa = self._qual(raw)
         for vd, c in self.vds:
             r = _ratio(d, vd)
-            if r >= 0.72 and not self._words_ok(rw, vd):
+            if r >= 0.72 and not self._words_ok(rw, vd, qa):
                 r = 0.0
             if r > best.get(c, 0):
                 best[c] = r
@@ -915,6 +1038,8 @@ _DIGIT_FIX = str.maketrans({"O": "0", "o": "0", "D": "0", "Q": "0", "I": "1", "l
 PICK_RE = re.compile(r"^[^A-Za-z]{0,3}[Pp][il1|][cs]\w{0,4}\s*u[pq]\s*(.*)$")
 COINNUM_RE = re.compile(r"^([0-9ODQIl|iZzSsBGgq.,]{1,12})[^A-Za-z0-9]{0,3}([A-Za-z]{2,6})")
 GOT_SPACED = re.compile(r"\s[gq][o0]t\s", re.I)
+CUT_COIN_RE = re.compile(r"^[^A-Za-z0-9]{0,3}([A-Za-z]{0,5})\s*u[pq]\s+([0-9ODQIl|iZzSsBGgq.,]{1,12})"
+                         r"[^A-Za-z0-9]{0,3}[CcGg][o0a][il1|]n")
 GOT_ANY = re.compile(r"[gq][o0]t", re.I)
 
 
@@ -946,6 +1071,17 @@ def parse_line(text, name_score=None):
             return ("coin_bad",)
         item = rest.strip(" .,:;")
         return ("pickup", item) if len(_ds(item)) >= 3 else None
+
+    # 4.8: mesaj kutusu genişleyince / kayınca okuma bölgesi satırın başını keser ('ed up 1118 Coins.'): coin yine
+    # sayılır ve 'kesik' diye işaretlenir (takipçi bölgeyi düzeltir / uyarır). Eskiden bu satırlar hiç sayılmıyordu.
+    cm = CUT_COIN_RE.match(raw)
+    if cm:
+        frag = cm.group(1).lower()
+        if frag == "" or "picked".endswith(frag) or (len(frag) >= 2 and _ratio(frag, "picked"[-len(frag):]) >= 0.5):
+            num = re.sub(r"[.,]", "", cm.group(2).translate(_DIGIT_FIX))
+            if num.isdigit() and 1 <= int(num) <= 50000000:
+                return ("coin", int(num), "kesik")
+            return ("coin_bad",)
 
     # '<isim> got <eşya>'
     sm = GOT_SPACED.search(raw)
@@ -1023,13 +1159,13 @@ def parse_gold(txt):
 
 def read_gold(frame):
     """Altını üç ölçekte okur, en az ikisi aynıysa o değeri döndürür (tek okumaya güvenmez)."""
-    vals = []
-    for sc in (3, 4, 5):                       # 4.2 hız: ilk ikisi aynıysa üçüncüye gerek yok
-        vals.append(parse_gold(ocr_text(prep_for_ocr(frame, sc), psm=7)))
-        v = _agree(vals)
-        if v is not None:
-            return v
-    return None
+    # 4.8 hız: ilk iki ölçek tek tesseract işleminde; aynıysa üçüncüye gerek yok
+    vals = [parse_gold(t) for t in ocr_many([prep_for_ocr(frame, 3), prep_for_ocr(frame, 4)], 7)]
+    v = _agree(vals)
+    if v is not None:
+        return v
+    vals.append(parse_gold(ocr_text(prep_for_ocr(frame, 5), psm=7)))
+    return _agree(vals)
 
 
 # ------------------------------------------------- 4.2: can/mana, ağırlık, pot
@@ -1074,13 +1210,14 @@ def prep_white(bgr, scale=4):
 
 def read_fracs(frame, psm=6):
     """Bölgedeki 'a/b' değerleri; iki ölçekte aynı okunmalı (olmazsa üçüncü ölçek hakem)."""
-    reads = []
-    for sc in (3, 4, 5):
-        reads.append(tuple(parse_fracs(ocr_text(prep_white(frame, sc), psm=psm))))
-        v = _agree(reads)
-        if v:
-            return list(v)
-    return None
+    # 4.8 hız: ilk iki ölçek tek tesseract işleminde; üçüncü yalnız anlaşamazlarsa
+    reads = [tuple(parse_fracs(t)) for t in ocr_many([prep_white(frame, 3), prep_white(frame, 4)], psm)]
+    v = _agree(reads)
+    if v:
+        return list(v)
+    reads.append(tuple(parse_fracs(ocr_text(prep_white(frame, 5), psm=psm))))
+    v = _agree(reads)
+    return list(v) if v else None
 
 
 def read_count(frame):

@@ -9,7 +9,7 @@ Uyarılar (ölüm, DC, parti azaldı, envanter dolu, Genie, değerli drop) mesaj
 Bota yazabileceğin komutlar: /durum  /goruntu  /yardim  (yalnızca kayıtlı sohbetten kabul edilir).
 Not: Telegram botları arama yapamaz; bildirim telefonda normal Telegram mesajı olarak çalar.
 """
-import json, os, queue, threading, time, uuid, urllib.request, urllib.parse
+import collections, datetime, json, os, queue, threading, time, uuid, urllib.request, urllib.parse
 
 import core
 
@@ -20,6 +20,7 @@ HELP = ("KO Takip komutları:\n"
         "/pot – potlar ve ne kadar yeteceği\n"
         "/tur – yeni tur (eşyaları sattım); /tur geri – son yeni turu geri al\n"
         "/fiyat – pot / Genie fiyatları (Genie'ler oyun pazarından)\n"
+        "/degerli – değerli eşyalar: bu oturum, son drop'tan beri kaç mob, geçmişe göre kaç mobda bir\n"
         "/yakin – yakındaki oyuncular (❗ = yabancı)\n"
         "/tanidik Ad – bu kişiyi tanıdıklara ekle (uyarı gelmesin); /tanidik hepsi – yakındaki bütün yabancılar\n"
         "/ozet – son özetten bu yana kazanç\n"
@@ -67,6 +68,12 @@ class Telegram(object):
         self.sent = 0
         self._offset = None
         self._last_send = 0.0
+        # 4.8: bildirim seli koruması ve gönderim kaydı
+        self._gate_lock = threading.Lock()
+        self._last_text = {}                # (tür, metin) -> son gönderim
+        self._win = collections.deque()     # son FLOOD_SEC içindeki kritik olmayan gönderimler
+        self._held = []                     # özete alınanlar [(zaman, tür, metin)]
+        self.log_path = os.path.join(core.APP_DIR, "telegram_kaydi.txt")
         threading.Thread(target=self._sender, daemon=True).start()
         threading.Thread(target=self._poller, daemon=True).start()
 
@@ -86,6 +93,65 @@ class Telegram(object):
         self.stop_ev.set()
 
     # ------------------------------------------------------------ gönderim
+    # ------------------------------------------------------------ 4.8: sel koruması / kayıt
+    DEDUP_SEC = 300                 # aynı tür + aynı metin bu süre içinde bir kez gider
+    FLOOD_N, FLOOD_SEC = 12, 600    # 10 dk'da 12'den fazla kritik olmayan bildirim: fazlası tek özet mesajda
+    FREE_KINDS = ("komut", "ozet", "bitti", "gun", "hafta", "rapor", "test", "baglandi", "ozet_sel")
+    LOG_MAX = 512 * 1024
+
+    def _log_line(self, status, kind, text, silent=False, photo=False):
+        """telegram_kaydi.txt: gönderilen / tekrar diye atlanan / özete alınan her bildirim (sorun ararken bakılır)."""
+        try:
+            if os.path.exists(self.log_path) and os.path.getsize(self.log_path) > self.LOG_MAX:
+                os.replace(self.log_path, self.log_path.replace(".txt", "_eski.txt"))
+            first = (text or "").strip().splitlines()[0][:140] if (text or "").strip() else ""
+            with open(self.log_path, "a", encoding="utf-8") as f:
+                f.write("[%s] %-22s %-10s%s%s | %s\n" % (datetime.datetime.now().strftime("%d.%m.%Y %H:%M:%S"), status,
+                                                         kind or "-", " sessiz" if silent else "",
+                                                         " foto" if photo else "", first))
+        except OSError:
+            pass
+
+    def _gate(self, kind, text, level="info"):
+        """True = gönder. 4.8: aynı metin 5 dk içinde ikinci kez gitmez; kritik olmayan bildirimler 10 dk'da 12'yi
+        geçerse fazlası tek bir özet mesajda toplanır (ölüm / DC / oyun kapandı / değerli drop / komut cevabı / özetler
+        her zaman gider)."""
+        if kind in self.FREE_KINDS:
+            return True
+        now = time.time()
+        with self._gate_lock:
+            for k in [k for k, t in self._last_text.items() if now - t > self.DEDUP_SEC]:
+                del self._last_text[k]
+            key = (kind, text)
+            if key in self._last_text:
+                self._log_line("tekrar: gönderilmedi", kind, text)
+                return False
+            self._last_text[key] = now
+            if kind in core.CRITICAL_KINDS or level == "valuable":
+                return True
+            while self._win and now - self._win[0] > self.FLOOD_SEC:
+                self._win.popleft()
+            if len(self._win) >= self.FLOOD_N:
+                self._held.append((now, kind, text))
+                self._log_line("çok sık: özete alındı", kind, text)
+                return False
+            self._win.append(now)
+        return True
+
+    def _flush_held(self):
+        """Özete alınanları (en eskisi 10 dk olunca) tek mesajda gönder."""
+        with self._gate_lock:
+            if not self._held or time.time() - self._held[0][0] < self.FLOOD_SEC:
+                return
+            held, self._held = self._held, []
+        lines = ["📦 Son %d dk'da %d bildirim daha geldi (çok sık olduğu için tek mesajda):"
+                 % (max(1, int((time.time() - held[0][0]) // 60)), len(held))]
+        for t, _k, text in held[:25]:
+            lines.append("• %s %s" % (time.strftime("%H:%M", time.localtime(t)), text.strip().splitlines()[0][:110]))
+        if len(held) > 25:
+            lines.append("… ve %d tane daha (telegram_kaydi.txt)" % (len(held) - 25))
+        self.q.put(("msg", "\n".join(lines), None, True, "ozet_sel"))
+
     def notify(self, text, level="alarm", photo_fn=None, kind=None):
         """Uyarı/değerli drop bildirimi. photo_fn: () -> görüntü yolu (birkaç sn içinde hazır olur).
         4.2: sessiz saatlerde kritik olmayan uyarılar sessiz gelir (telefon çalmaz, bildirim yine görünür)."""
@@ -95,21 +161,27 @@ class Telegram(object):
             return
         if level == "alarm" and not self.cfg.get("tg_alarm", True):
             return
+        if not self._gate(kind or level, text, level):
+            return
         icon = {"alarm": "🚨", "valuable": "💎"}.get(level, "ℹ️")
         silent = core.in_quiet_hours(self.cfg) and kind not in core.CRITICAL_KINDS
-        self.q.put(("msg", "%s %s" % (icon, text), photo_fn if self.cfg.get("tg_photo", True) else None, silent))
+        self.q.put(("msg", "%s %s" % (icon, text), photo_fn if self.cfg.get("tg_photo", True) else None, silent,
+                    kind or level))
 
-    def send_photo(self, path, caption, silent=False):
+    def send_photo(self, path, caption, silent=False, kind="hafta"):
         """4.6: Hazır bir görüntüyü açıklamasıyla gönder (haftalık grafik)."""
-        self.q.put(("msg", caption, (lambda: path), silent))
+        self.q.put(("msg", caption, (lambda: path), silent, kind))
 
-    def send_text(self, text, silent=False):
-        self.q.put(("msg", text, None, silent))
+    def send_text(self, text, silent=False, kind="komut"):
+        if not self._gate(kind, text):
+            return
+        self.q.put(("msg", text, None, silent, kind))
 
     def _sender(self):
         while not self.stop_ev.is_set():
+            self._flush_held()
             try:
-                kind, text, photo_fn, silent = self.q.get(timeout=1.0)
+                _m, text, photo_fn, silent, kind = self.q.get(timeout=1.0)
             except queue.Empty:
                 continue
             if not (self.token and self.chat):
@@ -134,9 +206,11 @@ class Telegram(object):
                     _req(self.token, "sendMessage", dict({"chat_id": self.chat, "text": text[:4000]}, **extra))
                 self.sent += 1
                 self.last_error = ""
+                self._log_line("gönderildi", kind, text, silent, bool(path and os.path.exists(path)))
             except Exception as e:
                 self.last_error = str(e)[:200]
                 self.log_fn("Telegram gönderilemedi: %s" % self.last_error)
+                self._log_line("HATA: " + self.last_error[:40], kind, text, silent)
             self._last_send = time.time()
 
     # ------------------------------------------------------------ komutlar

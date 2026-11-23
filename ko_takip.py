@@ -43,6 +43,7 @@ try:
     import core
     import capture
     import tracker
+    import detectors                     # 4.8: mesaj kutusu bölgesi düzeltmesi
     import itemdb
     import tray as traymod
     import ui
@@ -187,6 +188,7 @@ class Worker(threading.Thread):
         self.last_frame = None
         self._side_frame = None
         self._side = None
+        self._cut_n, self._cut_t, self._cut_warned = 0, 0.0, 0.0      # 4.8: mesaj kutusu bölgesi kesiyor mu
 
     # 4.6.8: yavaş (OCR'lı) işler ayrı iş parçacığında: log kutusu her karede okunsun. Eskiden hepsi aynı döngüdeydi;
     # altın / uyarı / parti tablosu / can / ağırlık aynı tura denk gelince log 2-5 sn okunmuyor, savaşta kutu akıp
@@ -194,6 +196,37 @@ class Worker(threading.Thread):
     SIDE_JOBS = (("board", 1.3, None), ("gold", 2.0, "gold_enabled"), ("alert", 2.0, None),
                  ("self_hp", 2.0, "self_enabled"), ("nearby", 2.0, "stranger_enabled"), ("weight", 4.0, "weight_enabled"),
                  ("pos", 5.0, "spot_auto"), ("pots", 6.7, "pots_enabled"), ("hud", 10.0, None))
+
+    LOG_CUT_FRAMES = 6          # 4.8: art arda bu kadar karede satırlar sol kenara değerse bölge kesiyor sayılır
+
+    def _log_cut_check(self, frame):
+        """4.8: oyunda mesaj kutusu genişleyince / kayınca okuma bölgesi satırların başını keser: 'Picked up X Coins'
+        tanınmaz (coin / mob durur), kesik adlar ('rcher', 'herif') partiye yeni üye diye eklenir. 23.11 gecesi böyle
+        oldu. Yazının gerçek sol kenarı bulunabiliyorsa bölge kendiliğinden düzeltilir; bulunamazsa uyarılır."""
+        tr = self.tracker
+        if tr.log_reader.stats.get("left_cut", 0) < 0.5:
+            self._cut_n = 0
+            return
+        self._cut_n += 1
+        now = time.time()
+        if self._cut_n < self.LOG_CUT_FRAMES or now - self._cut_t < 30:
+            return
+        self._cut_t = now
+        box = list(self.cfg["regions"].get("log") or [])
+        nx = detectors.find_text_left(frame, box) if len(box) == 4 else None
+        if nx is not None:
+            old = box[0]
+            box[0] = nx
+            self.cfg["regions"]["log"] = box
+            tr.log_reader.reset()
+            tr.regions_dirty = True
+            self._cut_n = 0
+            tr.log("okuma", "Mesaj kutusu genişlemiş / kaymış: okuma bölgesi kendiliğinden düzeltildi (sol kenar %d → %d)"
+                   % (old, nx), "notice")
+        elif now - self._cut_warned > 1800:
+            self._cut_warned = now
+            tr.log("okuma", "MESAJ KUTUSU BÖLGESİ SATIRLARIN BAŞINI KESİYOR — coin ve oyuncu adları eksik okunuyor. "
+                            "'Bölgeleri Ayarla'dan mesaj kutusunu yeniden çiz.", "alarm")
 
     def _crop(self, frame, k):
         H, W = frame.shape[:2]
@@ -300,6 +333,11 @@ class Worker(threading.Thread):
                             except Exception:
                                 had_err = True
                                 self._err(name, traceback.format_exc())
+                    if frame is not None:
+                        try:
+                            self._log_cut_check(frame)
+                        except Exception:
+                            self._err("mesaj kutusu bölgesi", traceback.format_exc())
                     tr.check_timers()
                     for idx in tr.take_shot_requests():          # olay anının ekran görüntüsü
                         if frame is not None:
@@ -379,7 +417,8 @@ class App(tk.Tk):
         self._market_apply_until = 0                         # bu ana kadar gelen veri süren takibe de uygulanır
         self.lbl_market = None
         self.mini = None                 # 4.8: mini bilgi ekranı (açıkken MiniPanel)
-        self._remind = {}              # 4.2: süren kritik uyarı -> son hatırlatma zamanı
+        self._remind = {}              # 4.2: süren kritik uyarı -> (ilk, son hatırlatma, kaçıncı)
+        self._held_party = []          # 4.8: bekletilen parti değişimi bildirimleri [(zaman, metin)]
         self._build()
         self.attributes("-topmost", bool(self.cfg.get("topmost")))
         self._setup_tray()
@@ -668,6 +707,12 @@ class App(tk.Tk):
         side = tk.Frame(body, bg=BG, width=340)
         side.pack(side="right", fill="y", padx=(12, 0))
         side.pack_propagate(False)
+        cv = ui.Card(side, "Değerli eşyalar · canlı", subtitle="bu oturum · son drop'tan beri · geçmişe göre", accent=GOLD)
+        cv.pack(fill="x", pady=(0, 12))
+        self.lbl_valuable = tk.Label(cv.body, text="Takip başlayınca dolar.", bg=PANEL, fg=FG, font=ui.font(9),
+                                     justify="left", anchor="w", wraplength=300)
+        self.lbl_valuable.pack(fill="x")
+        self._valuable_t = 0.0
         c1 = ui.Card(side, "Parti drop dağılımı", accent=GREEN)
         c1.pack(fill="x")
         self.dist_canvas = tk.Canvas(c1.body, bg=PANEL, highlightthickness=0, height=118)
@@ -1967,7 +2012,7 @@ class App(tk.Tk):
             self.tray.notify("Takip durdu. Tahmini kazancın: %s" % core.fmt_coin(snap["value_me"]))
         if self.tg.ready() and self.cfg.get("tg_end_summary", True):            # 4.2: bitiş özeti
             try:
-                self.tg.send_text("🏁 Takip bitti\n" + self._session_text(snap), silent=core.in_quiet_hours(self.cfg))
+                self.tg.send_text("🏁 Takip bitti\n" + self._session_text(snap), silent=core.in_quiet_hours(self.cfg), kind="bitti")
             except Exception:
                 log_error("telegram bitiş özeti", traceback.format_exc())
         if show:
@@ -2018,7 +2063,7 @@ class App(tk.Tk):
                                                    ", ".join(res["items"][:5]) + (" …" if len(res["items"]) > 5 else ""))
                 self.add_event(txt, "info")
                 if self.tg.ready():
-                    self.tg.send_text("📝 %s\n%s" % (txt, res.get("url") or ""), silent=True)
+                    self.tg.send_text("📝 %s\n%s" % (txt, res.get("url") or ""), silent=True, kind="fiyat_pr")
 
         def job(http=None):
             try:
@@ -2487,9 +2532,80 @@ class App(tk.Tk):
             self._sum_base = cur
         return "\n".join(L)
 
+    # ---------------------------------------------- 4.8: değerli eşyalar · canlı
+    def _valuable_rates(self, mob):
+        """Geçmişte (bu mobda) değerli eşyaların düşme oranı {ad: (mob, adet)} (oturum sayısı / mob değişince yenilenir)."""
+        key = (len(self.history.sessions), mob)
+        if getattr(self, "_vrate_cache", (None,))[0] != key:
+            names = [n for n, v in self.itemdb.items.items() if v.get("valuable")]
+            self._vrate_cache = (key, {n: analiz.item_rate(self.history.sessions, n, mob or None) for n in names})
+        return self._vrate_cache[1]
+
+    def _valuable_lines(self, s, limit=8):
+        """Değerli işaretli eşyalar: bu oturum, son drop'tan beri kaç mob, geçmişe göre kaç mobda bir, değeri."""
+        live = (s or {}).get("valuable_live") or {}
+        if not live:
+            return ["Değerli işaretli eşya yok (Eşyalar sekmesinde 'Değerli' işaretle)."]
+        mob = s.get("mob") or ""
+        rates = self._valuable_rates(mob)
+        info = self.market.info() if self.market else {}
+        esya = info.get("_esya") or {}
+        now = time.time()
+        rows = []
+        for name, d in live.items():
+            kills, n = rates.get(name, (0, 0))
+            price = (s.get("item_market") or {}).get(name) or self.itemdb.price(name)
+            m = esya.get(name.lower()) or {}
+            src = ""
+            if (s.get("item_market") or {}).get(name) and m.get("t"):
+                src = " (pazar · %s)" % datetime.datetime.fromtimestamp(m["t"]).strftime("%d.%m %H:%M")
+            head = "💎 %s%s" % (name, " — %s%s" % (core.fmt_coin(price), src) if price else "")
+            if d["n"]:
+                who = ", ".join("%s%s" % (k, " ×%d" % v if v > 1 else "") for k, v in d["who"].items())
+                ago = int((now - d["last_t"]) // 60)
+                l2 = "   bu oturum %d (%s) · son: %s, %d dk önce · o zamandan beri %d mob" % (
+                    d["n"], who, d["last_who"], ago, d["kills_since"])
+            else:
+                l2 = "   bu oturum yok · %d mobdur düşmedi" % d["kills_since"]
+            if n:
+                every = kills / float(n)
+                l3 = "   geçmiş%s: %d kez / %d mob → her ~%d mobda 1 · şu an %%%d yolunda" % (
+                    " (%s)" % mob if mob else "", n, kills, round(every), min(999, round(100.0 * d["kills_since"] / every)))
+            elif kills:
+                l3 = "   geçmiş%s: %d mobda hiç düşmedi" % (" (%s)" % mob if mob else "", kills)
+            else:
+                l3 = ""
+            rows.append(((0 if d["n"] else 1 if n else 2), -(d["last_t"] or 0), (kills / float(n)) if n else 1e12,
+                         [head, l2] + ([l3] if l3 else [])))
+        rows.sort(key=lambda r: r[:3])
+        out = []
+        shown = [r for r in rows if r[0] < 2][:limit]
+        for r in shown:
+            out += r[3]
+        rest = len(rows) - len(shown)
+        if rest:
+            out.append("+%d değerli eşya bu oturumda düşmedi, geçmişte de bu mobda görülmedi" % rest)
+        err = str(info.get("_err") or "")
+        if "403" in err:
+            out.append("Not: pazar sitesi (enucuzgb) otomatik erişimi engelliyor (Cloudflare); fiyatlar son başarılı "
+                       "çekimden.")
+        return out
+
+    def _render_valuable(self, s, force=False):
+        if not hasattr(self, "lbl_valuable") or (not force and time.time() - self._valuable_t < 2.0):
+            return
+        self._valuable_t = time.time()
+        txt = "\n".join(self._valuable_lines(s))
+        if self.lbl_valuable.cget("text") != txt:
+            self.lbl_valuable.config(text=txt)
+
     def _tg_command(self, cmd, arg=""):
         """Telegram komutları (arka plan iş parçacığından): arayüzü değiştirenler ana iş parçacığına aktarılır."""
         w = self.worker
+        if cmd in ("/degerli", "/değerli"):                               # 4.8
+            if not w:
+                return "Takip çalışmıyor."
+            return "💎 Değerli eşyalar · canlı\n" + "\n".join(self._valuable_lines(w.tracker.snapshot()))
         if cmd in ("/tur", "/yenitur"):                                  # 4.7
             if not w:
                 return "Takip çalışmıyor."
@@ -2639,7 +2755,7 @@ class App(tk.Tk):
             try:
                 text, n = self._period_text(kind, day, photo=(kind == "hafta"), silent=silent)
                 if n:                                    # o gün / hafta takip yoksa mesaj yok
-                    self.tg.send_text(text, silent=silent)
+                    self.tg.send_text(text, silent=silent, kind=kind)
             except Exception:
                 log_error("gün/hafta özeti", traceback.format_exc())
         save_cfg_file(self.cfg)
@@ -2728,6 +2844,14 @@ class App(tk.Tk):
             self.add_event(text, "info")
             self.tg.notify(text, "info", kind="degerli")
 
+    PARTY_HOLD = 125                # 4.8: parti değişimi bildirimi bu kadar sn bekletilir (okuma hatası ayıklanır)
+
+    def _flush_party_notices(self):
+        now = time.time()
+        while self._held_party and now - self._held_party[0][0] >= self.PARTY_HOLD:
+            _t, text = self._held_party.pop(0)
+            self.tg.notify(text, "info", kind="parti")
+
     REMIND = (("dead", "alarm_dead", "KARAKTER HÂLÂ ÖLÜ"), ("dc", "alarm_dc", "BAĞLANTI HÂLÂ KOPUK"),
               ("game", "alarm_game", "OYUN PENCERESİ HÂLÂ KAPALI"), ("stall", "stall_enabled", "HÂLÂ KAZANÇ YOK"))
 
@@ -2741,16 +2865,18 @@ class App(tk.Tk):
         base_t = self._sum_base["t"] if self._sum_base else (self.started_at or now)
         if smin and not w.tracker.paused and now - base_t >= smin * 60:
             txt = self._summary_text(w.tracker.snapshot())
-            self.tg.send_text(txt, silent=core.in_quiet_hours(self.cfg))
+            self.tg.send_text(txt, silent=core.in_quiet_hours(self.cfg), kind="ozet")
         rmin = int(self.cfg.get("tg_repeat_min", 0) or 0)
         st = w.tracker.state
         for key, opt, text in self.REMIND:
             if not (st.get(key) and self.cfg.get(opt, True)) or w.tracker.paused:
                 self._remind.pop(key, None)
                 continue
-            first, last = self._remind.setdefault(key, (now, now))
-            if rmin and now - last >= rmin * 60:
-                self._remind[key] = (first, now)
+            first, last, n = self._remind.setdefault(key, (now, now, 0))
+            # 4.8: sorun sürdükçe 5 dk'da bir gidiyordu (gece boyunca 'HÂLÂ KAZANÇ YOK' / 'OYUN HÂLÂ KAPALI' seli):
+            # aralık her hatırlatmada ikiye katlanır (5, 10, 20, 40 dk), en çok saatte bir
+            if rmin and now - last >= min(60, rmin * (2 ** n)) * 60:
+                self._remind[key] = (first, now, n + 1)
                 kind = {"game": "oyun", "stall": "takilma"}.get(key, key)
                 self.tg.notify("%s (%d dk'dır)" % (text, (now - first) // 60), "alarm", kind=kind)
 
@@ -2798,6 +2924,9 @@ class App(tk.Tk):
         s_undo = bool(w.tracker._tur_undo and time.time() - w.tracker._tur_undo[2] <= 60)
         if s_undo != self._tur_undo_shown:
             self._show_tur_undo(s_undo)
+        if getattr(w.tracker, "regions_dirty", False):             # 4.8: mesaj kutusu bölgesi düzeltildi
+            w.tracker.regions_dirty = False
+            save_cfg_file(self.cfg)
         if w.tracker.slots_dirty:
             w.tracker.slots_dirty = False
             save_cfg_file(self.cfg)
@@ -3123,7 +3252,7 @@ class App(tk.Tk):
                 self.sv["tg_enabled"].set(True)
                 self._settings_save()
                 self.lbl_tg.config(text="✓ Bağlandı: %s (sohbet %s). Test mesajı gönderildi." % (who, chat), fg=GOOD)
-                self.tg.send_text("✅ KO Takip bağlandı. Uyarılar buraya gelecek.\n\n" + tgmod.HELP)
+                self.tg.send_text("✅ KO Takip bağlandı. Uyarılar buraya gelecek.\n\n" + tgmod.HELP, kind="baglandi")
             self.q.put(("ui", done, None))
         threading.Thread(target=job, daemon=True).start()
 
@@ -3132,7 +3261,7 @@ class App(tk.Tk):
             messagebox.showinfo("KO Takip", "Önce 'Bağlan' ile botu bağla.")
             return
         self._settings_save()
-        self.tg.send_text("🔔 KO Takip test mesajı · %s" % datetime.datetime.now().strftime("%H:%M:%S"))
+        self.tg.send_text("🔔 KO Takip test mesajı · %s" % datetime.datetime.now().strftime("%H:%M:%S"), kind="test")
         self.lbl_tg.config(text="Test mesajı gönderildi; Telegram'a bak.", fg=GOOD)
 
     def _open_event_shot(self, _e=None):
@@ -3340,8 +3469,15 @@ class App(tk.Tk):
                 self._show_test(text)
             elif level == "notice":                      # 4.6: alarm çalmaz ama Telegram'a gider (parti değişimi)
                 self.add_event(text, "info")
-                self.tg.notify(text, "info", kind=kind)
+                if kind == "parti":
+                    # 4.8: 2 dk bekletilir: o arada okuma eski hâline dönerse (ad gidip geldi) hiç gönderilmez; parti
+                    # azaldı uyarısı gelirse onun mesajına eklenir (tek olay için iki mesaj gitmesin)
+                    self._held_party.append((time.time(), text))
+                else:
+                    self.tg.notify(text, "info", kind=kind)
             else:
+                if kind == "parti" and text.startswith("Parti okuması eski hâline döndü"):
+                    self._held_party = []                # 4.8: okuma hatasıydı: bekleyen 'ayrıldı / katıldı' gitmez
                 self.add_event(text, level if level in ("alarm", "valuable") else "info")
                 if level in ("alarm", "valuable"):
                     self._raise_alarm(text, level)
@@ -3352,7 +3488,11 @@ class App(tk.Tk):
                         photo_fn = lambda tr=tr, i=ev_idx: tr.shot_path(i)
                     else:
                         photo_fn = lambda t=text: self._shot_path_for(t)
-                    self.tg.notify(text, level, photo_fn=photo_fn, kind=kind)
+                    tg_text = text
+                    if kind == "parti" and self._held_party:
+                        tg_text = text + "\n" + "\n".join(t for _t, t in self._held_party)
+                        self._held_party = []
+                    self.tg.notify(tg_text, level, photo_fn=photo_fn, kind=kind)
 
     def _pill(self, text, fg, bg):
         if self.pill.cget("text") != text:
@@ -3443,6 +3583,7 @@ class App(tk.Tk):
             self._summary(s)
             self._draw_charts(s)
         self._mini_render(s)                                # 4.8
+        self._render_valuable(s)                            # 4.8: değerli eşyalar · canlı
         if self.tray and self.worker and self.started_at:
             self.tray.set_title("KO Takip — %s · %s" % (core._hms(s.get("active_sec", 0)),
                                                          "duraklatıldı" if s.get("paused") else (", ".join(s["active"]) or "sorun yok")))
@@ -3710,6 +3851,7 @@ class App(tk.Tk):
                     self.last_autosave = time.time()
                     self._autosave()
             self._render_alarm()
+            self._flush_party_notices()
             self._mini_render(self.last_snap if self.worker else None)     # 4.8: saat ve uyarı yanıp sönmesi
             self._scheduler()
             self._tg_tick()

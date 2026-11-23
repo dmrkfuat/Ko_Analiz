@@ -174,6 +174,8 @@ class LineReader(object):
         p0 = self._p
         rows = core.split_rows(raw, p0) if p0 else core.segment_rows(mask)
         self.stats["rows"] = len(rows)
+        # 4.8: satırların çoğu bölgenin sol kenarına değiyorsa bölge yazıyı kesiyor (mesaj kutusu genişlemiş / kaymış)
+        self.stats["left_cut"] = round(sum(1 for a, b in rows if mask[a:b, :2].any()) / float(len(rows)), 2) if rows else 0.0
         # kutu bir anlığına örtülmüş (ipucu penceresi vb.): bu kareyi atla, hafızayı bozma
         if self.rows_avg and len(rows) < 0.6 * self.rows_avg:
             self.stats["skipped"] += 1
@@ -525,6 +527,50 @@ class InventoryReader(object):
         return ok >= len(self.cells(fr)) * 0.8
 
 
+# ------------------------------------------------- 4.8: mesaj kutusu kaydı / genişledi
+def find_text_left(frame, box, search=200, max_gap=7):
+    """Okuma bölgesi satırların başını kesiyorsa yazının gerçek sol kenarı (tam karede x) ya da None.
+    Bölgedeki her satır sol kenardan sola doğru izlenir (harf arası boşluk <= max_gap px): KO'da satırlar sola
+    yaslıdır, hepsi aynı x'te başlamalı. Satırların en az %60'ı aynı yerde (±3 px) başlamıyorsa (oyun sahnesi
+    karıştı) None: yanlış düzeltme yapılmaz, yalnız uyarılır."""
+    H, W = frame.shape[:2]
+    b = core.clamp_box(box, W, H, min_h=6)
+    if b is None:
+        return None
+    x0, y0, x1, y1 = b
+    xs = max(0, x0 - search)
+    if x0 - xs < 10:
+        return None
+    rows = core.segment_rows(core.text_mask(frame[y0:y1, x0:x1]))
+    band = core.text_mask(frame[y0:y1, xs:x0 + 3])
+    edge = x0 - xs
+    starts = []
+    for a, bb in rows:
+        col = band[a:bb].any(axis=0)
+        if not col[edge:edge + 3].any():
+            continue                                    # bu satır kenara değmiyor
+        left, gap, j = edge, 0, edge
+        while j > 0:
+            j -= 1
+            if col[j]:
+                left, gap = j, 0
+            else:
+                gap += 1
+                if gap > max_gap:
+                    break
+        if left == 0:
+            continue                                    # arama alanının sonuna kadar gitti: sahne karıştı
+        starts.append(xs + left)
+    if len(starts) < 3:
+        return None
+    c = collections.Counter(s // 2 for s in starts).most_common(1)[0][0] * 2
+    near = [s for s in starts if abs(s - c) <= 3]
+    if len(near) < 0.6 * len(starts):
+        return None
+    nx = min(near) - 5
+    return nx if 3 <= x0 - nx <= search else None
+
+
 # ------------------------------------------------------------------ 4.2: potlar
 # Oyunun slot rakam yazı tipi (5x7 piksel). Envanterdeki gerçek sayılardan çıkarıldı (323, 155, 8, 352, 64, 68, 194, 7, 6014, 40).
 DIGIT_FONT = {
@@ -664,6 +710,8 @@ class PotReader(object):
     MAX_STACKS = 12             # 4.8: bir pottan en fazla bu kadar yığın aranır
     SAME_SLOT = 12              # 4.8: iki karede bu kadar pikselden yakın konum aynı yığın sayılır
     HIDDEN_READS = 3            # 4.8: kaybolan (boşalmamış) yığın bu kadar okuma sürerse yeni durum kabul edilir
+    FULL_EVERY = 6              # 4.8 hız: her 6 okumada bir (~40 sn) tüm kare; arada potların çevresi
+    ROI_MARGIN = 160            # 4.8 hız: son yerlerin çevresinde aranan pay (px)
 
     def __init__(self, dirs):
         self.tpl = collections.OrderedDict()        # ad -> (anahtar_parça, kx, ky, h, w)
@@ -673,6 +721,7 @@ class PotReader(object):
         self._hidden = collections.Counter()        # 4.8: ad -> art arda kaç okumada bir yığın örtülü kaldı
         self.rebase = set()                         # 4.8: bu okumada toplamı harcamasız alınacak potlar
         self._rebase_wait = set()                   # 4.8: rakamı okunamadığı için henüz verilemeyenler
+        self._n = 0                                 # 4.8: okuma sayacı (tüm kare taraması sırası)
         self.seen_with = {}                         # 4.6.7: ad -> son bulunduğu karede yanında bulunan potlar
         self.found, self.gone = set(), set()
         for d in dirs:
@@ -693,9 +742,26 @@ class PotReader(object):
     def names(self):
         return list(self.tpl)
 
-    def _locate_all(self, frame, name):
-        """4.8: simgenin karedeki TÜM yerleri (yukarıdan aşağı, soldan sağa)."""
+    def _roi(self, frame):
+        """4.8 hız: potların son görüldüğü yerlerin çevresi (envanter / çanta). Tüm karede arama ~320 ms, burada ~30."""
+        pts = [p for ps in self.stacks.values() for p in ps]
+        if not pts:
+            return None
+        H, W = frame.shape[:2]
+        hh = max(t[3] for t in self.tpl.values())
+        ww = max(t[4] for t in self.tpl.values())
+        m = self.ROI_MARGIN
+        x0, y0 = max(0, min(p[0] for p in pts) - m), max(0, min(p[1] for p in pts) - m)
+        x1, y1 = min(W, max(p[0] for p in pts) + ww + m), min(H, max(p[1] for p in pts) + hh + m)
+        return (x0, y0, x1, y1) if x1 > x0 and y1 > y0 else None
+
+    def _locate_all(self, frame, name, roi=None):
+        """4.8: simgenin karedeki TÜM yerleri (yukarıdan aşağı, soldan sağa). roi verilirse yalnız o bölgede."""
         key, kx, ky, h, w = self.tpl[name]
+        ox, oy = 0, 0
+        if roi is not None:
+            ox, oy = roi[0], roi[1]
+            frame = frame[roi[1]:roi[3], roi[0]:roi[2]]
         H, W = frame.shape[:2]
         if H < key.shape[0] or W < key.shape[1]:
             return []
@@ -705,7 +771,7 @@ class PotReader(object):
             _, mv, _, ml = cv2.minMaxLoc(r)
             if mv < self.MIN_SCORE:
                 break
-            out.append((ml[0] - kx, ml[1] - ky))
+            out.append((ox + ml[0] - kx, oy + ml[1] - ky))
             r[max(0, ml[1] - h // 2):ml[1] + h // 2 + 1, max(0, ml[0] - w // 2):ml[0] + w // 2 + 1] = -1
         out.sort(key=lambda p: (p[1] // 8, p[0]))
         return out
@@ -728,14 +794,21 @@ class PotReader(object):
         self.found = set()                          # 4.6.2: bu karede simgesi bulunan potlar (rakamı okunamasa da)
         self.gone = set()                           # 4.6.7: son görüldüğü slot artık BOŞ olan potlar (bitti)
         self.rebase = set()                         # 4.8: toplamı bir yığın görünmez olduğu için değişen potlar
+        self._n += 1
+        roi = None if self._n % self.FULL_EVERY == 1 else self._roi(frame)       # arada bir tüm kare
         for name, (_key, _kx, _ky, h, w) in self.tpl.items():
-            stacks = self._locate_all(frame, name)
+            prev = self.stacks.get(name) or []
+            if roi is not None and not prev and name not in self.last:
+                out[name] = None                    # hiç görülmemiş pot: yalnız tüm karenin tarandığı turda aranır
+                continue
+            stacks = self._locate_all(frame, name, roi)
+            if roi is not None and len(stacks) < len(prev):
+                stacks = self._locate_all(frame, name)       # bir yığın bölgenin dışına taşınmış olabilir
             if not stacks:
                 out[name] = None
                 continue
             self.found.add(name)
             self.last[name] = stacks[0]
-            prev = self.stacks.get(name) or []
             if len(stacks) < len(prev):
                 # 4.8: önceki okumadaki bir yığın yok. Slotu boşsa bitti (toplam doğru); boş değilse üstü örtülü
                 # (araç ipucu, pencere) ya da çanta kapandı: eksik toplam 'harcandı' sayılmasın diye bu okuma

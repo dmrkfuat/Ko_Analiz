@@ -55,6 +55,7 @@ class Tracker(object):
         self.inv_reader = detectors.InventoryReader()
         self.nearby_reader = detectors.NearbyReader()      # 4.4
         self.slots_dirty = False                           # 4.4: yeni slot eklendi -> arayüz ayarı kaydetsin
+        self.regions_dirty = False                         # 4.8: mesaj kutusu bölgesi kendiliğinden düzeltildi
         self.pot_reader = None                  # 4.2: ilk kullanımda yüklenir (potlar klasörü)
         self.market_prices = {}                 # 4.6.4: takip başında alınan pazar fiyatları {'genie': 4280000}
         self.market_item_prices = {}            # 4.6.9: değerli eşyaların pazardan drop değeri {'Raptor': 7300000}
@@ -93,6 +94,7 @@ class Tracker(object):
         with self.lock:
             self.coins = 0
             self.coin_lines = 0
+            self.coin_cut = 0
             self.coin_bad = 0
             self.items = collections.defaultdict(collections.Counter)  # ad anahtarı -> {eşya anahtarı: adet}
             self.pending = collections.deque()
@@ -444,6 +446,8 @@ class Tracker(object):
                 self.hourly_coin[h] += p[1]
                 self.coins += p[1]
                 self.coin_lines += 1
+                if len(p) > 2:
+                    self.coin_cut += 1                   # 4.8: satır başı kesik okundu (mesaj kutusu kaymış)
                 self.version += 1
             elif kind == "coin_bad":
                 self.coin_bad += 1
@@ -1481,7 +1485,9 @@ class Tracker(object):
 
     # ------------------------------------------------------- ölüm / dc
     def process_alert(self, frame):
-        txt = core.ocr_text(core.prep_for_ocr(frame, 2), psm=6)
+        # 4.8 hız: 2x yerine 1,5x (2 sn'de bir okunan en pahalı iş). 21 gerçek ölüm / DC görüntüsünün hepsi 1,25x'te
+        # bile yakalandı, değerli drop karelerinde yanlış alarm yok; pay bırakmak için 1,5x.
+        txt = core.ocr_text(core.prep_for_ocr(frame, 1.5), psm=6)
         dc, dead = core.alert_flags(txt)
         now = time.time()
         with self.lock:
@@ -1636,6 +1642,7 @@ class Tracker(object):
                 # 4.6: pot masrafı ve net kazanç (yalnızca senin potların, senin kazancından düşülür)
                 "pots_used": dict(self.pots_used), "pot_cost": self.pot_cost(), "pot_prices": self.pot_prices(),
                 "item_market": dict(self.market_item_prices or {}),
+                "valuable_live": self._valuable_live(),               # 4.8: değerli eşyalar · canlı
                 # 4.7: tur
                 "tur_start": self.tur_start, "tur_n": len(self.turs) + 1, "turs": [dict(t) for t in self.turs],
                 "tur_items": dict(self.tur_items(main)),
@@ -1658,6 +1665,30 @@ class Tracker(object):
                                         self.weight[1] * int(self.cfg.get("weight_pct", 95)) / 100.0, rising=True)
                 if self.weight else None,
             }
+
+    def _valuable_live(self):
+        """4.8: değerli işaretli eşyaların bu oturumdaki canlı bilgisi:
+        {ad: {'n', 'who': {kişi: adet}, 'last_t', 'last_who', 'kills_since' (son drop'tan / takip başından beri mob)}}"""
+        names = {n for n, v in self.itemdb.items.items() if v.get("valuable")}
+        out = {n: {"n": 0, "who": collections.Counter(), "last_t": None, "last_who": ""} for n in names}
+        for t, who, label in self.drop_log:
+            d = out.get(label)
+            if d is not None:
+                d["n"] += 1
+                d["who"][who] += 1
+                d["last_t"], d["last_who"] = t, who
+        for d in out.values():
+            if d["last_t"] is None:
+                d["kills_since"] = self.kills
+            else:
+                k = 0
+                for kt in reversed(self.kill_times):
+                    if kt <= d["last_t"]:
+                        break
+                    k += 1
+                d["kills_since"] = k
+            d["who"] = dict(d["who"])
+        return out
 
     def _kills_recent(self):
         """Son tam saatteki mob sayısı (saatlik dilimden)."""
@@ -1698,6 +1729,8 @@ class Tracker(object):
             "oyun_kare_hizi": s["dbg"].get("fps_game", {}),
             "log_okuma": {k: self.log_reader.stats.get(k) for k in ("rows", "pitch", "align_fail", "late", "skipped", "ocr")},
             "coin_satiri": self.coin_lines,
+            "kesik_coin_satiri": self.coin_cut,                    # 4.8
+            "ocr": dict(core.OCR_STATS),                           # 4.8: tesseract / önbellek
             "baslangic": datetime.datetime.fromtimestamp(s["started"]).isoformat(timespec="seconds"),
             "sure_sn": s["active_sec"],
             "aktif_uyarilar": s["active"],
