@@ -2585,10 +2585,11 @@ class App(tk.Tk):
         rest = len(rows) - len(shown)
         if rest:
             out.append("+%d değerli eşya bu oturumda düşmedi, geçmişte de bu mobda görülmedi" % rest)
-        err = str(info.get("_err") or "")
-        if "403" in err:
-            out.append("Not: pazar sitesi (enucuzgb) otomatik erişimi engelliyor (Cloudflare); fiyatlar son başarılı "
-                       "çekimden.")
+        b = self.market.blocked() if self.market else None
+        if b:
+            out.append("Not: pazar sitesi (enucuzgb) şu an otomatik erişimi engelliyor (%s); fiyatlar son başarılı "
+                       "çekimden. Seyrek denenir: sonraki deneme ~%s." % (
+                           b.get("why", "engel"), datetime.datetime.fromtimestamp(b["next"]).strftime("%d.%m %H:%M")))
         return out
 
     def _render_valuable(self, s, force=False):
