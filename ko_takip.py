@@ -1623,6 +1623,8 @@ class App(tk.Tk):
         """4.8: Eşyalar listesindeki pazar sütunu: 'S 10.4M · A 9.6M (+1)'."""
         if not m:
             return "—"
+        if m.get("elle"):
+            return "%s (elle · Telegram)" % core.fmt_coin(m["sell"])           # 4.8: /fiyat ile yazıldı
         if not m.get("sell") and not m.get("buy"):
             return "pazarda ilan yok"
         parts = []
@@ -2558,7 +2560,8 @@ class App(tk.Tk):
             m = esya.get(name.lower()) or {}
             src = ""
             if (s.get("item_market") or {}).get(name) and m.get("t"):
-                src = " (pazar · %s)" % datetime.datetime.fromtimestamp(m["t"]).strftime("%d.%m %H:%M")
+                src = " (%s · %s)" % ("elle" if m.get("elle") else "pazar",
+                                      datetime.datetime.fromtimestamp(m["t"]).strftime("%d.%m %H:%M"))
             head = "💎 %s%s" % (name, " — %s%s" % (core.fmt_coin(price), src) if price else "")
             if d["n"]:
                 who = ", ".join("%s%s" % (k, " ×%d" % v if v > 1 else "") for k, v in d["who"].items())
@@ -2600,6 +2603,91 @@ class App(tk.Tk):
         if self.lbl_valuable.cget("text") != txt:
             self.lbl_valuable.config(text=txt)
 
+    def _pot_names(self):
+        """4.8: bilinen pot adları: 'potlar' klasöründeki simgeler, Pazar eşyaları, elle yazılan pot fiyatları."""
+        out = []
+
+        def add(n):
+            n = (n or "").strip()
+            if n and not any(n.casefold() == o.casefold() for o in out):
+                out.append(n)
+        for d in core.POT_DIRS:
+            try:
+                files = sorted(os.listdir(d))
+            except OSError:
+                continue
+            for f in files:
+                name, ext = os.path.splitext(f)
+                if ext.lower() in (".png", ".bmp", ".jpg"):
+                    add(re.sub(r"^\d+\s*[-_.]\s*", "", name))           # '6 - Genie' -> 'Genie' (PotReader gibi)
+        for k, _, _ in ko_piyasa.parse_items(self.cfg.get("market_items", "")):
+            add(k)
+        for part in re.split(r"[,;\n]", self.cfg.get("pots_price", "") or ""):
+            if "=" in part:
+                add(part.rsplit("=", 1)[0])
+        return out
+
+    def _tg_set_price(self, arg):
+        """4.8: Telegram '/fiyat Raptor 12m': pazar sitesi engelliyken fiyatı elle yaz. Pot: Ayarlar'daki 'Pot
+        fiyatları'na yazılır (elle yazılan pazardan önce gelir). Eşya: Eşyalar listesindeki fiyatı değişir; pazardan
+        çekilen değerli eşyada pazar kaydının yerine de geçer (site yine açılınca yeni pazar fiyatı gelir).
+        İkisi de süren takibe hemen uygulanır."""
+        packs = {k.lower(): p for k, _, p in ko_piyasa.parse_items(self.cfg.get("market_items", ""))}
+        items = [n for n in self.itemdb.items if not self.itemdb.junk(n)]
+        r = ko_piyasa.parse_price_cmd(arg, self._pot_names(), items, packs)
+        if isinstance(r, str):
+            return r
+        name, price, w = r["name"], r["price"], self.worker
+        if r["kind"] == "pot":
+            old = core.parse_thresholds(self.cfg.get("pots_price", "")).get(name.lower())
+            mk = self.market.prices(self.cfg).get(name.lower()) if self.cfg.get("market_enabled") else None
+            self.cfg["pots_price"] = ko_piyasa.set_entry(self.cfg.get("pots_price", ""), name, price)
+            self.q.put(("ui", self._pots_price_saved, None))
+            if price is None:
+                if old is None:
+                    return "%s için elle yazılmış fiyat yok." % name
+                return "🗑 %s: elle yazılan fiyat (%s) kaldırıldı · %s" % (
+                    name, core.fmt_coin(old), "pazar fiyatı geçerli: tanesi %s" % core.fmt_coin(mk) if mk
+                    else "pazar fiyatı da yok: pot masrafına girmez")
+            L = ["✅ %s: tanesi %s%s (elle)" % (name, core.fmt_coin(price), " · paket (%d) %s" % (
+                r["pack"], core.fmt_coin(price * r["pack"])) if r["pack"] > 1 else "")]
+            if old is not None:
+                L.append("Önceki elle yazılan: %s" % core.fmt_coin(old))
+            elif mk:
+                L.append("Pazardan gelen: tanesi %s" % core.fmt_coin(mk))
+            L.append("Pot masrafında hemen geçerli. Pazar fiyatına dönmek için: /fiyat %s sil" % name)
+            return "\n".join(L)
+        cur = (w.tracker.market_item_prices or {}).get(name) if w else None
+        es = (self.market.info().get("_esya") or {}).get(name.lower()) or {}
+        old = cur or self.itemdb.price(name)
+        src = ("elle" if es.get("elle") else "pazar") if cur else "listede"
+
+        def apply():
+            self.itemdb.set(name, price, self.itemdb.valuable(name), junk=self.itemdb.junk(name))
+            on_market = self.market.set_manual(name, price)
+            if w and (cur or on_market) and self.cfg.get("market_enabled"):
+                d = dict(w.tracker.market_item_prices or {})
+                d[name] = price
+                w.tracker.market_item_prices = d
+            self._items_changed()
+        self.q.put(("ui", apply, None))
+        L = ["✅ %s: %s (elle)" % (name, core.fmt_coin(price))]
+        if old:
+            L.append("Önceki: %s (%s)" % (core.fmt_coin(old), src))
+        if w:
+            L.append("Süren takipte de geçerli.")
+        if name.lower() in (self.market.info().get("_esya") or {}):
+            L.append("Pazar sitesi yine cevap verirse yeni pazar fiyatı bunun yerine geçer.")
+        return "\n".join(L)
+
+    def _pots_price_saved(self):
+        """Telegram'dan yazılan pot fiyatını ayar dosyasına ve açık ayar ekranına yazar."""
+        save_cfg_file(self.cfg)
+        v = getattr(self, "sv", {}).get("pots_price")
+        if v is not None:
+            v.set(self.cfg.get("pots_price", ""))
+        self.last_version = -1
+
     def _tg_command(self, cmd, arg=""):
         """Telegram komutları (arka plan iş parçacığından): arayüzü değiştirenler ana iş parçacığına aktarılır."""
         w = self.worker
@@ -2616,6 +2704,8 @@ class App(tk.Tk):
             self.q.put(("ui", lambda: self._show_tur_undo(True), None))
             return "🛒 Yeni tur başladı · önceki tur: %d drop, tahmini %s" % (prev["drops"], core.fmt_coin(prev["value"]))
         if cmd in ("/fiyat", "/fiyatlar"):                               # 4.6.4
+            if arg.strip():
+                return self._tg_set_price(arg)                           # 4.8: /fiyat Raptor 12m
             manual = core.parse_thresholds(self.cfg.get("pots_price", ""))
             L = ["💰 Pot / Genie fiyatları (coin)"]
             if manual:
@@ -2629,6 +2719,8 @@ class App(tk.Tk):
                         "%s %s" % (nm.get(k, k), core.fmt_coin(v)) for k, v in w.tracker.market_prices.items()))
             else:
                 L.append("Pazar fiyatı kapalı (Ayarlar > Karakter durumu > Pazar sunucusu).")
+            L.append("\nElle yaz: /fiyat Raptor 12m · pot tanesi: /fiyat Genie 430k · paketi: /fiyat Genie paket 4.3m"
+                     " · elle pot fiyatını kaldır: /fiyat Genie sil")
             return "\n".join(L)
         if cmd in ("/pot", "/potlar"):                                   # 4.4
             if not w:

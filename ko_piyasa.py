@@ -3,6 +3,7 @@ oyundaki pazar ilanlarından hesaplanır: aynı satıcının aynı fiyatlı ilan
 arası açıklığın 1,5 katı dışı) atılır, kalanların medyanı (ya da ortalaması) alınır. Arayüzden bağımsızdır."""
 import json
 import os
+import re
 import statistics
 import threading
 import time
@@ -10,7 +11,9 @@ import urllib.error
 import urllib.parse
 import urllib.request
 
-API = "https://www.enucuzgb.com/api/market/ares"
+import itemdb
+
+API ="https://www.enucuzgb.com/api/market/ares"
 UA = "KO-Takip"
 MIN_N = 5                   # en az bu kadar tekil ilan yoksa fiyat verilmez (son bilinen kalır)
 
@@ -37,6 +40,92 @@ def parse_items(text):
         if k:
             out.append((k, v, pack))
     return out
+
+
+def set_entry(text, name, value=None):
+    """4.8: '1920 MP=1500, Genie=430000' içinde name'in değerini değiştirir (yoksa ekler); value None: siler.
+    Diğer parçalar olduğu gibi kalır."""
+    out, done = [], False
+    for part in re.split(r"[,;\n]", text or ""):
+        p = part.strip()
+        if not p:
+            continue
+        k = p.rsplit("=", 1)[0].strip() if "=" in p else p
+        if k.lower() == name.lower():
+            if value is not None and not done:
+                out.append("%s=%d" % (k, value))
+            done = True
+            continue
+        out.append(p)
+    if value is not None and not done:
+        out.append("%s=%d" % (name, value))
+    return ", ".join(out)
+
+
+def _resolve(q, pots, items):
+    """Ad -> ('pot' | 'esya', asıl ad) ya da (None, [benzer adlar]). Önce tam ad (büyük/küçük harf fark etmez),
+    sonra adın içinde geçen tek bir ad; pot ve eşya aynı adda ise pot."""
+    qf = q.casefold().strip()
+    if not qf:
+        return None, []
+    for kind, names in (("pot", pots), ("esya", items)):
+        for n in names:
+            if n.casefold() == qf:
+                return kind, n
+    hits, seen = [], set()
+    for kind, names in (("pot", pots), ("esya", items)):
+        for n in names:
+            if qf in n.casefold() and n.casefold() not in seen:
+                seen.add(n.casefold())
+                hits.append((kind, n))
+    if len(hits) == 1:
+        return hits[0]
+    return None, [n for _, n in hits]
+
+
+def parse_price_cmd(arg, pots, items, packs=None):
+    """4.8 Telegram: '/fiyat Raptor 12m' · '/fiyat Genie 430k' (pot: tanesi) · '/fiyat Genie paket 4.3m' (pazardaki
+    paket fiyatı, paket adedine bölünür) · '/fiyat Genie sil' (elle yazılan pot fiyatı kalkar, pazara döner).
+    pots / items: bilinen adlar; packs: {'genie': 10}. Dönüş: {'kind', 'name', 'price' (tane; sil: None), 'pack'}
+    ya da kullanıcıya gidecek hata metni (str)."""
+    words = (arg or "").split()
+    if not words:
+        return "Kullanım: /fiyat Raptor 12m · pot için tanesi: /fiyat Genie 430k"
+    if words[-1].lower() in ("sil", "kaldır", "kaldir"):
+        cands = [(words[:-1], None)]
+    else:
+        cands = []
+        for i in range(len(words) - 1, 0, -1):                 # önce en kısa fiyat parçası ('Item 2 500k')
+            try:
+                cands.append((words[:i], itemdb.parse_price(" ".join(words[i:]))))
+            except ValueError:
+                continue
+        if not cands:
+            return "Fiyatı da yaz: /fiyat %s 12m (k = bin, m = milyon)" % " ".join(words)
+    first_err = None
+    for name_w, price in cands:
+        paket = any(w.lower() == "paket" for w in name_w)
+        q = " ".join(w for w in name_w if w.lower() != "paket")
+        kind, name = _resolve(q, pots, items)
+        if kind is None:
+            if first_err is None:
+                first_err = ("'%s' için birden çok ad uyuyor: %s. Adı tam yaz." % (q, ", ".join(name[:8]))
+                             if name else "'%s' bulunamadı. Adı Eşyalar sekmesindeki (pot ise 'potlar' klasöründeki) "
+                                          "gibi yaz." % q)
+            continue
+        if price is None:
+            if kind != "pot":
+                return "Eşya fiyatı silinmez; yenisini yaz: /fiyat %s 12m" % name
+            return {"kind": kind, "name": name, "price": None, "pack": 1}
+        if price <= 0:
+            return "Fiyat 0'dan büyük olmalı."
+        pack = 1
+        if paket:
+            if kind != "pot":
+                return "'paket' yalnız potlar için (ör. /fiyat Genie paket 4.3m)."
+            pack = max(1, int((packs or {}).get(name.lower(), 1)))
+        return {"kind": kind, "name": name, "price": int(round(price / float(pack))), "pack": pack}
+    return first_err
 
 
 class Blocked(Exception):
@@ -269,6 +358,10 @@ class Market(object):
                 self.data.pop("_blocked", None)        # site yine cevap veriyor: normal aralığa dön
             self.data["_cfg"] = [cfg.get("market_server", ""), cfg.get("market_items", ""), cfg.get("market_mode", "")]
             snap = json.loads(json.dumps(self.data))
+        self._save(snap)
+        return snap
+
+    def _save(self, snap):
         try:
             tmp = self.path + ".tmp"
             with open(tmp, "w", encoding="utf-8") as f:
@@ -276,7 +369,21 @@ class Market(object):
             os.replace(tmp, self.path)
         except OSError:
             pass
-        return snap
+
+    def set_manual(self, name, price):
+        """4.8: Telegram'dan elle yazılan fiyat (/fiyat Raptor 12m). Pazardan çekilen değerli eşyada pazar kaydının
+        yerine geçer (site engelliyken eski pazar fiyatı elle yazılanı ezmesin); site yine cevap verirse yeni pazar
+        fiyatı bunun yerine geçer (son gelen geçerli). Pazar listesinde olmayan eşyada bir şey yapmaz (False)."""
+        k = name.lower()
+        with self.lock:
+            es = self.data.get("_esya") or {}
+            if k not in es:
+                return False
+            es[k] = {"name": es[k].get("name") or name, "sell": int(price), "buy": int(price), "ns": 0, "nb": 0,
+                     "var": "", "t": time.time(), "elle": True}
+            snap = json.loads(json.dumps(self.data))
+        self._save(snap)
+        return True
 
     def refresh_async(self, cfg, done=None, items=None):
         if self.busy:
@@ -314,6 +421,10 @@ class Market(object):
             mode = cfg.get("market_item_mode", "satis")
             for k, v in sorted(d["_esya"].items()):
                 p = item_value(v.get("sell"), v.get("buy"), mode)
+                if v.get("elle"):
+                    L.append("%s: %s (elle yazıldı · %s)" % (v["name"], fmt(v["sell"]),
+                                                            time.strftime("%d.%m %H:%M", time.localtime(v.get("t", 0)))))
+                    continue
                 if not v.get("sell") and not v.get("buy"):
                     L.append("%s: pazarda yok (listedeki fiyat kalır)" % v["name"])
                     continue

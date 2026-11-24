@@ -80,6 +80,12 @@ KO TAKIP v4.8.0 - kullanim
   istekte biter, kalanlar gonderilmez; sonraki deneme 1, 2, 4, 8 saat sonra (en fazla 12 saatte bir). Engel
   kalkinca fiyatlar kendiliginden normal araliklarla yine cekilir. Eskiden pazarda yeterli ilani olmayan bir
   esya yuzunden butun tur (~20 istek) her dakika tekrarlaniyordu: artik saatte bir.
+- TELEGRAM'DAN ELLE FIYAT: pazar sitesi engelliyken fiyati telefondan yaz: '/fiyat Raptor 12m' (Esyalar
+  listesindeki fiyat degisir; pazardan cekilen degerli esyada eski pazar fiyatinin yerine gecer, site yine
+  cevap verirse yeni pazar fiyati gelir). Pot icin tanesi: '/fiyat Genie 430k' ya da pazardaki paket fiyatiyla
+  '/fiyat Genie paket 4.3m' (paket adedine bolunur); Ayarlar'daki 'Pot fiyatlari'na yazilir, '/fiyat Genie sil'
+  ile kalkar (pazar fiyatina doner). Ad tam yazilmasa da tek esyaya uyuyorsa bulunur ('/fiyat raptor 12m').
+  Suren takibe hemen uygulanir. Esyalar'daki pazar sutununda 'elle · Telegram' yazar.
 - ANALIZ: kisi listesi ve 'Tum parti' yalniz Ayarlar'daki 'Parti uyeleri' (ve sen); bozuk okunan adlar
   ('yvemos', 'RES' ...) analizde sayilmaz. Gecmis dosyasi degismez.
 - PARTI SEKMESI KALDIRILDI (parti sagligi ve Genie): parti can barlari artik okunmaz, Ayarlar'daki 'Parti
