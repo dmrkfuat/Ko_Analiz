@@ -2288,7 +2288,10 @@ class App(tk.Tk):
             try:
                 self.mini = mini.MiniOverlay(self, pos=self.cfg.get("mini_xy", ""), size=self.cfg.get("mini_size", "normal"),
                                              area_fn=self._game_area, on_move=self._mini_moved,
-                                             font=self.cfg.get("mini_font", "segoe"))
+                                             font=self.cfg.get("mini_font", "segoe"),
+                                             spacing=self.cfg.get("mini_spacing", "normal"),
+                                             outline=self.cfg.get("mini_outline", "kalin"),
+                                             opacity=self.cfg.get("mini_opacity", 100))
             except Exception:
                 log_error("mini ekran", traceback.format_exc())
                 self.mini = None
@@ -2334,6 +2337,17 @@ class App(tk.Tk):
                 fsub.add_command(label=("● " if k == curf else "   ") + name, font=(fam, 10, "bold"),
                                  command=lambda k=k: self._mini_font(k))
         m.add_cascade(label="Yazı tipi", menu=fsub)
+        for title, key, table, default in (("Satır aralığı", "mini_spacing", mini.SPACINGS, "normal"),
+                                           ("Yazı kenarı", "mini_outline", mini.OUTLINES, "kalin"),
+                                           ("Saydamlık", "mini_opacity", mini.OPACITIES, 100)):
+            lsub = tk.Menu(m, tearoff=0, bg=ui.PANEL2, fg=FG, activebackground="#1f3b63", activeforeground="white")
+            cur = self.cfg.get(key, default)
+            if cur not in [k for k, _n, _v in table]:
+                cur = default
+            for k, name, _v in table:
+                lsub.add_command(label=("● " if k == cur else "   ") + name,
+                                 command=lambda key=key, k=k: self._mini_look(key, k))
+            m.add_cascade(label=title, menu=lsub)
         m.add_separator()
         sub = tk.Menu(m, tearoff=0, bg=ui.PANEL2, fg=FG, activebackground="#1f3b63", activeforeground="white")
         hide = mini.parse_hide(self.cfg.get("mini_hide"))
@@ -2365,6 +2379,13 @@ class App(tk.Tk):
         save_cfg_file(self.cfg)
         if self.mini is not None:
             self.mini.set_size(size)
+
+    def _mini_look(self, key, value):
+        """Görünüm menüleri: mini_spacing / mini_outline / mini_opacity."""
+        self.cfg[key] = value
+        save_cfg_file(self.cfg)
+        if self.mini is not None:
+            self.mini.set_look(**{{"mini_spacing": "spacing", "mini_outline": "outline", "mini_opacity": "opacity"}[key]: value})
 
     def _mini_font(self, key):
         self.cfg["mini_font"] = key
@@ -2436,6 +2457,7 @@ class App(tk.Tk):
                    "alarm": self.alarm, "alarm_on": self._alarm_condition(), "alert_ttl": 300,
                    "inv_enabled": self.cfg.get("inv_enabled"), "weight_enabled": self.cfg.get("weight_enabled"),
                    "pots_enabled": self.cfg.get("pots_enabled"), "valuable": self.itemdb.valuable,
+                   "gold_enabled": self.cfg.get("gold_enabled"), "genie_enabled": self.cfg.get("genie_enabled"),
                    "hide": mini.parse_hide(self.cfg.get("mini_hide")), "goal": int(self.cfg.get("mini_goal") or 0),
                    "overlap": self._overlap_region(m.rect()) if src == "ekran" and m.winfo_ismapped() else None}
             m.render(mini.view(s if w else None, ctx), flash=self._flash)

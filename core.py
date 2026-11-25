@@ -145,6 +145,8 @@ DEFAULT_CONFIG = {
     "mini_hide": "", "mini_goal": 0,
     # mini_font: mini ekranın yazı tipi (bkz. mini.FONTS; bilinmeyen / yüklü olmayan: Segoe UI)
     "mini_font": "segoe",
+    # mini ekran görünümü: satır aralığı (normal / siki), yazı kenarı (kalin / ince / yok), görünürlük yüzdesi (100..60)
+    "mini_spacing": "normal", "mini_outline": "kalin", "mini_opacity": 100,
 }
 
 REGION_NAMES = collections.OrderedDict([
@@ -323,6 +325,12 @@ def load_config(path):
         cfg["mini_goal"] = max(0, int(float(cfg.get("mini_goal") or 0)))
     except (TypeError, ValueError):
         cfg["mini_goal"] = 0
+    try:
+        cfg["mini_opacity"] = int(float(cfg.get("mini_opacity") or 100))
+    except (TypeError, ValueError):
+        cfg["mini_opacity"] = 100
+    if cfg["mini_opacity"] not in (100, 90, 80, 70, 60):
+        cfg["mini_opacity"] = 100
     if cfg["valuable_scope"] not in ("all", "me"):
         cfg["valuable_scope"] = "all"
     for k in ("sched_start", "sched_stop", "tg_quiet_start", "tg_quiet_end"):

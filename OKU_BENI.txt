@@ -63,6 +63,13 @@ KO TAKIP v4.8.0 - kullanim
   * YAZI TIPI: sag tik -> 'Yazi tipi': Segoe UI (varsayilan), Bahnschrift (dar, oyun gibi), Tahoma, Verdana
     (genis, cok okunakli), Arial, Trebuchet MS, Calibri (kucuk, ince), Consolas (rakamlar alt alta hizali).$
     Menude her ad kendi yazi tipiyle gorunur; secim hemen uygulanir ve saklanir.
+  * GORUNUM (sag tik): 'Satir araligi' Normal / Siki (Siki %15 kadar az yer kaplar: hepsi acikken de sohbet
+    kutusuna degmesin), 'Yazi kenari' Kalin / Ince / Yok (yazilarin siyah kenari), 'Saydamlik' Yok / %10..%40
+    (yazilar oyunu daha az kapatsin). Saydamken de tiklamalar oyuna gecer.
+  * ALTIN satiri (Coin'in altinda): envanterdeki altinin bu takipte gercek degisimi ve simdiki altin
+    ('+1M 100K · simdi 25M 300K'; azaldiysa sari). Envanter hic acilmadiysa 'envanteri ac'.
+  * GENIE satiri (Parti'nin altinda): 'acik' (yesil), 'KAPALI · 3 dk' (sari; Genie uyari suresi gecince
+    kirmizi), sohbette henuz gorulmediyse 'bilinmiyor'. Partidekiler de izleniyorsa kapanan uye de yazar.
 - 'YENI TUR' BILDIRIM SELI DUZELDI: slotta altin artinca (takas / yanlis okuma) slot 'town' diye ogreniliyor,
   sonra orada envanter okumasindaki her oynama 'Yeni tur (town'da envanter bosaldi) · 0 dk: 0 drop' acip
   Telegram'a gonderiyordu (saatte 60-90 mesaj). Artik: kayitli bir slotun dibindeki town konumu sayilmaz

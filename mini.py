@@ -12,12 +12,13 @@ import tkinter.font as tkfont
 import core
 import ui
 
-ROWS = ("Coin", "Mob", "Parti", "Envanter", "Pot", "Son drop")
+ROWS = ("Coin", "Altın", "Mob", "Parti", "Genie", "Envanter", "Pot", "Son drop")
 MAXLEN = 44                      # satır metni bundan uzunsa kısaltılır (yazı oyun ekranına fazla taşmasın)
 # 4.8: açılıp kapatılabilen parçalar (anahtar, menüdeki ad). Ayarda yalnız kapatılanlar tutulur ('mini_hide'),
 # böylece sonradan eklenen parçalar açık gelir.
 PARTS = (("hedef", "Hedef (saatin yanında)"), ("net", "Net kazanç (pot düşülmüş)"), ("son30", "Son 30 dk hızı"),
-         ("coin", "Coin"), ("mob", "Mob"), ("parti", "Parti"), ("envanter", "Envanter (+ dolma süresi)"),
+         ("coin", "Coin"), ("altin", "Altın (envanterdeki gerçek değişim)"), ("mob", "Mob"), ("parti", "Parti"),
+         ("genie", "Genie"), ("envanter", "Envanter (+ dolma süresi)"),
          ("pot", "Pot (bitiş süresi)"), ("drop", "Son drop"), ("drop3", "Son 3 drop (kapalıysa yalnız sonuncusu)"),
          ("vurgu", "Değerli dropta büyük yazı"))
 FLASH_SEC = 10                   # değerli drop büyük yazısı kaç sn kalır (sonra alttaki uyarı satırına iner)
@@ -37,11 +38,33 @@ def _ago(sec):
     return "%d dk" % (sec // 60) if sec >= 60 else "%d sn" % sec
 
 
+def genie_row(s, now):
+    """Genie satırı: kendi Genie'n (açık / KAPALI X dk / bilinmiyor); partidekiler de izleniyorsa kapalı olanlar eklenir."""
+    me = s.get("my_genie")
+    main = s.get("main")
+    off = []                                                               # (kim, dk, uyarı verildi mi)
+    for who, g in (s.get("genie") or {}).items():
+        if g.get("running") is False:
+            off.append((who, int((now - (g.get("stopped") or now)) // 60), bool(g.get("alarmed"))))
+    mine = [o for o in off if o[0] == main]
+    others = [o for o in off if o[0] != main]
+    if mine:
+        t, col = "KAPALI · %d dk" % mine[0][1], "bad" if mine[0][2] else "warn"
+    elif me and me.get("running"):
+        t, col = "açık", "good"
+    else:
+        t, col = "bilinmiyor", "muted"
+    if others:
+        t += " · " + ", ".join("%s KAPALI %d dk" % (w, m) for w, m, _a in others)
+        col = "bad" if any(a for _w, _m, a in others + mine) else "warn"
+    return ("Genie", t, col)
+
+
 def view(s, ctx):
     """s: Tracker.snapshot() (takip yoksa None). ctx: running, paused, active_sec, alarm ({time,t,text,kind,acked}|None),
     alarm_on (sorun sürüyor mu), alert_ttl (sn; geçmiş uyarı bundan sonra gösterilmez), flash, inv_enabled,
-    weight_enabled, pots_enabled, valuable(label)->bool, overlap (bölge adı|None), hide (kapatılan parça anahtarları,
-    bkz. PARTS), goal (hedef kazanç; 0 = yok).
+    weight_enabled, pots_enabled, gold_enabled, genie_enabled, valuable(label)->bool, overlap (bölge adı|None),
+    hide (kapatılan parça anahtarları, bkz. PARTS), goal (hedef kazanç; 0 = yok).
     Dönüş: {state, pill, clock, goal: (metin, renk)|None, value, rate, sub: [(metin, renk)], big, big_hi,
     rows: [(başlık, metin, renk)], alert, alert_kind, warn}. Başlığı boş satır bir üstteki satırın devamıdır.
     Renkler anahtar adıdır (good, warn, bad, muted, fg, gold, blue, green); MiniOverlay gerçek renge çevirir."""
@@ -113,6 +136,14 @@ def view(s, ctx):
     coins = int(s.get("coins") or 0)
     rows.append(("Coin", core.fmt_int(coins) + (" · ~%s/sa" % core.fmt_coin(coins * 3600.0 / act)
                                                   if act >= 120 and coins else ""), "gold" if coins else "muted"))
+    if ctx.get("gold_enabled"):                                            # 4.8: envanterdeki altının gerçek değişimi
+        gn = s.get("gold_net")
+        if gn is None:
+            rows.append(("Altın", "envanteri aç", "muted"))
+        else:
+            now_g = " · şimdi %s" % core.fmt_coin(s["gold_now"]) if s.get("gold_now") is not None else ""
+            rows.append(("Altın", "%s%s%s" % ("+" if gn >= 0 else "−", core.fmt_coin(abs(gn)), now_g),
+                         "green" if gn > 0 else "fg" if gn == 0 else "warn"))
     k = int(s.get("kills") or 0)
     if k:
         t = "%d" % k + (" · ~%d/sa" % round(k * 3600.0 / act) if act >= 300 else "") + (" · %s" % s["mob"] if s.get("mob") else "")
@@ -128,6 +159,8 @@ def view(s, ctx):
     else:
         ref = "/%d" % s["ref"] if s.get("ref") else ""
         rows.append(("Parti", "%d%s üye" % (s["party_now"], ref), "warn" if st.get("party_low") else "good"))
+    if ctx.get("genie_enabled"):                                           # 4.8: Genie (kapanınca sarı, uyarıda kırmızı)
+        rows.append(genie_row(s, now))
     inv, parts, col, etas = s.get("inv") or {}, [], "fg", []
     if ctx.get("inv_enabled") and inv.get("visible") and inv.get("total"):
         parts.append("%d/%d" % (inv["used"], inv["total"]))
@@ -164,7 +197,8 @@ def view(s, ctx):
                      "gold" if valuable and valuable(label) else "blue" if i == 0 else "muted"))
     if not dr:
         rows.append(("Son drop", "henüz yok", "muted"))
-    keys = {"Coin": "coin", "Mob": "mob", "Parti": "parti", "Envanter": "envanter", "Pot": "pot", "Son drop": "drop"}
+    keys = {"Coin": "coin", "Altın": "altin", "Mob": "mob", "Parti": "parti", "Genie": "genie", "Envanter": "envanter",
+            "Pot": "pot", "Son drop": "drop"}
     shown, last = [], None
     for n, t, c in rows:
         last = keys.get(n, last) if n else last                            # başlıksız satır üstündekine bağlı
@@ -191,7 +225,19 @@ def font_family(key, families=None):
     if not fam or (families is not None and fam not in families):
         return ui.F
     return fam
+
+
 OUTLINE = ((-1, -1), (0, -1), (1, -1), (-1, 0), (1, 0), (-1, 1), (0, 1), (1, 1), (-2, 0), (2, 0), (0, -2), (0, 2))
+# 4.8: görünüm seçenekleri (anahtar, menüdeki ad, değer)
+SPACINGS = (("normal", "Normal", 1.0), ("siki", "Sıkı (daha az yer kaplar)", 0.85))
+OUTLINES = (("kalin", "Kalın (varsayılan)", OUTLINE), ("ince", "İnce", OUTLINE[:8]), ("yok", "Yok", ()))
+OPACITIES = ((100, "Yok (tam görünür)", 1.0), (90, "%10", 0.9), (80, "%20", 0.8), (70, "%30", 0.7), (60, "%40", 0.6))
+
+
+def _pick(table, key, default):
+    """Seçenek tablosundan değer; bilinmeyen anahtar varsayılana döner. Dönüş: (anahtar, değer)."""
+    d = dict((k, v) for k, _n, v in table)
+    return (key, d[key]) if key in d else (default, d[default])
 COLORS = {"good": "#2bd486", "green": "#2bd486", "warn": "#ffb733", "bad": "#ff6b6f", "muted": "#c3cad5",
           "fg": "#eef1f5", "gold": ui.GOLD, "blue": "#6db4ff"}
 LABEL = "#c3cad5"
@@ -241,7 +287,8 @@ class MiniOverlay(tk.Toplevel):
     area_fn() -> (x, y, genişlik, yükseklik): oyun penceresinin iç alanı (None: ekran; 'gizli': oyun simge durumunda).
     Geri çağrılar: on_move(dx, dy) — yeni yer (oyun alanına göre; varsayılana dönünce None, None), on_moving(açık)."""
 
-    def __init__(self, master, pos=None, size="normal", area_fn=None, font="segoe", **cb):
+    def __init__(self, master, pos=None, size="normal", area_fn=None, font="segoe", spacing="normal", outline="kalin",
+                 opacity=100, **cb):
         super().__init__(master)
         self.cb, self.area_fn = cb, area_fn
         self.pos = pos or ""
@@ -250,6 +297,9 @@ class MiniOverlay(tk.Toplevel):
         self._families = set(tkfont.families(self))
         self.font_name = font if font in [k for k, _n, _f in FONTS] else "segoe"
         self.family = font_family(self.font_name, self._families)
+        self.spacing, self.vf = _pick(SPACINGS, spacing, "normal")
+        self.outline_name, self.outline = _pick(OUTLINES, outline, "kalin")
+        self.opacity, self.alpha = _pick(OPACITIES, opacity, 100)
         self.moving = False
         self.clickthrough = False
         self._drag = None
@@ -266,6 +316,7 @@ class MiniOverlay(tk.Toplevel):
         try:
             self.attributes("-topmost", True)
             self.attributes("-transparentcolor", KEY)
+            self.attributes("-alpha", self.alpha)
         except tk.TclError:
             pass
         self.cv = tk.Canvas(self, bg=KEY, highlightthickness=0, bd=0)
@@ -288,11 +339,12 @@ class MiniOverlay(tk.Toplevel):
     def _runs(self, v, flash):
         """Çizilecek yazılar [(x, y, metin, yazı tipi, renk)] ve toplam yükseklik."""
         S = lambda n: int(round(n * self.scale))
+        V = lambda n: int(round(n * self.scale * self.vf))                 # satır aralığı (Sıkı: daha az)
         x0, y, runs = 3, 3, []
         st = v.get("state", "idle")
         if st == "idle":
             runs.append((x0, y, "○ Takip çalışmıyor", self._font(14), COLORS["muted"]))
-            y += S(21)
+            y += V(21)
         else:
             fd, fc = self._font(13), self._font(14)
             runs.append((x0, y, "●", fd, DOTS.get(st, COLORS["fg"])))
@@ -304,12 +356,12 @@ class MiniOverlay(tk.Toplevel):
                 cx += fc.measure("duraklatıldı") + S(8)
             if v.get("goal"):                                              # 4.8: hedef, saatin yanında
                 runs.append((cx, y, v["goal"][0], fc, COLORS.get(v["goal"][1], COLORS["fg"])))
-            y += S(20)
+            y += V(20)
             fv, fr = self._font(26), self._font(15)
             runs.append((x0, y, v.get("value") or "0", fv, ui.GOLD))
             runs.append((x0 + fv.measure(v.get("value") or "0") + S(10), y + S(9), v.get("rate", ""), fr,
                          COLORS["green"] if v.get("rate") not in ("", "—") else COLORS["muted"]))
-            y += S(37)
+            y += V(37)
             if v.get("sub"):                                               # 4.8: net · son 30 dk (küçük)
                 fs, sx = self._font(13), x0
                 for i, (t, c) in enumerate(v["sub"]):
@@ -318,28 +370,28 @@ class MiniOverlay(tk.Toplevel):
                         sx += fs.measure("·") + S(6)
                     runs.append((sx, y, t, fs, COLORS.get(c, COLORS["fg"])))
                     sx += fs.measure(t) + S(6)
-                y += S(20)
+                y += V(20)
             fl = self._font(14)
             lw = max(fl.measure(n) for n in ROWS) + S(12)
             for i, (n, t, c) in enumerate(v.get("rows", [])):
                 if i:
-                    y += S(21) if n else S(19)                             # başlıksız: üstündekinin devamı, sıkı
+                    y += V(21) if n else V(19)                             # başlıksız: üstündekinin devamı, sıkı
                 if n:
                     runs.append((x0, y, n, fl, LABEL))
                 runs.append((x0 + lw, y, t, fl, COLORS.get(c, COLORS["fg"])))
             if v.get("rows"):
-                y += S(21)
+                y += V(21)
         if v.get("big"):                                                   # 4.8: değerli drop: büyük, yanıp söner
             runs.append((x0, y + S(3), _cut(v["big"], 34), self._font(21), "#ffffff" if v.get("big_hi") else ui.GOLD))
-            y += S(32)
+            y += V(32)
         if v.get("alert"):
             col = {"valuable": ui.GOLD, "old": COLORS["warn"]}.get(v.get("alert_kind"),
                                                                    "#ffffff" if flash else COLORS["bad"])
             runs.append((x0, y + S(3), _cut(v["alert"], 52), self._font(14), col))
-            y += S(24)
+            y += V(24)
         if v.get("warn"):
             runs.append((x0, y, v["warn"], self._font(13), COLORS["warn"]))
-            y += S(20)
+            y += V(20)
         if self.moving:
             runs.append((x0, y + S(3), "Sürükle · bitince çift tıkla", self._font(12), COLORS["fg"]))
             y += S(22)
@@ -349,13 +401,13 @@ class MiniOverlay(tk.Toplevel):
         """Yalnız içerik değiştiyse yeniden çizer (saniyede bir çağrılır); yeri oyun alanına göre günceller."""
         self._v, self._flash = v, flash
         runs, h = self._runs(v, flash)
-        key = (tuple((x, y, t, str(f), c) for x, y, t, f, c in runs), self.moving)
+        key = (tuple((x, y, t, str(f), c) for x, y, t, f, c in runs), self.moving, self.outline)
         if key != self._last:
             self._last = key
             self.cv.delete("all")
             w = 0
             for x, y, t, f, c in runs:
-                for dx, dy in OUTLINE:                                     # siyah kenar: açık zeminde de okunur
+                for dx, dy in self.outline:                                # siyah kenar: açık zeminde de okunur
                     self.cv.create_text(x + dx, y + dy, text=t, font=f, fill="#000000", anchor="nw")
                 self.cv.create_text(x, y, text=t, font=f, fill=c, anchor="nw")
                 w = max(w, x + f.measure(t))
@@ -420,7 +472,7 @@ class MiniOverlay(tk.Toplevel):
         self.moving = on
         self.cv.config(bg=ui.PANEL if on else KEY, cursor="fleur" if on else "")
         try:
-            self.attributes("-alpha", 0.9 if on else 1.0)
+            self.attributes("-alpha", max(0.9, self.alpha) if on else self.alpha)
         except tk.TclError:
             pass
         self._apply_clickthrough()
@@ -439,6 +491,23 @@ class MiniOverlay(tk.Toplevel):
             self._last = None
             if self._v is not None:
                 self.render(self._v, self._flash)
+
+    def set_look(self, spacing=None, outline=None, opacity=None):
+        """Görünüm: satır aralığı (SPACINGS), kenar (OUTLINES), saydamlık (OPACITIES); bilinmeyen değer yok sayılır."""
+        if spacing in [k for k, _n, _v in SPACINGS]:
+            self.spacing, self.vf = _pick(SPACINGS, spacing, "normal")
+        if outline in [k for k, _n, _v in OUTLINES]:
+            self.outline_name, self.outline = _pick(OUTLINES, outline, "kalin")
+        if opacity in [k for k, _n, _v in OPACITIES]:
+            self.opacity, self.alpha = _pick(OPACITIES, opacity, 100)
+            if not self.moving:
+                try:
+                    self.attributes("-alpha", self.alpha)
+                except tk.TclError:
+                    pass
+        self._last = None
+        if self._v is not None:
+            self.render(self._v, self._flash)
 
     def set_font(self, key):
         """Yazı tipini değiştirir (FONTS anahtarı; bilinmeyen anahtar yok sayılır)."""
