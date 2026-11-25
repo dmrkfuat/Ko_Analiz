@@ -12,8 +12,20 @@ import tkinter.font as tkfont
 import core
 import ui
 
-ROWS = ("Coin", "Mob", "Parti", "Envanter", "Son drop")
-MAXLEN = 40                      # satır metni bundan uzunsa kısaltılır (yazı oyun ekranına fazla taşmasın)
+ROWS = ("Coin", "Mob", "Parti", "Envanter", "Pot", "Son drop")
+MAXLEN = 44                      # satır metni bundan uzunsa kısaltılır (yazı oyun ekranına fazla taşmasın)
+# 4.8: açılıp kapatılabilen parçalar (anahtar, menüdeki ad). Ayarda yalnız kapatılanlar tutulur ('mini_hide'),
+# böylece sonradan eklenen parçalar açık gelir.
+PARTS = (("hedef", "Hedef (saatin yanında)"), ("net", "Net kazanç (pot düşülmüş)"), ("son30", "Son 30 dk hızı"),
+         ("coin", "Coin"), ("mob", "Mob"), ("parti", "Parti"), ("envanter", "Envanter (+ dolma süresi)"),
+         ("pot", "Pot (bitiş süresi)"), ("drop", "Son drop"), ("drop3", "Son 3 drop (kapalıysa yalnız sonuncusu)"),
+         ("vurgu", "Değerli dropta büyük yazı"))
+FLASH_SEC = 10                   # değerli drop büyük yazısı kaç sn kalır (sonra alttaki uyarı satırına iner)
+POT_SOON = 3600                  # ikinci pot satırı: o pot da bu kadar sn içinde bitecekse
+
+
+def parse_hide(text):
+    return set(p.strip() for p in str(text or "").split(",") if p.strip())
 
 
 def _cut(text, n=MAXLEN):
@@ -28,18 +40,26 @@ def _ago(sec):
 def view(s, ctx):
     """s: Tracker.snapshot() (takip yoksa None). ctx: running, paused, active_sec, alarm ({time,t,text,kind,acked}|None),
     alarm_on (sorun sürüyor mu), alert_ttl (sn; geçmiş uyarı bundan sonra gösterilmez), flash, inv_enabled,
-    weight_enabled, valuable(label)->bool, overlap (bölge adı|None).
-    Dönüş: {state, pill, clock, value, rate, rows: [(başlık, metin, renk)], alert, alert_kind, warn}.
+    weight_enabled, pots_enabled, valuable(label)->bool, overlap (bölge adı|None), hide (kapatılan parça anahtarları,
+    bkz. PARTS), goal (hedef kazanç; 0 = yok).
+    Dönüş: {state, pill, clock, goal: (metin, renk)|None, value, rate, sub: [(metin, renk)], big, big_hi,
+    rows: [(başlık, metin, renk)], alert, alert_kind, warn}. Başlığı boş satır bir üstteki satırın devamıdır.
     Renkler anahtar adıdır (good, warn, bad, muted, fg, gold, blue, green); MiniOverlay gerçek renge çevirir."""
     now = ctx.get("now") or time.time()
-    out = {"state": "idle", "pill": "● HAZIR", "clock": core._hms(int(ctx.get("active_sec") or 0)),
-           "value": "", "rate": "", "rows": [], "alert": "", "alert_kind": "", "warn": ""}
+    hide = ctx.get("hide") or ()
+    out = {"state": "idle", "pill": "● HAZIR", "clock": core._hms(int(ctx.get("active_sec") or 0)), "goal": None,
+           "value": "", "rate": "", "sub": [], "big": "", "big_hi": False, "rows": [], "alert": "", "alert_kind": "",
+           "warn": ""}
     a = ctx.get("alarm")
     ttl = ctx.get("alert_ttl")
     if a and ttl and now - a.get("t", now) > ttl and not (a.get("kind") != "valuable" and ctx.get("alarm_on")):
         a = None            # 4.8 yazı katmanı tıklanamaz: geçmiş uyarı / değerli drop bir süre sonra kendiliğinden kalkar
     if a and not a.get("acked"):
-        if a.get("kind") == "valuable":
+        if (a.get("kind") == "valuable" and "vurgu" not in hide and ctx.get("running") and s is not None
+                and now - a.get("t", 0) <= FLASH_SEC):
+            out["big"] = "💎 " + a["text"].replace("DEĞERLİ DROP: ", "")      # ilk saniyeler: büyük, yanıp sönen
+            out["big_hi"] = int(now) % 2 == 0
+        elif a.get("kind") == "valuable":
             out["alert"], out["alert_kind"] = "💎 %s %s" % (a["time"], a["text"]), "valuable"
         elif ctx.get("alarm_on"):
             out["alert"], out["alert_kind"] = "⚠ %s %s" % (a["time"], a["text"]), "alarm"
@@ -60,9 +80,35 @@ def view(s, ctx):
         out["state"], out["pill"] = "alarm", "● UYARI"
     else:
         out["state"], out["pill"] = "run", "● ÇALIŞIYOR"
+    paused = out["state"] == "pause"
     val = int(s.get("value_me") or 0)
+    hour = val * 3600.0 / act
     out["value"] = core.fmt_int(val)
-    out["rate"] = "~%s / sa" % core.fmt_coin(val * 3600.0 / act) if act >= 120 and val else "—"
+    out["rate"] = "~%s / sa" % core.fmt_coin(hour) if act >= 120 and val else "—"
+    goal = int(ctx.get("goal") or 0)
+    if goal > 0 and "hedef" not in hide:                                    # 4.8: hedef (bu takipteki kazanç)
+        if val >= goal:
+            out["goal"] = ("Hedef %s ✓" % core.fmt_coin(goal), "good")
+        else:
+            eta = " · ~%s" % core.fmt_eta((goal - val) * 3600.0 / hour) if act >= 300 and hour > 0 else ""
+            out["goal"] = ("Hedef %s · %%%d%s" % (core.fmt_coin(goal), 100.0 * val / goal, eta), "gold")
+    if "net" not in hide:                                                   # 4.8: pot masrafı düşülmüş kazanç
+        pot = int(s.get("pot_cost") or 0)
+        if pot:
+            out["sub"].append(("net %s (pot −%s)" % (core.fmt_coin(val - pot), core.fmt_coin(pot)), "green"))
+        elif any((s.get("pots_used") or {}).values()):
+            out["sub"].append(("net: pot fiyatı girilmemiş", "muted"))
+        else:
+            out["sub"].append(("net: pot harcanmadı", "muted"))
+    if "son30" not in hide and not paused:                                  # 4.8: spot yavaşladı mı
+        if act < 1800:
+            out["sub"].append(("son 30 dk: %d dk sonra" % -(-(1800 - act) // 60), "muted"))
+        elif s.get("value_30") is not None:
+            r30 = float(s["value_30"]) * 2
+            ch = (r30 - hour) / hour if hour > 0 else 0.0
+            arrow = (" ↓%%%d" % round(-ch * 100)) if ch <= -0.1 else (" ↑%%%d" % round(ch * 100)) if ch >= 0.1 else ""
+            out["sub"].append(("son 30 dk ~%s/sa%s" % (core.fmt_coin(r30), arrow),
+                               "warn" if ch <= -0.25 else "green" if ch >= 0.1 else "fg"))
     rows = []
     coins = int(s.get("coins") or 0)
     rows.append(("Coin", core.fmt_int(coins) + (" · ~%s/sa" % core.fmt_coin(coins * 3600.0 / act)
@@ -82,26 +128,49 @@ def view(s, ctx):
     else:
         ref = "/%d" % s["ref"] if s.get("ref") else ""
         rows.append(("Parti", "%d%s üye" % (s["party_now"], ref), "warn" if st.get("party_low") else "good"))
-    inv, parts, col = s.get("inv") or {}, [], "fg"
+    inv, parts, col, etas = s.get("inv") or {}, [], "fg", []
     if ctx.get("inv_enabled") and inv.get("visible") and inv.get("total"):
         parts.append("%d/%d" % (inv["used"], inv["total"]))
+        etas.append(s.get("inv_eta"))
         if st.get("inv"):
             col = "bad"
     wt = s.get("weight")
     if ctx.get("weight_enabled") and wt and wt[1]:
         parts.append("ağırlık %%%d" % (100.0 * wt[0] / wt[1]))
+        etas.append(s.get("weight_eta"))
         if st.get("weight"):
             col = "bad"
+    etas = [e[1] for e in etas if e and 0 < e[1] <= 12 * 3600]               # 4.8: hangisi önce dolacaksa
+    if parts and etas and col != "bad":
+        parts.append("~%s'da dolar" % core.fmt_eta(min(etas)))
+        if min(etas) < 15 * 60:
+            col = "warn"
     rows.append(("Envanter", " · ".join(parts) if parts else "—", col if parts else "muted"))
+    if ctx.get("pots_enabled"):                                             # 4.8: en önce bitecek pot
+        pe = s.get("pots_eta") or {}
+        pots = [(n, int(c), (pe.get(n) or (0, None))[1]) for n, c in (s.get("pots") or {}).items() if c]
+        pots.sort(key=lambda p: (p[2] is None, p[2] or 0))
+        if not pots:
+            rows.append(("Pot", "envanteri aç", "muted"))
+        for i, (n, c, eta) in enumerate(pots[:2]):
+            if i and (eta is None or eta > POT_SOON):
+                break
+            rows.append(("" if i else "Pot", "%s %d" % (n, c) + (" · ~%s" % core.fmt_eta(eta) if eta is not None else ""),
+                         "fg" if eta is None or eta >= 30 * 60 else "warn" if eta >= 10 * 60 else "bad"))
     dr = s.get("drops") or []
-    if dr:
-        t, who, label = dr[-1]
-        valuable = ctx.get("valuable")
-        rows.append(("Son drop", "%s → %s · %s" % (who, label, _ago(now - t)),
-                     "gold" if valuable and valuable(label) else "blue"))
-    else:
+    valuable = ctx.get("valuable")
+    for i, (t, who, label) in enumerate(reversed(dr[-(3 if "drop3" not in hide else 1):])):
+        rows.append(("" if i else "Son drop", "%s → %s · %s" % (who, label, _ago(now - t)),
+                     "gold" if valuable and valuable(label) else "blue" if i == 0 else "muted"))
+    if not dr:
         rows.append(("Son drop", "henüz yok", "muted"))
-    out["rows"] = [(n, _cut(t), c) for n, t, c in rows]
+    keys = {"Coin": "coin", "Mob": "mob", "Parti": "parti", "Envanter": "envanter", "Pot": "pot", "Son drop": "drop"}
+    shown, last = [], None
+    for n, t, c in rows:
+        last = keys.get(n, last) if n else last                            # başlıksız satır üstündekine bağlı
+        if last not in hide:
+            shown.append((n, _cut(t), c))
+    out["rows"] = shown
     return out
 
 
@@ -213,20 +282,40 @@ class MiniOverlay(tk.Toplevel):
             runs.append((x0, y, "●", fd, DOTS.get(st, COLORS["fg"])))
             cx = x0 + fd.measure("●") + S(5)
             runs.append((cx, y, v.get("clock", ""), fc, COLORS["fg"]))
+            cx += fc.measure(v.get("clock", "")) + S(12)
             if st == "pause":
-                runs.append((cx + fc.measure(v.get("clock", "")) + S(8), y, "duraklatıldı", fc, COLORS["warn"]))
+                runs.append((cx - S(4), y, "duraklatıldı", fc, COLORS["warn"]))
+                cx += fc.measure("duraklatıldı") + S(8)
+            if v.get("goal"):                                              # 4.8: hedef, saatin yanında
+                runs.append((cx, y, v["goal"][0], fc, COLORS.get(v["goal"][1], COLORS["fg"])))
             y += S(20)
             fv, fr = self._font(26), self._font(15)
             runs.append((x0, y, v.get("value") or "0", fv, ui.GOLD))
             runs.append((x0 + fv.measure(v.get("value") or "0") + S(10), y + S(9), v.get("rate", ""), fr,
                          COLORS["green"] if v.get("rate") not in ("", "—") else COLORS["muted"]))
-            y += S(38)
+            y += S(37)
+            if v.get("sub"):                                               # 4.8: net · son 30 dk (küçük)
+                fs, sx = self._font(13), x0
+                for i, (t, c) in enumerate(v["sub"]):
+                    if i:
+                        runs.append((sx, y, "·", fs, LABEL))
+                        sx += fs.measure("·") + S(6)
+                    runs.append((sx, y, t, fs, COLORS.get(c, COLORS["fg"])))
+                    sx += fs.measure(t) + S(6)
+                y += S(20)
             fl = self._font(14)
             lw = max(fl.measure(n) for n in ROWS) + S(12)
-            for n, t, c in v.get("rows", []):
-                runs.append((x0, y, n, fl, LABEL))
+            for i, (n, t, c) in enumerate(v.get("rows", [])):
+                if i:
+                    y += S(21) if n else S(19)                             # başlıksız: üstündekinin devamı, sıkı
+                if n:
+                    runs.append((x0, y, n, fl, LABEL))
                 runs.append((x0 + lw, y, t, fl, COLORS.get(c, COLORS["fg"])))
+            if v.get("rows"):
                 y += S(21)
+        if v.get("big"):                                                   # 4.8: değerli drop: büyük, yanıp söner
+            runs.append((x0, y + S(3), _cut(v["big"], 34), self._font(21), "#ffffff" if v.get("big_hi") else ui.GOLD))
+            y += S(32)
         if v.get("alert"):
             col = {"valuable": ui.GOLD, "old": COLORS["warn"]}.get(v.get("alert_kind"),
                                                                    "#ffffff" if flash else COLORS["bad"])

@@ -732,6 +732,16 @@ class Tracker(object):
         value = coins + sum(c * prices.get(i, 0) for i, c in items.items())
         return {"start": self.tur_start, "end": None, "drops": sum(items.values()), "value": value, "coins": coins}
 
+    def _value_since(self, t0, main, prices):
+        """4.8: t0'dan beri senin kazancın (topladığın coin + aldığın eşyaların değeri; 'value_me' ile aynı hesap)."""
+        total = sum(c for t, c in self.coin_log if t >= t0)
+        for t, who, label in reversed(self.drop_log):                  # kayıt zaman sırasında: eskiye gelince dur
+            if t < t0:
+                break
+            if who == main and not self.itemdb.junk(label):
+                total += prices.get(label, 0)
+        return total
+
     def _member_coins(self):
         """4.8: {üye adı: coin} — her üye partiye katıldığı andan itibaren aldığın coini alır. Şu anki üyeler
         tablodaki sırayla önce, partiden ayrılanlar (coini ayrıldığı anda durur) sonra."""
@@ -1631,6 +1641,7 @@ class Tracker(object):
                 "drops": [d for d in self.drop_log if not self.itemdb.junk(d[2])][-800:],
                 "drops_30": sum(1 for d in self.drop_log if d[0] >= time.time() - 1800 and not self.itemdb.junk(d[2])),
                 "coins_30": sum(c for t, c in self.coin_log if t >= time.time() - 1800),          # 4.7: coin hızı kartı
+                "value_30": self._value_since(time.time() - 1800, main, prices),       # 4.8: mini ekran 'son 30 dk'
                 "hourly": self._hourly(prices),
                 "gold_start": self.gold["start"], "gold_now": self.gold["now"],
                 "gold_net": (self.gold["now"] - self.gold["start"]) if self.gold["start"] is not None else None,

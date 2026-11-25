@@ -2322,6 +2322,17 @@ class App(tk.Tk):
         cur = self.cfg.get("mini_size", "normal")
         for k, name, _s in mini.SIZES:
             m.add_command(label=("● " if k == cur else "   ") + "Yazı: " + name, command=lambda k=k: self._mini_size(k))
+        m.add_separator()
+        sub = tk.Menu(m, tearoff=0, bg=ui.PANEL2, fg=FG, activebackground="#1f3b63", activeforeground="white")
+        hide = mini.parse_hide(self.cfg.get("mini_hide"))
+        for k, name in mini.PARTS:
+            sub.add_command(label=("   " if k in hide else "✓ ") + name, command=lambda k=k: self._mini_part(k))
+        m.add_cascade(label="Satırlar", menu=sub)
+        goal = int(self.cfg.get("mini_goal") or 0)
+        m.add_command(label="Hedefi değiştir… (şu an %s)" % core.fmt_coin(goal) if goal else "Hedef koy… (ör. 10m)",
+                      command=self._mini_goal_ask)
+        if goal:
+            m.add_command(label="Hedefi kaldır", command=lambda: self._mini_goal_set(0))
         try:
             m.tk_popup(e.x_root, e.y_root)
         finally:
@@ -2342,6 +2353,33 @@ class App(tk.Tk):
         save_cfg_file(self.cfg)
         if self.mini is not None:
             self.mini.set_size(size)
+
+    def _mini_part(self, key):
+        """Satırlar menüsü: bir parçayı açar/kapatır (ayarda kapatılanlar tutulur)."""
+        hide = mini.parse_hide(self.cfg.get("mini_hide"))
+        hide ^= {key}
+        self.cfg["mini_hide"] = ",".join(k for k, _n in mini.PARTS if k in hide)
+        save_cfg_file(self.cfg)
+        self._mini_render(self.last_snap if self.worker else None)
+
+    def _mini_goal_ask(self):
+        goal = int(self.cfg.get("mini_goal") or 0)
+        while True:
+            t = simpledialog.askstring("KO Takip – Hedef", "Bu takipte ulaşmak istediğin kazanç (ör. 10m, 500k).\n"
+                                       "Mini ekranda saatin yanında yüzde ve kalan süre görünür. Boş bırakırsan kalkar.",
+                                       initialvalue=core.fmt_coin(goal) if goal else "", parent=self)
+            if t is None:
+                return
+            try:
+                self._mini_goal_set(int(itemdb.parse_price(t)))
+                return
+            except ValueError:
+                messagebox.showwarning("KO Takip", "'%s' okunamadı. Örnek: 10m, 2.5m, 750k" % t, parent=self)
+
+    def _mini_goal_set(self, goal):
+        self.cfg["mini_goal"] = max(0, int(goal))
+        save_cfg_file(self.cfg)
+        self._mini_render(self.last_snap if self.worker else None)
 
     def _game_area(self):
         """4.8: mini ekranın yerleştiği alan: oyun penceresinin iç alanı (x, y, genişlik, yükseklik).
@@ -2379,7 +2417,8 @@ class App(tk.Tk):
                    "active_sec": w.tracker.active_seconds() if w and self.started_at else 0,
                    "alarm": self.alarm, "alarm_on": self._alarm_condition(), "alert_ttl": 300,
                    "inv_enabled": self.cfg.get("inv_enabled"), "weight_enabled": self.cfg.get("weight_enabled"),
-                   "valuable": self.itemdb.valuable,
+                   "pots_enabled": self.cfg.get("pots_enabled"), "valuable": self.itemdb.valuable,
+                   "hide": mini.parse_hide(self.cfg.get("mini_hide")), "goal": int(self.cfg.get("mini_goal") or 0),
                    "overlap": self._overlap_region(m.rect()) if src == "ekran" and m.winfo_ismapped() else None}
             m.render(mini.view(s if w else None, ctx), flash=self._flash)
         except tk.TclError:

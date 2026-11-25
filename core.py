@@ -141,6 +141,8 @@ DEFAULT_CONFIG = {
     # 4.8: mini bilgi ekranı: oyunun solunda saydam yazılar. mini_xy: oyun alanına göre yer ('dx,dy'; boş = solda,
     # beceri çubuklarının altı), mini_size: kucuk / normal / buyuk. (mini_pos, mini_alpha: eski pencere; kullanılmıyor)
     "mini_open": False, "mini_pos": "", "mini_alpha": 1.0, "mini_xy": "", "mini_size": "normal",
+    # mini_hide: kapatılan parçalar (virgülle; bkz. mini.PARTS — yeni parçalar açık gelir), mini_goal: hedef kazanç (0 = yok)
+    "mini_hide": "", "mini_goal": 0,
 }
 
 REGION_NAMES = collections.OrderedDict([
@@ -315,6 +317,10 @@ def load_config(path):
         cfg["mini_alpha"] = max(0.3, min(1.0, float(cfg.get("mini_alpha", 1.0))))     # 4.8: mini ekran saydamlığı
     except (TypeError, ValueError):
         cfg["mini_alpha"] = 1.0
+    try:
+        cfg["mini_goal"] = max(0, int(float(cfg.get("mini_goal") or 0)))
+    except (TypeError, ValueError):
+        cfg["mini_goal"] = 0
     if cfg["valuable_scope"] not in ("all", "me"):
         cfg["valuable_scope"] = "all"
     for k in ("sched_start", "sched_stop", "tg_quiet_start", "tg_quiet_end"):

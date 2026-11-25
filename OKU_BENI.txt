@@ -45,6 +45,21 @@ KO TAKIP v4.8.0 - kullanim
   yere al, yazi boyutu Kucuk / Normal / Buyuk. Ana pencere tepsideyken de acik kalir; kapatirken aciksa program
   bir dahaki acilista da acar. Ekrandan okurken bir okuma bolgesinin ustune gelirse uyari satiri cikar (ekran
   okumasi saydam yazilari gormez; uyari yine de yerini degistirmen icin).
+  Mini ekranda ayrica:
+  * Saatin yaninda HEDEF: sag tik -> 'Hedef koy...' (or. 10m). Bu takipteki kazancin yuzdesi ve bu hizla
+    kalan sure ('Hedef 10M · %42 · ~3 sa 20 dk'); ulasinca yesil ✓. 'Hedefi kaldir' ile gider.
+  * Kazancin altinda kucuk satir: NET kazanc (harcanan potlarin degeri dusulmus: 'net 1M 50K (pot −150K)';
+    pot fiyati 'pots_price' ya da /fiyat ile girilmeli) ve SON 30 DK hizi, ortalamaya gore ↓ / ↑ yuzde
+    (%25'ten fazla dususte sari: spot bosaldi / KS olabilir). Ilk yarim saatte 'son 30 dk: X dk sonra'.
+  * Envanter satirinda canta ya da agirlik hangisi once dolacaksa '~25 dk'da dolar' (15 dk'dan az: sari).
+  * POT satiri: en once bitecek pot ve kalan sure ('Wolf 21 · ~42 dk'; 30 dk'dan az sari, 10 dk'dan az
+    kirmizi). Ikinci bir pot da 1 saat icinde bitecekse altinda o da yazar.
+  * SON 3 DROP: en yeni ustte; eskiler soluk, degerliler altin renkte.
+  * DEGERLI DROP olunca ilk 10 sn en altta buyuk, yanip sonen altin yazi; sonra normal uyari satirina iner
+    (5 dk sonra kalkar).
+  * SATIRLAR: sag tik -> 'Satirlar' ile her parca tek tek acilip kapatilir (hedef, net, son 30 dk, coin, mob,
+    parti, envanter, pot, son drop, son 3 drop, degerli dropta buyuk yazi). Hepsi acikken yazilar uzar;
+    oyundaki sohbet kutusuna degiyorsa birkacini kapat ya da 'Yazi: Kucuk' sec.
 - 'YENI TUR' BILDIRIM SELI DUZELDI: slotta altin artinca (takas / yanlis okuma) slot 'town' diye ogreniliyor,
   sonra orada envanter okumasindaki her oynama 'Yeni tur (town'da envanter bosaldi) · 0 dk: 0 drop' acip
   Telegram'a gonderiyordu (saatte 60-90 mesaj). Artik: kayitli bir slotun dibindeki town konumu sayilmaz
