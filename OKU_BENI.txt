@@ -35,12 +35,16 @@ KO TAKIP v4.8.0 - kullanim
 - SPOT KUTUSU BOS ACILIR: 'Slotu otomatik algila' aciksa program onceki oturumun son slotuyla ('Wraith')
   acilmaz; Spot kutusu bos baslar, takip baslayip slot algilaninca (~1,5 dk) kendiliginden dolar. Otomatik
   kapaliysa elle yazdigin spot eskisi gibi korunur.
-- MINI EKRAN: ustteki 'Mini ekran' dugmesi (ya da tepsi menusu) oyunun ustunde duran kucuk bir pencere acar:
-  durum, sure, tahmini kazanc ve saatlik hiz, coin, mob, parti, envanter/agirlik, son drop. Baslik satirindan
-  surukle (yeri hatirlanir); dugmeler: baslat/duraklat, ana pencereyi ac, kapat. Uyari olunca baslik kirmizi
-  yanip soner, uyari satirina tiklayinca kapanir. Sag tik: saydamlik %100/85/70. Ana pencere tepsideyken de
-  acik kalir; kapatirken aciksa program bir dahaki acilista da acar. Ekrandan okurken (oyun penceresinden
-  degil) bir okuma bolgesinin ustune gelirse 'kenara cek' uyarisi cikar.
+- MINI EKRAN: ustteki 'Mini ekran' dugmesi (ya da tepsi menusu) oyunun solunda, beceri cubuklarinin altinda
+  sabit duran yazilar acar: pencere / kutu yok, arka plan saydam, yazilarin siyah kenari acik zeminde de
+  okunur. Durum noktasi (yesil calisiyor, sari duraklatildi, kirmizi uyari), sure, tahmini kazanc ve saatlik
+  hiz, coin, mob, parti, envanter/agirlik, son drop. Tiklamalar oyuna gecer (yazilarin ustune tiklamak oyunda
+  tiklamaktir); oyun simge durumuna alininca gizlenir, oyun penceresi tasininca pesinden gelir. Uyari olunca en
+  altta kirmizi satir cikar; gecmis uyari ve degerli drop satiri 5 dk sonra kendiliginden kalkar. 'Mini ekran'
+  dugmesine SAG TIK: ac/kapat, 'Yerini degistir' (koyu zemin cikar, surukle, cift tikla = kilitle), varsayilan
+  yere al, yazi boyutu Kucuk / Normal / Buyuk. Ana pencere tepsideyken de acik kalir; kapatirken aciksa program
+  bir dahaki acilista da acar. Ekrandan okurken bir okuma bolgesinin ustune gelirse uyari satiri cikar (ekran
+  okumasi saydam yazilari gormez; uyari yine de yerini degistirmen icin).
 - 'YENI TUR' BILDIRIM SELI DUZELDI: slotta altin artinca (takas / yanlis okuma) slot 'town' diye ogreniliyor,
   sonra orada envanter okumasindaki her oynama 'Yeni tur (town'da envanter bosaldi) · 0 dk: 0 drop' acip
   Telegram'a gonderiyordu (saatte 60-90 mesaj). Artik: kayitli bir slotun dibindeki town konumu sayilmaz

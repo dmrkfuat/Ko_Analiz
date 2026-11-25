@@ -1,19 +1,19 @@
 # -*- coding: utf-8 -*-
-"""4.8: Mini bilgi ekranı — oyunun üstünde duran, sürüklenebilen küçük pencere.
+"""4.8: Mini bilgi ekranı — oyunun solunda sabit duran, arka planı saydam yazılar (kutu / pencere yok).
 
 İki parça:
   view(s, ctx)  : takipçinin anlık görüntüsünden ekranda yazacakları hesaplar (Tk'siz, test edilebilir)
-  MiniPanel     : çerçevesiz, hep üstte Toplevel; yalnız metni/rengi değişen etiketleri günceller
+  MiniOverlay   : çerçevesiz, hep üstte, saydam Toplevel; tıklamalar oyuna geçer
 Mini ekran yeni bir veri kaynağı açmaz: ana pencerenin zaten aldığı anlık görüntüyü gösterir."""
 import time
 import tkinter as tk
+import tkinter.font as tkfont
 
 import core
 import ui
 
 ROWS = ("Coin", "Mob", "Parti", "Envanter", "Son drop")
-MAXLEN = 30                      # satır metni bundan uzunsa kısaltılır (pencere genişliği sabit kalsın)
-ALPHAS = (1.0, 0.85, 0.7)
+MAXLEN = 40                      # satır metni bundan uzunsa kısaltılır (yazı oyun ekranına fazla taşmasın)
 
 
 def _cut(text, n=MAXLEN):
@@ -26,14 +26,18 @@ def _ago(sec):
 
 
 def view(s, ctx):
-    """s: Tracker.snapshot() (takip yoksa None). ctx: running, paused, active_sec, alarm ({time,text,kind,acked}|None),
-    alarm_on (sorun sürüyor mu), flash, inv_enabled, weight_enabled, valuable(label)->bool, overlap (bölge adı|None).
+    """s: Tracker.snapshot() (takip yoksa None). ctx: running, paused, active_sec, alarm ({time,t,text,kind,acked}|None),
+    alarm_on (sorun sürüyor mu), alert_ttl (sn; geçmiş uyarı bundan sonra gösterilmez), flash, inv_enabled,
+    weight_enabled, valuable(label)->bool, overlap (bölge adı|None).
     Dönüş: {state, pill, clock, value, rate, rows: [(başlık, metin, renk)], alert, alert_kind, warn}.
-    Renkler anahtar adıdır (good, warn, bad, muted, fg, gold, blue, green); MiniPanel gerçek renge çevirir."""
+    Renkler anahtar adıdır (good, warn, bad, muted, fg, gold, blue, green); MiniOverlay gerçek renge çevirir."""
     now = ctx.get("now") or time.time()
     out = {"state": "idle", "pill": "● HAZIR", "clock": core._hms(int(ctx.get("active_sec") or 0)),
            "value": "", "rate": "", "rows": [], "alert": "", "alert_kind": "", "warn": ""}
     a = ctx.get("alarm")
+    ttl = ctx.get("alert_ttl")
+    if a and ttl and now - a.get("t", now) > ttl and not (a.get("kind") != "valuable" and ctx.get("alarm_on")):
+        a = None            # 4.8 yazı katmanı tıklanamaz: geçmiş uyarı / değerli drop bir süre sonra kendiliğinden kalkar
     if a and not a.get("acked"):
         if a.get("kind") == "valuable":
             out["alert"], out["alert_kind"] = "💎 %s %s" % (a["time"], a["text"]), "valuable"
@@ -42,7 +46,7 @@ def view(s, ctx):
         else:
             out["alert"], out["alert_kind"] = "Son uyarı %s: %s (şu an normal)" % (a["time"], a["text"]), "old"
     if ctx.get("overlap"):
-        out["warn"] = "⚠ '%s' bölgesini kapatıyor, kenara çek" % ctx["overlap"]
+        out["warn"] = "⚠ '%s' bölgesini kapatıyor: Mini ekran düğmesine sağ tık → Yerini değiştir" % ctx["overlap"]
     if not ctx.get("running") or s is None:
         return out
     sec = ctx.get("active_sec")
@@ -101,143 +105,251 @@ def view(s, ctx):
     return out
 
 
-COLORS = {"good": ui.GREEN, "warn": ui.WARN, "bad": ui.RED, "muted": ui.MUTED, "fg": ui.FG, "gold": ui.GOLD,
-          "blue": ui.BLUE, "green": ui.GREEN}
-PILLS = {"idle": (ui.AMBER, "#2a2112"), "run": (ui.GREEN, "#10281d"), "pause": (ui.AMBER, "#2a2112"),
-         "alarm": ("white", ui.RED_D)}
+
+# ------------------------------------------------------------ 4.8: saydam yazı katmanı
+KEY = "#010203"                  # saydam renk: bu renkteki pikseller görünmez, tıklama oyuna geçer (yazıda kullanılmaz)
+SIZES = (("kucuk", "Küçük", 0.85), ("normal", "Normal", 1.0), ("buyuk", "Büyük", 1.2))
+OUTLINE = ((-1, -1), (0, -1), (1, -1), (-1, 0), (1, 0), (-1, 1), (0, 1), (1, 1), (-2, 0), (2, 0), (0, -2), (0, 2))
+COLORS = {"good": "#2bd486", "green": "#2bd486", "warn": "#ffb733", "bad": "#ff6b6f", "muted": "#c3cad5",
+          "fg": "#eef1f5", "gold": ui.GOLD, "blue": "#6db4ff"}
+LABEL = "#c3cad5"
+DOTS = {"idle": "#c3cad5", "run": "#2bd486", "pause": "#ffb733", "alarm": "#ff6b6f"}
 
 
-class MiniPanel(tk.Toplevel):
-    """Çerçevesiz, hep üstte küçük pencere. Geri çağrılar: on_start, on_pause, on_show, on_close, on_ack,
-    on_move(x, y), on_alpha(a). Başlıktan sürüklenir; sağ tık menüsü saydamlık ve kapatma içerir."""
-    W = 290
+def default_offset(w, h):
+    """Varsayılan yer (oyun alanının sol üstüne göre): solda, beceri çubuklarının altı (1920x1080'de 14, 606)."""
+    return 14, int(round(h * 0.561))
 
-    def __init__(self, master, pos=None, alpha=1.0, **cb):
+
+def parse_offset(pos, w, h):
+    """'dx,dy' (oyun alanının sol üstüne göre) -> (dx, dy); boşsa / alanın dışına düşüyorsa varsayılan yer."""
+    try:
+        x, y = [int(float(v)) for v in str(pos).split(",")[:2]]
+    except (TypeError, ValueError):
+        return default_offset(w, h)
+    if not (0 <= x <= w - 40 and 0 <= y <= h - 40):
+        return default_offset(w, h)
+    return x, y
+
+
+def _set_clickthrough(win, on):
+    """Windows: pencere tıklamaları alttaki pencereye (oyuna) geçirsin mi; odak da çalmasın. Yalnız ekrandaki dış
+    pencereye uygulanır (iç Tk penceresi katmanlı yapılırsa içerik görünmez olur); pencere henüz çıkmadıysa False."""
+    try:
+        import ctypes
+        if not win.winfo_ismapped():
+            return False
+        hwnd = int(win.wm_frame(), 16)
+        if not hwnd or hwnd == win.winfo_id():
+            return False
+        u = ctypes.windll.user32
+        st = u.GetWindowLongW(hwnd, -20)                                  # GWL_EXSTYLE
+        st |= 0x80 | 0x08000000                                           # TOOLWINDOW | NOACTIVATE
+        st = (st | 0x20) if on else (st & ~0x20)                          # TRANSPARENT: tıklama geçer
+        u.SetWindowLongW(hwnd, -20, st)                                   # (LAYERED: -transparentcolor ile Tk koyar)
+        return True
+    except Exception:
+        return False
+
+
+class MiniOverlay(tk.Toplevel):
+    """4.8: mini ekran — kutusuz, arka planı saydam yazılar; oyun alanının solunda sabit durur ve tıklamalar oyuna
+    geçer (üstünde düğme yok; açıp kapatma ana penceredeki 'Mini ekran' düğmesinden). 'Yerini değiştir' kipinde
+    koyu zeminli ve sürüklenebilir olur; çift tık ya da sağ tık yeri kilitler.
+    area_fn() -> (x, y, genişlik, yükseklik): oyun penceresinin iç alanı (None: ekran; 'gizli': oyun simge durumunda).
+    Geri çağrılar: on_move(dx, dy) — yeni yer (oyun alanına göre; varsayılana dönünce None, None), on_moving(açık)."""
+
+    def __init__(self, master, pos=None, size="normal", area_fn=None, **cb):
         super().__init__(master)
-        self.cb = cb
-        self._cache = {}
+        self.cb, self.area_fn = cb, area_fn
+        self.pos = pos or ""
+        self.size_name = size if size in [k for k, _n, _s in SIZES] else "normal"
+        self.scale = dict((k, s) for k, _n, s in SIZES)[self.size_name]
+        self.moving = False
+        self.clickthrough = False
         self._drag = None
+        self._fonts = {}
+        self._last = None
+        self._geo = None
+        self._dims = (10, 10)
+        self._v = None
+        self._flash = False
+        self._area = None
         self.withdraw()
         self.overrideredirect(True)
-        self.configure(bg=ui.LINE)
+        self.configure(bg=KEY)
         try:
             self.attributes("-topmost", True)
-            self.attributes("-alpha", float(alpha))
+            self.attributes("-transparentcolor", KEY)
         except tk.TclError:
             pass
-        self.alpha = float(alpha)
-        inner = tk.Frame(self, bg=ui.PANEL)
-        inner.pack(fill="both", expand=True, padx=1, pady=1)
-        self.inner = inner
-        # başlık: durum + süre + düğmeler
-        h = tk.Frame(inner, bg=ui.BAR, cursor="fleur")
-        h.pack(fill="x")
-        self.head = h
-        self.pill = tk.Label(h, text="● HAZIR", font=ui.font(8, "bold"), padx=6, pady=1)
-        self.pill.pack(side="left", padx=(6, 6), pady=5)
-        self.clock = tk.Label(h, text="00:00:00", bg=ui.BAR, fg=ui.FG, font=ui.font(10, "bold", num=True))
-        self.clock.pack(side="left")
-        self.btn_close = self._icon(h, "✕", lambda: self._call("on_close"))
-        self.btn_show = self._icon(h, "□", lambda: self._call("on_show"))
-        self.btn_play = self._icon(h, "▶", self._play)
-        for w in (h, self.pill, self.clock):
-            w.bind("<ButtonPress-1>", self._drag_start)
-            w.bind("<B1-Motion>", self._drag_move)
-            w.bind("<ButtonRelease-1>", self._drag_end)
-            w.bind("<Double-Button-1>", lambda e: self._call("on_show"))
-        # uyarı satırı (yalnız uyarı varken görünür)
-        self.alert = tk.Label(inner, text="", font=ui.font(9), anchor="w", justify="left", wraplength=self.W - 20,
-                              padx=8, pady=4, cursor="hand2")
-        self.alert.bind("<Button-1>", lambda e: self._call("on_ack"))
-        self.warn = tk.Label(inner, text="", bg="#2a2112", fg=ui.WARN, font=ui.font(9), anchor="w", justify="left",
-                             wraplength=self.W - 20, padx=8, pady=3)
-        # gövde: takip sürerken
-        self.body = tk.Frame(inner, bg=ui.PANEL)
-        top = tk.Frame(self.body, bg=ui.PANEL)
-        top.pack(fill="x", padx=10, pady=(7, 1))
-        self.value = tk.Label(top, text="", bg=ui.PANEL, fg=ui.GOLD, font=ui.font(16, "bold", num=True))
-        self.value.pack(side="left")
-        self.rate = tk.Label(top, text="", bg=ui.PANEL, fg=ui.GREEN, font=ui.font(10, "bold", num=True))
-        self.rate.pack(side="right")
-        self.rows = {}
-        for name in ROWS:
-            r = tk.Frame(self.body, bg=ui.PANEL)
-            r.pack(fill="x", padx=10, pady=0)
-            tk.Label(r, text=name, bg=ui.PANEL, fg=ui.MUTED, font=ui.font(9)).pack(side="left")
-            v = tk.Label(r, text="", bg=ui.PANEL, fg=ui.FG, font=ui.font(9))
-            v.pack(side="right")
-            self.rows[name] = v
-        tk.Frame(self.body, bg=ui.PANEL, height=6).pack(fill="x")
-        # takip yokken
-        self.idle = tk.Frame(inner, bg=ui.PANEL)
-        tk.Label(self.idle, text="Takip çalışmıyor", bg=ui.PANEL, fg=ui.MUTED, font=ui.font(9)).pack(pady=(12, 6))
-        ui.Btn(self.idle, "▶  Başlat", lambda: self._call("on_start"), kind="green").pack(pady=(0, 12))
-        self._mode = None
-        self._set_mode("idle")
-        # sağ tık menüsü
-        self.menu = tk.Menu(self, tearoff=0, bg=ui.PANEL2, fg=ui.FG, activebackground="#1f3b63", activeforeground="white")
-        for a in ALPHAS:
-            self.menu.add_command(label="Saydamlık %%%d" % round(a * 100), command=lambda a=a: self.set_alpha(a))
-        self.menu.add_separator()
-        self.menu.add_command(label="Ana pencereyi aç", command=lambda: self._call("on_show"))
-        self.menu.add_command(label="Mini ekranı kapat", command=lambda: self._call("on_close"))
-        for w in (self, inner, h, self.pill, self.clock, self.body, self.idle, self.value, self.rate, self.alert):
-            w.bind("<Button-3>", self._popup)
-        self.update_idletasks()
-        self.place_at(pos)
-        self.deiconify()
+        self.cv = tk.Canvas(self, bg=KEY, highlightthickness=0, bd=0)
+        self.cv.pack(fill="both", expand=True)
+        self.cv.bind("<ButtonPress-1>", self._drag_start)
+        self.cv.bind("<B1-Motion>", self._drag_move)
+        self.cv.bind("<ButtonRelease-1>", self._drag_end)
+        self.cv.bind("<Double-Button-1>", lambda e: self.set_moving(False))
+        self.cv.bind("<Button-3>", lambda e: self.set_moving(False))
+        self.render({"state": "idle", "clock": "", "value": "", "rate": "", "rows": [], "alert": "", "warn": ""})
 
-    # --- yardımcılar
-    def _icon(self, parent, text, cmd):
-        b = tk.Label(parent, text=text, bg=ui.BAR, fg=ui.MUTED, font=ui.font(10), padx=5, cursor="hand2")
-        b.pack(side="right", padx=(0, 2))
-        b.bind("<Button-1>", lambda e: cmd())
-        b.bind("<Enter>", lambda e: b.config(fg=ui.FG))
-        b.bind("<Leave>", lambda e: b.config(fg=ui.MUTED if b.cget("bg") == ui.BAR else "white"))
-        return b
+    # --- yazı tipleri ve yerleşim
+    def _font(self, px):
+        px = max(8, int(round(px * self.scale)))
+        f = self._fonts.get(px)
+        if f is None:
+            f = self._fonts[px] = tkfont.Font(self, family=ui.F, size=-px, weight="bold")
+        return f
+
+    def _runs(self, v, flash):
+        """Çizilecek yazılar [(x, y, metin, yazı tipi, renk)] ve toplam yükseklik."""
+        S = lambda n: int(round(n * self.scale))
+        x0, y, runs = 3, 3, []
+        st = v.get("state", "idle")
+        if st == "idle":
+            runs.append((x0, y, "○ Takip çalışmıyor", self._font(14), COLORS["muted"]))
+            y += S(21)
+        else:
+            fd, fc = self._font(13), self._font(14)
+            runs.append((x0, y, "●", fd, DOTS.get(st, COLORS["fg"])))
+            cx = x0 + fd.measure("●") + S(5)
+            runs.append((cx, y, v.get("clock", ""), fc, COLORS["fg"]))
+            if st == "pause":
+                runs.append((cx + fc.measure(v.get("clock", "")) + S(8), y, "duraklatıldı", fc, COLORS["warn"]))
+            y += S(20)
+            fv, fr = self._font(26), self._font(15)
+            runs.append((x0, y, v.get("value") or "0", fv, ui.GOLD))
+            runs.append((x0 + fv.measure(v.get("value") or "0") + S(10), y + S(9), v.get("rate", ""), fr,
+                         COLORS["green"] if v.get("rate") not in ("", "—") else COLORS["muted"]))
+            y += S(38)
+            fl = self._font(14)
+            lw = max(fl.measure(n) for n in ROWS) + S(12)
+            for n, t, c in v.get("rows", []):
+                runs.append((x0, y, n, fl, LABEL))
+                runs.append((x0 + lw, y, t, fl, COLORS.get(c, COLORS["fg"])))
+                y += S(21)
+        if v.get("alert"):
+            col = {"valuable": ui.GOLD, "old": COLORS["warn"]}.get(v.get("alert_kind"),
+                                                                   "#ffffff" if flash else COLORS["bad"])
+            runs.append((x0, y + S(3), _cut(v["alert"], 52), self._font(14), col))
+            y += S(24)
+        if v.get("warn"):
+            runs.append((x0, y, v["warn"], self._font(13), COLORS["warn"]))
+            y += S(20)
+        if self.moving:
+            runs.append((x0, y + S(3), "Sürükle · bitince çift tıkla", self._font(12), COLORS["fg"]))
+            y += S(22)
+        return runs, y
+
+    def render(self, v, flash=False):
+        """Yalnız içerik değiştiyse yeniden çizer (saniyede bir çağrılır); yeri oyun alanına göre günceller."""
+        self._v, self._flash = v, flash
+        runs, h = self._runs(v, flash)
+        key = (tuple((x, y, t, str(f), c) for x, y, t, f, c in runs), self.moving)
+        if key != self._last:
+            self._last = key
+            self.cv.delete("all")
+            w = 0
+            for x, y, t, f, c in runs:
+                for dx, dy in OUTLINE:                                     # siyah kenar: açık zeminde de okunur
+                    self.cv.create_text(x + dx, y + dy, text=t, font=f, fill="#000000", anchor="nw")
+                self.cv.create_text(x, y, text=t, font=f, fill=c, anchor="nw")
+                w = max(w, x + f.measure(t))
+            self._dims = (w + 5, h + 4)
+        self._reposition()
+
+    def area(self):
+        a = None
+        if self.area_fn:
+            try:
+                a = self.area_fn()
+            except Exception:
+                a = None
+        if a == "gizli":
+            return a
+        if not a or a[2] < 200 or a[3] < 150:
+            a = (0, 0, self.winfo_screenwidth(), self.winfo_screenheight())
+        return a
+
+    def _reposition(self):
+        if self._drag:
+            return
+        a = self.area()
+        if a == "gizli" and not self.moving:                               # oyun simge durumunda: görünmesin
+            if self.winfo_ismapped():
+                self.withdraw()
+                self._geo = None
+            return
+        if a == "gizli":
+            a = (0, 0, self.winfo_screenwidth(), self.winfo_screenheight())
+        self._area = a
+        ax, ay, aw, ah = a
+        dx, dy = parse_offset(self.pos, aw, ah)
+        geo = "%dx%d+%d+%d" % (self._dims[0], self._dims[1], ax + dx, ay + dy)
+        if geo != self._geo:
+            self._geo = geo
+            self.geometry(geo)
+        if not self.winfo_ismapped():
+            self.deiconify()
+            self.after(20, self._apply_clickthrough)
+
+    def _apply_clickthrough(self, tries=25):
+        """Pencere ekrana çıkınca tıklama geçirmeyi uygular (çıkmadıysa kısa aralıkla yeniden dener)."""
+        try:
+            ok = _set_clickthrough(self, not self.moving)
+            self.clickthrough = ok and not self.moving
+            if not ok and tries > 0:
+                self.after(40, lambda: self._apply_clickthrough(tries - 1))
+        except tk.TclError:
+            pass
+
+    def rect(self):
+        return (self.winfo_rootx(), self.winfo_rooty(),
+                self.winfo_rootx() + self.winfo_width(), self.winfo_rooty() + self.winfo_height())
+
+    # --- yer ve boyut
+    def set_moving(self, on):
+        """Yerini değiştir kipi: koyu zemin, sürüklenebilir, tıklamalar artık bu pencereye; kapatınca kilitlenir."""
+        on = bool(on)
+        if on == self.moving:
+            return
+        self.moving = on
+        self.cv.config(bg=ui.PANEL if on else KEY, cursor="fleur" if on else "")
+        try:
+            self.attributes("-alpha", 0.9 if on else 1.0)
+        except tk.TclError:
+            pass
+        self._apply_clickthrough()
+        self._last = None
+        if self._v is not None:
+            self.render(self._v, self._flash)
+        if on:
+            self.lift()
+        self._call("on_moving", on)
+
+    def set_size(self, size):
+        if size in [k for k, _n, _s in SIZES] and size != self.size_name:
+            self.size_name = size
+            self.scale = dict((k, s) for k, _n, s in SIZES)[size]
+            self._fonts = {}
+            self._last = None
+            if self._v is not None:
+                self.render(self._v, self._flash)
+
+    def reset_pos(self):
+        self.pos = ""
+        self._geo = None
+        if self._v is not None:
+            self.render(self._v, self._flash)
+        self._call("on_move", None, None)
 
     def _call(self, name, *a):
         fn = self.cb.get(name)
         if fn:
             fn(*a)
 
-    def _play(self):
-        self._call("on_start" if self._mode == "idle" else "on_pause")
-
-    def _popup(self, e):
-        try:
-            self.menu.tk_popup(e.x_root, e.y_root)
-        finally:
-            self.menu.grab_release()
-
-    def set_alpha(self, a):
-        self.alpha = float(a)
-        try:
-            self.attributes("-alpha", self.alpha)
-        except tk.TclError:
-            pass
-        self._call("on_alpha", self.alpha)
-
-    def place_at(self, pos):
-        """Kayıtlı yere koyar; ekran dışına düşüyorsa (monitör değişti) sağ üst köşeye."""
-        sw, sh = self.winfo_screenwidth(), self.winfo_screenheight()
-        w = max(self.W, self.winfo_reqwidth())
-        x = y = None
-        if pos:
-            try:
-                x, y = [int(float(v)) for v in str(pos).split(",")[:2]]
-            except (TypeError, ValueError):
-                x = y = None
-        if x is None or not (-w + 40 <= x <= sw - 40 and 0 <= y <= sh - 40):
-            x, y = sw - w - 24, 80
-        self.geometry("%dx%d+%d+%d" % (self.W, self.winfo_reqheight(), x, y))
-
-    def rect(self):
-        return (self.winfo_rootx(), self.winfo_rooty(),
-                self.winfo_rootx() + self.winfo_width(), self.winfo_rooty() + self.winfo_height())
-
     def _drag_start(self, e):
-        self._drag = (e.x_root - self.winfo_x(), e.y_root - self.winfo_y())
+        if self.moving:
+            self._drag = (e.x_root - self.winfo_x(), e.y_root - self.winfo_y())
 
     def _drag_move(self, e):
         if self._drag:
@@ -246,60 +358,8 @@ class MiniPanel(tk.Toplevel):
     def _drag_end(self, e):
         if self._drag:
             self._drag = None
-            self._call("on_move", self.winfo_x(), self.winfo_y())
-
-    def _set(self, key, widget, **kw):
-        """Yalnız değişen özellikleri uygular (400 ms'de bir çağrılır)."""
-        if self._cache.get(key) != kw:
-            self._cache[key] = kw
-            widget.config(**kw)
-
-    def _set_mode(self, mode):
-        mode = "idle" if mode == "idle" else "run"
-        if mode == self._mode:
-            return
-        self._mode = mode
-        (self.idle if mode == "run" else self.body).pack_forget()
-        (self.body if mode == "run" else self.idle).pack(fill="x")
-
-    def _fit(self):
-        self.update_idletasks()                  # satır eklenip çıkınca yükseklik aynı turda doğru ölçülsün
-        h = self.winfo_reqheight()
-        if h != self.winfo_height():
-            self.geometry("%dx%d" % (self.W, h))
-
-    # --- çizim
-    def render(self, v, flash=False):
-        state = v["state"]
-        fg, bg = PILLS.get(state, PILLS["idle"])
-        alarm = v.get("alert_kind") == "alarm"
-        hb = (ui.RED_D if flash else "#7a2a25") if alarm else ui.BAR
-        self._set("pill", self.pill, text=v["pill"], fg=fg, bg=bg)
-        self._set("head", self.head, bg=hb)
-        self._set("clock", self.clock, text=v["clock"], bg=hb, fg="white" if alarm else (ui.FG if state != "idle" else ui.MUTED))
-        for b in (self.btn_close, self.btn_show, self.btn_play):
-            self._set(str(b), b, bg=hb, fg="white" if alarm else ui.MUTED)
-        self._set("play", self.btn_play, text="▶" if state in ("idle", "pause") else "❚❚")
-        kind = v.get("alert_kind")
-        if v.get("alert"):
-            colors = {"valuable": ("#1b1b1b", ui.GOLD), "alarm": ("white", "#7a2a25"), "old": ("#1b1b1b", ui.WARN)}
-            afg, abg = colors.get(kind, ("white", "#7a2a25"))
-            self._set("alert", self.alert, text=v["alert"] + "  · kapatmak için tıkla", fg=afg, bg=abg)
-            if not self.alert.winfo_ismapped():
-                self.alert.pack(fill="x", after=self.head)
-        elif self.alert.winfo_ismapped():
-            self.alert.pack_forget()
-        if v.get("warn"):
-            self._set("warn", self.warn, text=v["warn"])
-            if not self.warn.winfo_ismapped():
-                self.warn.pack(fill="x", after=self.alert if self.alert.winfo_ismapped() else self.head)
-        elif self.warn.winfo_ismapped():
-            self.warn.pack_forget()
-        self._set_mode(state)
-        if state != "idle":
-            self._set("value", self.value, text=v["value"])
-            self._set("rate", self.rate, text=v["rate"], fg=ui.GREEN if v["rate"] != "—" else ui.MUTED)
-            for name, text, col in v["rows"]:
-                if name in self.rows:
-                    self._set("r:" + name, self.rows[name], text=text, fg=COLORS.get(col, ui.FG))
-        self._fit()
+            ax, ay = (self._area or (0, 0, 0, 0))[:2]
+            dx, dy = self.winfo_x() - ax, self.winfo_y() - ay
+            self.pos = "%d,%d" % (dx, dy)
+            self._geo = None
+            self._call("on_move", dx, dy)

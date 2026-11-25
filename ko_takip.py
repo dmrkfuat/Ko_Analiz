@@ -416,7 +416,8 @@ class App(tk.Tk):
         self._market_force = True                            # 4.7.3: açılışta güncel pazar verisi (6 sa beklemeden)
         self._market_apply_until = 0                         # bu ana kadar gelen veri süren takibe de uygulanır
         self.lbl_market = None
-        self.mini = None                 # 4.8: mini bilgi ekranı (açıkken MiniPanel)
+        self.mini = None                 # 4.8: mini bilgi ekranı (açıkken MiniOverlay: solda saydam yazılar)
+        self._game_win = (None, 0.0)     # 4.8: takip yokken bulunan oyun penceresi (hwnd, aranma zamanı)
         self._remind = {}              # 4.2: süren kritik uyarı -> (ilk, son hatırlatma, kaçıncı)
         self._held_party = []          # 4.8: bekletilen parti değişimi bildirimleri [(zaman, metin)]
         self._build()
@@ -528,6 +529,7 @@ class App(tk.Tk):
         self.var_top.trace_add("write", lambda *a: self.toggle_topmost())
         self.btn_mini = ui.Btn(head, "▭  Mini ekran", self.toggle_mini)          # 4.8
         self.btn_mini.pack(side="right", padx=(8, 0))
+        self.btn_mini.bind("<Button-3>", self._mini_menu)                       # yer / yazı boyutu
         sf = tk.Frame(head, bg=ui.BAR)
         sf.pack(side="right", padx=8)
         tk.Label(sf, text="Spot", bg=ui.BAR, fg=MUTED, font=ui.font(10)).pack(side="left", padx=(0, 8))
@@ -2277,21 +2279,22 @@ class App(tk.Tk):
 
     # ---------------------------------------------------- 4.8: mini bilgi ekranı
     def toggle_mini(self, on=None, save=True):
-        """Mini ekranı açar/kapatır; açık olup olmadığı ayara yazılır (program açılınca aynı hâlde gelir)."""
+        """Mini ekranı açar/kapatır; açık olup olmadığı ayara yazılır (program açılınca aynı hâlde gelir).
+        4.8: pencere değil, oyunun solunda saydam yazılar (tıklamalar oyuna geçer)."""
         if on is None:
             on = self.mini is None
         if on and self.mini is None:
             try:
-                self.mini = mini.MiniPanel(self, pos=self.cfg.get("mini_pos"), alpha=self.cfg.get("mini_alpha", 1.0),
-                                           on_start=lambda: self.worker is None and self.start(),
-                                           on_pause=self.toggle_pause, on_show=self.show_from_tray,
-                                           on_close=lambda: self.toggle_mini(False), on_ack=self.ack_alarm,
-                                           on_move=self._mini_moved, on_alpha=self._mini_alpha)
+                self.mini = mini.MiniOverlay(self, pos=self.cfg.get("mini_xy", ""), size=self.cfg.get("mini_size", "normal"),
+                                             area_fn=self._game_area, on_move=self._mini_moved)
             except Exception:
                 log_error("mini ekran", traceback.format_exc())
                 self.mini = None
                 return
             self._mini_render(self.last_snap if self.worker else None)
+            if save:
+                self.add_event("Mini ekran açıldı (oyunun solunda). Yerini ya da yazı boyutunu değiştirmek için "
+                               "'Mini ekran' düğmesine sağ tıkla.", "info")
         elif not on and self.mini is not None:
             try:
                 self.mini.destroy()
@@ -2303,13 +2306,67 @@ class App(tk.Tk):
             self.cfg["mini_open"] = self.mini is not None
             save_cfg_file(self.cfg)
 
-    def _mini_moved(self, x, y):
-        self.cfg["mini_pos"] = "%d,%d" % (x, y)
+    def _mini_menu(self, e):
+        """'Mini ekran' düğmesine sağ tık: aç/kapat, yerini değiştir, varsayılan yer, yazı boyutu."""
+        m = tk.Menu(self, tearoff=0, bg=ui.PANEL2, fg=FG, activebackground="#1f3b63", activeforeground="white")
+        on = self.mini is not None
+        m.add_command(label="Mini ekranı kapat" if on else "Mini ekranı aç", command=lambda: self.toggle_mini(not on))
+        if on and self.mini.moving:
+            m.add_command(label="Yeri kilitle", command=lambda: self.mini and self.mini.set_moving(False))
+        else:
+            m.add_command(label="Yerini değiştir (sürükle)",
+                          command=lambda: (self.toggle_mini(True), self.mini and self.mini.set_moving(True)))
+        m.add_command(label="Varsayılan yere al (solda)", command=self._mini_reset_pos,
+                      state="normal" if self.cfg.get("mini_xy") else "disabled")
+        m.add_separator()
+        cur = self.cfg.get("mini_size", "normal")
+        for k, name, _s in mini.SIZES:
+            m.add_command(label=("● " if k == cur else "   ") + "Yazı: " + name, command=lambda k=k: self._mini_size(k))
+        try:
+            m.tk_popup(e.x_root, e.y_root)
+        finally:
+            m.grab_release()
+
+    def _mini_moved(self, dx, dy):
+        self.cfg["mini_xy"] = "" if dx is None else "%d,%d" % (dx, dy)
         save_cfg_file(self.cfg)
 
-    def _mini_alpha(self, a):
-        self.cfg["mini_alpha"] = round(float(a), 2)
+    def _mini_reset_pos(self):
+        if self.mini is not None:
+            self.mini.reset_pos()
+        else:
+            self._mini_moved(None, None)
+
+    def _mini_size(self, size):
+        self.cfg["mini_size"] = size
         save_cfg_file(self.cfg)
+        if self.mini is not None:
+            self.mini.set_size(size)
+
+    def _game_area(self):
+        """4.8: mini ekranın yerleştiği alan: oyun penceresinin iç alanı (x, y, genişlik, yükseklik).
+        Oyun simge durumundaysa 'gizli'; bulunamazsa None (ekran). Takip yokken pencere 5 sn'de bir aranır."""
+        w = self.worker
+        hwnd = getattr(getattr(w, "cap", None), "hwnd", None) if w else None
+        if not hwnd:
+            hwnd, t = self._game_win
+            if time.time() - t >= 5.0:
+                try:
+                    hwnd = capture.find_game_window(self.cfg.get("game_process"), title=self.cfg.get("game_title", ""))[0]
+                except Exception:
+                    hwnd = None
+                self._game_win = (hwnd, time.time())
+        if not hwnd:
+            return None
+        try:
+            if not capture.is_window(hwnd):
+                self._game_win = (None, 0.0)
+                return None
+            if capture.is_iconic(hwnd):
+                return "gizli"
+            return capture.client_rect(hwnd)
+        except Exception:
+            return None
 
     def _mini_render(self, s):
         m = self.mini
@@ -2320,10 +2377,10 @@ class App(tk.Tk):
             src = (s or {}).get("dbg", {}).get("source") if s else None
             ctx = {"running": w is not None, "paused": bool(w and w.tracker.paused),
                    "active_sec": w.tracker.active_seconds() if w and self.started_at else 0,
-                   "alarm": self.alarm, "alarm_on": self._alarm_condition(),
+                   "alarm": self.alarm, "alarm_on": self._alarm_condition(), "alert_ttl": 300,
                    "inv_enabled": self.cfg.get("inv_enabled"), "weight_enabled": self.cfg.get("weight_enabled"),
                    "valuable": self.itemdb.valuable,
-                   "overlap": self._overlap_region(m.rect()) if src == "ekran" else None}
+                   "overlap": self._overlap_region(m.rect()) if src == "ekran" and m.winfo_ismapped() else None}
             m.render(mini.view(s if w else None, ctx), flash=self._flash)
         except tk.TclError:
             self.mini = None                 # pencere dışarıdan kapandı
@@ -3450,7 +3507,8 @@ class App(tk.Tk):
         if kind == "valuable" and cur and not cur["acked"] and cur["kind"] == "alarm" and self._alarm_condition():
             self._beep(valuable=True)            # süren sorun uyarısını değerli drop ezmesin
         else:
-            self.alarm = {"time": datetime.datetime.now().strftime("%H:%M"), "text": text, "kind": kind, "acked": False}
+            self.alarm = {"time": datetime.datetime.now().strftime("%H:%M"), "t": time.time(), "text": text, "kind": kind,
+                          "acked": False}
             self.last_beep = 0.0 if kind == "alarm" else time.time()
             if kind == "valuable":
                 self._beep(valuable=True)

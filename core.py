@@ -138,8 +138,9 @@ DEFAULT_CONFIG = {
     "report_min_min": 15,          # 4.8: bundan kısa (dk) takipte rapor / geçmiş kaydı / Telegram bitiş özeti oluşmaz
     "spot": "",
     "spots": "",            # kayıtlı spot adları, virgülle
-    # 4.8: mini bilgi ekranı (oyunun üstünde küçük pencere)
-    "mini_open": False, "mini_pos": "", "mini_alpha": 1.0,
+    # 4.8: mini bilgi ekranı: oyunun solunda saydam yazılar. mini_xy: oyun alanına göre yer ('dx,dy'; boş = solda,
+    # beceri çubuklarının altı), mini_size: kucuk / normal / buyuk. (mini_pos, mini_alpha: eski pencere; kullanılmıyor)
+    "mini_open": False, "mini_pos": "", "mini_alpha": 1.0, "mini_xy": "", "mini_size": "normal",
 }
 
 REGION_NAMES = collections.OrderedDict([
