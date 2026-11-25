@@ -28,6 +28,7 @@ def log_error(where, tb):
 
 
 import tkinter as tk
+import tkinter.font as tkfont
 from tkinter import ttk, messagebox, simpledialog
 
 try:
@@ -2286,7 +2287,8 @@ class App(tk.Tk):
         if on and self.mini is None:
             try:
                 self.mini = mini.MiniOverlay(self, pos=self.cfg.get("mini_xy", ""), size=self.cfg.get("mini_size", "normal"),
-                                             area_fn=self._game_area, on_move=self._mini_moved)
+                                             area_fn=self._game_area, on_move=self._mini_moved,
+                                             font=self.cfg.get("mini_font", "segoe"))
             except Exception:
                 log_error("mini ekran", traceback.format_exc())
                 self.mini = None
@@ -2322,6 +2324,16 @@ class App(tk.Tk):
         cur = self.cfg.get("mini_size", "normal")
         for k, name, _s in mini.SIZES:
             m.add_command(label=("● " if k == cur else "   ") + "Yazı: " + name, command=lambda k=k: self._mini_size(k))
+        fsub = tk.Menu(m, tearoff=0, bg=ui.PANEL2, fg=FG, activebackground="#1f3b63", activeforeground="white")
+        curf = self.cfg.get("mini_font", "segoe")
+        if curf not in [k for k, _n, _f in mini.FONTS]:
+            curf = "segoe"
+        fams = set(tkfont.families(self))
+        for k, name, fam in mini.FONTS:
+            if fam in fams:                                                # her ad kendi yazı tipiyle görünür
+                fsub.add_command(label=("● " if k == curf else "   ") + name, font=(fam, 10, "bold"),
+                                 command=lambda k=k: self._mini_font(k))
+        m.add_cascade(label="Yazı tipi", menu=fsub)
         m.add_separator()
         sub = tk.Menu(m, tearoff=0, bg=ui.PANEL2, fg=FG, activebackground="#1f3b63", activeforeground="white")
         hide = mini.parse_hide(self.cfg.get("mini_hide"))
@@ -2353,6 +2365,12 @@ class App(tk.Tk):
         save_cfg_file(self.cfg)
         if self.mini is not None:
             self.mini.set_size(size)
+
+    def _mini_font(self, key):
+        self.cfg["mini_font"] = key
+        save_cfg_file(self.cfg)
+        if self.mini is not None:
+            self.mini.set_font(key)
 
     def _mini_part(self, key):
         """Satırlar menüsü: bir parçayı açar/kapatır (ayarda kapatılanlar tutulur)."""

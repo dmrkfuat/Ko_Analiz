@@ -60,6 +60,9 @@ KO TAKIP v4.8.0 - kullanim
   * SATIRLAR: sag tik -> 'Satirlar' ile her parca tek tek acilip kapatilir (hedef, net, son 30 dk, coin, mob,
     parti, envanter, pot, son drop, son 3 drop, degerli dropta buyuk yazi). Hepsi acikken yazilar uzar;
     oyundaki sohbet kutusuna degiyorsa birkacini kapat ya da 'Yazi: Kucuk' sec.
+  * YAZI TIPI: sag tik -> 'Yazi tipi': Segoe UI (varsayilan), Bahnschrift (dar, oyun gibi), Tahoma, Verdana
+    (genis, cok okunakli), Arial, Trebuchet MS, Calibri (kucuk, ince), Consolas (rakamlar alt alta hizali).$
+    Menude her ad kendi yazi tipiyle gorunur; secim hemen uygulanir ve saklanir.
 - 'YENI TUR' BILDIRIM SELI DUZELDI: slotta altin artinca (takas / yanlis okuma) slot 'town' diye ogreniliyor,
   sonra orada envanter okumasindaki her oynama 'Yeni tur (town'da envanter bosaldi) · 0 dk: 0 drop' acip
   Telegram'a gonderiyordu (saatte 60-90 mesaj). Artik: kayitli bir slotun dibindeki town konumu sayilmaz

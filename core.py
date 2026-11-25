@@ -143,6 +143,8 @@ DEFAULT_CONFIG = {
     "mini_open": False, "mini_pos": "", "mini_alpha": 1.0, "mini_xy": "", "mini_size": "normal",
     # mini_hide: kapatılan parçalar (virgülle; bkz. mini.PARTS — yeni parçalar açık gelir), mini_goal: hedef kazanç (0 = yok)
     "mini_hide": "", "mini_goal": 0,
+    # mini_font: mini ekranın yazı tipi (bkz. mini.FONTS; bilinmeyen / yüklü olmayan: Segoe UI)
+    "mini_font": "segoe",
 }
 
 REGION_NAMES = collections.OrderedDict([

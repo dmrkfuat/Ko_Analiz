@@ -178,6 +178,19 @@ def view(s, ctx):
 # ------------------------------------------------------------ 4.8: saydam yazı katmanı
 KEY = "#010203"                  # saydam renk: bu renkteki pikseller görünmez, tıklama oyuna geçer (yazıda kullanılmaz)
 SIZES = (("kucuk", "Küçük", 0.85), ("normal", "Normal", 1.0), ("buyuk", "Büyük", 1.2))
+# 4.8: yazı tipi seçenekleri (anahtar, menüdeki ad, Windows yazı tipi). Hepsi kalın çizilir; yüklü değilse Segoe UI.
+FONTS = (("segoe", "Segoe UI (varsayılan)", "Segoe UI"), ("bahn", "Bahnschrift (dar, oyun gibi)", "Bahnschrift"),
+         ("tahoma", "Tahoma", "Tahoma"), ("verdana", "Verdana (geniş, çok okunaklı)", "Verdana"),
+         ("arial", "Arial", "Arial"), ("trebuchet", "Trebuchet MS", "Trebuchet MS"),
+         ("calibri", "Calibri (küçük, ince)", "Calibri"), ("consolas", "Consolas (rakamlar hizalı)", "Consolas"))
+
+
+def font_family(key, families=None):
+    """Seçilen yazı tipinin adı; bilinmiyorsa ya da bilgisayarda yoksa ui.F (Segoe UI)."""
+    fam = dict((k, f) for k, _n, f in FONTS).get(key)
+    if not fam or (families is not None and fam not in families):
+        return ui.F
+    return fam
 OUTLINE = ((-1, -1), (0, -1), (1, -1), (-1, 0), (1, 0), (-1, 1), (0, 1), (1, 1), (-2, 0), (2, 0), (0, -2), (0, 2))
 COLORS = {"good": "#2bd486", "green": "#2bd486", "warn": "#ffb733", "bad": "#ff6b6f", "muted": "#c3cad5",
           "fg": "#eef1f5", "gold": ui.GOLD, "blue": "#6db4ff"}
@@ -228,12 +241,15 @@ class MiniOverlay(tk.Toplevel):
     area_fn() -> (x, y, genişlik, yükseklik): oyun penceresinin iç alanı (None: ekran; 'gizli': oyun simge durumunda).
     Geri çağrılar: on_move(dx, dy) — yeni yer (oyun alanına göre; varsayılana dönünce None, None), on_moving(açık)."""
 
-    def __init__(self, master, pos=None, size="normal", area_fn=None, **cb):
+    def __init__(self, master, pos=None, size="normal", area_fn=None, font="segoe", **cb):
         super().__init__(master)
         self.cb, self.area_fn = cb, area_fn
         self.pos = pos or ""
         self.size_name = size if size in [k for k, _n, _s in SIZES] else "normal"
         self.scale = dict((k, s) for k, _n, s in SIZES)[self.size_name]
+        self._families = set(tkfont.families(self))
+        self.font_name = font if font in [k for k, _n, _f in FONTS] else "segoe"
+        self.family = font_family(self.font_name, self._families)
         self.moving = False
         self.clickthrough = False
         self._drag = None
@@ -266,7 +282,7 @@ class MiniOverlay(tk.Toplevel):
         px = max(8, int(round(px * self.scale)))
         f = self._fonts.get(px)
         if f is None:
-            f = self._fonts[px] = tkfont.Font(self, family=ui.F, size=-px, weight="bold")
+            f = self._fonts[px] = tkfont.Font(self, family=self.family, size=-px, weight="bold")
         return f
 
     def _runs(self, v, flash):
@@ -419,6 +435,16 @@ class MiniOverlay(tk.Toplevel):
         if size in [k for k, _n, _s in SIZES] and size != self.size_name:
             self.size_name = size
             self.scale = dict((k, s) for k, _n, s in SIZES)[size]
+            self._fonts = {}
+            self._last = None
+            if self._v is not None:
+                self.render(self._v, self._flash)
+
+    def set_font(self, key):
+        """Yazı tipini değiştirir (FONTS anahtarı; bilinmeyen anahtar yok sayılır)."""
+        if key in [k for k, _n, _f in FONTS] and key != self.font_name:
+            self.font_name = key
+            self.family = font_family(key, self._families)
             self._fonts = {}
             self._last = None
             if self._v is not None:
