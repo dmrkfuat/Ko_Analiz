@@ -131,6 +131,16 @@ def _proc_exe(pid):
     return None
 
 
+def _ago_txt(sec):
+    """4.8: Drop'lar kapalı satır özeti: '40 sn' / '3 dk' / '1 sa 5 dk'."""
+    sec = int(max(0, sec))
+    if sec < 60:
+        return "%d sn" % sec
+    if sec < 3600:
+        return "%d dk" % (sec // 60)
+    return "%d sa %d dk" % (sec // 3600, sec % 3600 // 60)
+
+
 def save_cfg_file(cfg):
     try:
         core.save_config(CFG_PATH, cfg)
@@ -687,20 +697,24 @@ class App(tk.Tk):
             c.pack(side="left", padx=(0, 8))
             self.chips[key] = c
         self.chips["all"].set(active=True)
-        self.drop_search = ui.SearchBox(flt, "Eşya / kişi ara…", lambda t: self._refill(), width=14)
+        self.drop_search = ui.SearchBox(flt, "Eşya / kişi ara…", lambda t: self._refill(), width=11)
         self.drop_search.pack(side="left", padx=(8, 0), fill="y")
-        seg = ui.Segmented(flt, self.drop_view, [("group", "Kişiye göre", "#2f6fed"), ("time", "Zaman akışı", "#2f6fed")])
+        seg = ui.Segmented(flt, self.drop_view, [("group", "Kişiye göre", "#2f6fed"), ("item", "Eşyaya göre", "#2f6fed"),
+                                                 ("time", "Zaman akışı", "#2f6fed")])
         seg.configure(bg=BG)
         seg.pack(side="right")
         self.drop_scope = tk.StringVar(value="me")
         seg2 = ui.Segmented(flt, self.drop_scope, [("me", "Sadece ben", "#2f9e5a"), ("party", "Tüm parti", "#2f9e5a")])
         seg2.configure(bg=BG)
-        seg2.pack(side="right", padx=(0, 10))
+        seg2.pack(side="right", padx=(0, 6))
         # 4.7: Bu tur (town / satıştan beri, yalnız senin eşyaların) / Oturum (hepsi)
         self.drop_period = tk.StringVar(value="tur")
         seg3 = ui.Segmented(flt, self.drop_period, [("tur", "Bu tur", "#7c5cff"), ("oturum", "Oturum", "#7c5cff")])
         seg3.configure(bg=BG)
-        seg3.pack(side="right", padx=(0, 10))
+        seg3.pack(side="right", padx=(0, 6))
+        for sg in (seg, seg2, seg3):            # 4.8: 'Eşyaya göre' eklenince satır varsayılan genişliğe sığsın
+            for b, _c in sg.btns.values():
+                b.config(padx=7)
         self.drop_period.trace_add("write", lambda *a: self._refill_all())
         self.drop_scope.trace_add("write", lambda *a: self._refill_all())
         self.drop_view.trace_add("write", lambda *a: self._switch_view())
@@ -729,6 +743,23 @@ class App(tk.Tk):
 
         main = tk.Frame(body, bg=PANEL, highlightthickness=1, highlightbackground=ui.LINE)
         main.pack(side="left", fill="both", expand=True)
+        # 4.8: tablo üstü: sıralama (Adet / Birim değer; seçili olana yeniden tık = yön değişir) ve Coin satırı
+        self.drop_bar = tk.Frame(main, bg=PANEL)
+        self.drop_bar.pack(fill="x")
+        row = tk.Frame(self.drop_bar, bg=PANEL)
+        row.pack(fill="x")
+        tk.Label(row, text="SIRALA", bg=PANEL, fg=MUTED, font=ui.font(9, "bold")).pack(side="left", padx=(12, 8), pady=7)
+        self.sort_btns = {}
+        for k in ("adet", "birim"):
+            b = tk.Label(row, bg=ui.PANEL2, fg=FG, font=ui.font(9, "bold"), padx=12, pady=3, cursor="hand2")
+            b.pack(side="left", padx=(0, 6))
+            b.bind("<Button-1>", lambda e, k=k: self._drop_sort_click(k))
+            self.sort_btns[k] = b
+        self.chip_dcoin = ui.Chip(row, "Coin satırı", GOLD, self._drop_coin_toggle)
+        self.chip_dcoin.cnt.pack_forget()
+        self.chip_dcoin.lbl.pack_configure(padx=(0, 10))
+        self.chip_dcoin.pack(side="right", padx=(0, 10), pady=5)
+        tk.Frame(self.drop_bar, bg=ui.LINE, height=1).pack(fill="x")
         self.tables = tk.Frame(main, bg=PANEL)
         self.tables.pack(fill="both", expand=True)
         self.tf_group, self.tree = self._tree(self.tables, ("#0", "adet", "birim", "deger", "oran"),
@@ -742,16 +773,23 @@ class App(tk.Tk):
             t.tag_configure("unk", foreground=AMBER)
             t.tag_configure("val", foreground=GOLD)
             t.tag_configure("coin", foreground=GOLD)
+            for tag, col in (("charstar", GOLD), ("charval", GOLD), ("charcoin", GOLD), ("charunk", AMBER)):
+                t.tag_configure(tag, font=ui.font(10, "bold"), foreground=col)          # 4.8
             t.bind("<<TreeviewSelect>>", self._drop_selected)
-            t.bind("<Double-Button-1>", lambda e, t=t: t.identify_region(e.x, e.y) != "heading" and self._drop_action("add"))
+            t.bind("<Double-Button-1>", lambda e, t=t: self._drop_dbl(e, t))
             t.bind("<Button-3>", self._drop_menu)
         self._tree_rows = {}
         # 4.8: 'Karakter / Drop' başlığına tek tık: açık karakter varsa hepsi kapanır, yoksa hepsi açılır.
-        # Hepsi kapalıyken partiye yeni gelen karakter de kapalı eklenir.
-        self._tree_default_open = True
+        # Hepsi kapalıyken partiye yeni gelen karakter de kapalı eklenir. Açık/kapalı hali ayarda saklanır.
+        self._tree_view = "group"                          # tabloda şu an ne var: group (kişiye göre) / item (eşyaya göre)
+        self._tree_names, self._node_label, self._node_last = {}, {}, {}
+        self._dstar, self._dflash, self._dflash_job, self._dflash_phase = set(), {}, None, False
+        self._seen_drop_ts, self._retext_t = 0, 0.0
         self.tree.heading("#0", command=self._tree_toggle_all)
+        for k in ("adet", "birim"):
+            self.tree.heading(k, command=lambda k=k: self._drop_sort_click(k))
         for ev in ("<<TreeviewOpen>>", "<<TreeviewClose>>"):
-            self.tree.bind(ev, lambda e: self.after_idle(self._tree_head), add="+")
+            self.tree.bind(ev, lambda e: self.after_idle(self._tree_sync), add="+")
         self._tree_head()
         bar = tk.Frame(main, bg=ui.PANEL2)
         bar.pack(fill="x")
@@ -768,30 +806,171 @@ class App(tk.Tk):
     def _dtree(self):
         return self.ttree if self.drop_view.get() == "time" else self.tree
 
+    # --- 4.8: Karakter / Drop tablosu: hepsini aç / kapat, açık/kapalı hal ayarda, sıralama, Coin satırı,
+    # kapalı satır özeti, kapalı karaktere değerli drop gelince yanıp sönme
+    def _ostate(self, view=None):
+        """Görünüm başına açık/kapalı hal: d = varsayılan (yeni gelenler de), n = {ad: açık mı}."""
+        view = view or self._tree_view
+        allst = self.cfg.get("drop_open")
+        if not isinstance(allst, dict):
+            allst = self.cfg["drop_open"] = {}
+        st = allst.get(view)
+        if not isinstance(st, dict) or not isinstance(st.get("n"), dict):
+            st = allst[view] = {"d": True, "n": {}}
+        st["d"] = bool(st.get("d", True))
+        return st
+
+    def _is_open(self, key, view=None):
+        st = self._ostate(view)
+        return bool(st["n"].get(key, st["d"]))
+
+    def _ostate_save(self):
+        for st in self.cfg["drop_open"].values():
+            n = st.get("n") if isinstance(st, dict) else None
+            while isinstance(n, dict) and len(n) > 60:                  # eski parti üyeleri birikmesin
+                n.pop(next(iter(n)))
+        save_cfg_file(self.cfg)
+
     def _tree_any_open(self):
         t = self.tree
         kids = t.get_children()
-        return any(t.item(i, "open") for i in kids) if kids else self._tree_default_open
+        return any(t.item(i, "open") for i in kids) if kids else self._ostate()["d"]
+
+    def _drop_sort(self):
+        k = self.cfg.get("drop_sort")
+        return (k if k in ("adet", "birim") else "adet"), bool(self.cfg.get("drop_sort_asc"))
 
     def _tree_head(self):
-        """4.8: başlıktaki ok: ▼ = tıkla, hepsini kapat; ▶ = tıkla, hepsini aç."""
-        self.tree.heading("#0", text=("▼  " if self._tree_any_open() else "▶  ") + "KARAKTER / DROP")
+        """Başlıktaki ok: ▼ = tıkla, hepsini kapat; ▶ = tıkla, hepsini aç. Sıralama düğmeleri / sütun okları."""
+        t = self.tree
+        t.heading("#0", text=("▼  " if self._tree_any_open() else "▶  ") +
+                  ("Eşya / Karakter" if self._tree_view == "item" else "Karakter / Drop").upper())
+        key, asc = self._drop_sort()
+        arrow = " ▲" if asc else " ▼"
+        for k, h in (("adet", "Adet"), ("birim", "Birim değer")):
+            t.heading(k, text=h.upper() + (arrow if k == key else ""))
+            self.sort_btns[k].config(text=h + (arrow if k == key else ""), bg="#2f6fed" if k == key else ui.PANEL2,
+                                     fg="white" if k == key else FG)
+        self.chip_dcoin.set(active=bool(self.cfg.get("drop_coin", True)))
 
     def _tree_toggle_all(self):
-        op = not self._tree_any_open()
-        self._tree_default_open = op
+        self._tree_set_all(not self._tree_any_open())
+
+    def _tree_set_all(self, op, keep=None):
+        """Hepsini aç / kapat; keep verilirse yalnız o açık kalır, diğerleri (sonradan gelenler de) kapalı."""
+        st = self._ostate()
+        st["d"], st["n"] = (op, {}) if keep is None else (False, {keep: True})
         for i in self.tree.get_children():
-            self.tree.item(i, open=op)
+            self.tree.item(i, open=self._is_open(self._tree_names.get(i)))
+        self._ostate_save()
+        self._tree_sync(save=False)
+
+    def _tree_sync(self, save=True):
+        """Elle açılan / kapanan satırları hatırlar (ayarda); açılan karakterin ★'ı silinir; satır yazıları yenilenir."""
+        t = self.tree
+        st = self._ostate()
+        changed = False
+        for i in t.get_children():
+            key = self._tree_names.get(i)
+            if key is None:
+                continue
+            op = bool(t.item(i, "open"))
+            if op != self._is_open(key):
+                st["n"].pop(key, None)
+                if op != st["d"]:
+                    st["n"][key] = op
+                changed = True
+            if op and self._tree_view == "group":
+                self._dstar.discard(key)
+            self._node_look(i)
+        if changed and save:
+            self._ostate_save()
         self._tree_head()
+
+    def _node_look(self, iid):
+        """Üst satırın yazısı: kapalıyken '·  son: …, N dk önce'; ★ = kapalıyken değerli drop geldi (açılınca gider)."""
+        t = self.tree
+        key = self._tree_names.get(iid)
+        text = self._node_label.get(iid, key or "")
+        star = self._tree_view == "group" and key in self._dstar
+        if star:
+            text += "  ★"
+        last = self._node_last.get(iid)
+        if last and not t.item(iid, "open"):
+            text += "   ·  son: %s · %s önce" % (last[1], _ago_txt(time.time() - last[0]))
+        t.item(iid, text=text)
+        if self._tree_view == "group":
+            flashing = self._dflash.get(key, 0) > time.time()
+            t.item(iid, tags=("charstar",) if star and (not flashing or self._dflash_phase) else ("char",))
+
+    def _retext_nodes(self):
+        self._retext_t = time.time()
+        for i in self.tree.get_children():
+            if i in self._node_last and not self.tree.item(i, "open"):
+                self._node_look(i)
+
+    def _watch_valuable(self, s):
+        """Kapalı karaktere değerli eşya düşünce adı 10 sn altın renkte yanıp söner; açılana dek altın ve ★ kalır."""
+        drops = s.get("drops") or []
+        now = time.time()
+        for ts, who, label in drops:
+            if ts > self._seen_drop_ts and ts > now - 60 and self._kind(label, s) == "valuable" \
+                    and not self._is_open(who, "group"):
+                self._dstar.add(who)
+                self._dflash[who] = now + 10
+        if drops:
+            self._seen_drop_ts = max(self._seen_drop_ts, max(d[0] for d in drops))
+        if self._dflash and not self._dflash_job:
+            self._dflash_job = self.after(500, self._dflash_tick)
+
+    def _dflash_tick(self):
+        self._dflash_job = None
+        now = time.time()
+        self._dflash = {k: v for k, v in self._dflash.items() if v > now}
+        self._dflash_phase = not self._dflash_phase
+        if self._tree_view == "group":
+            for i in self.tree.get_children():
+                if self._tree_names.get(i) in self._dstar:
+                    self._node_look(i)
+        if self._dflash:
+            self._dflash_job = self.after(500, self._dflash_tick)
+
+    def _drop_sort_click(self, key):
+        cur, asc = self._drop_sort()
+        self.cfg["drop_sort"], self.cfg["drop_sort_asc"] = key, (not asc if key == cur else False)
+        save_cfg_file(self.cfg)
+        self._refill()
+        self._tree_head()
+
+    def _drop_coin_toggle(self):
+        self.cfg["drop_coin"] = not self.cfg.get("drop_coin", True)
+        save_cfg_file(self.cfg)
+        self._refill()
+        self._tree_head()
+
+    def _drop_dbl(self, e, t):
+        """Çift tık: eşya satırında 'Listeye ekle'; başlıkta ve üst satırlarda (karakter / eşya grubu) yalnız aç-kapa."""
+        if t.identify_region(e.x, e.y) == "heading":
+            return
+        iid = t.identify_row(e.y)
+        if t is self.tree and iid and not t.parent(iid):
+            return
+        self._drop_action("add")
 
     def _switch_view(self):
         if self.drop_view.get() == "time":
             self.tf_group.pack_forget()
+            self.drop_bar.pack_forget()
             self.tf_time.pack(fill="both", expand=True)
         else:
             self.tf_time.pack_forget()
+            if not self.drop_bar.winfo_manager():
+                self.drop_bar.pack(fill="x", before=self.tables)
             self.tf_group.pack(fill="both", expand=True)
         self._refill()
+        if not self.last_snap:
+            self._tree_view = "item" if self.drop_view.get() == "item" else "group"
+            self._tree_head()
 
     def _set_filter(self, key):
         self.drop_filter = key
@@ -2144,23 +2323,46 @@ class App(tk.Tk):
         self.btn_drop_junk.config(state="normal")
 
     def _drop_menu(self, e):
-        iid = self._dtree().identify_row(e.y)
-        if iid and self._dtree() is self.tree and not self.tree.parent(iid):     # karakter satırı
-            self._char_menu(e, self._dtree().item(iid, "text"))
+        t = self._dtree()
+        if t is self.tree and t.identify_region(e.x, e.y) == "heading":              # 4.8
+            self._head_menu(e)
+            return
+        iid = t.identify_row(e.y)
+        top = bool(iid) and t is self.tree and not t.parent(iid)
+        if top and self._tree_view == "group":                                     # karakter satırı
+            self._char_menu(e, self._tree_names.get(iid, t.item(iid, "text")))
             return
         if not iid or iid not in self._tree_rows:
             return
-        self._dtree().selection_set(iid)
+        t.selection_set(iid)
         m = tk.Menu(self, tearoff=0, bg=PANEL, fg=FG, activebackground="#2f6fed")
         known = self._tree_rows[iid] in self.itemdb.items
         m.add_command(label="Düzenle…" if known else "Eşya listesine ekle…", command=lambda: self._drop_action("add"))
         m.add_command(label="Değerli yap", command=lambda: self._drop_action("valuable"))
         m.add_command(label="Değersiz yap (listede gösterme)", command=lambda: self._drop_action("junk"))
+        if top:                                                                    # 4.8: Eşyaya göre: eşya satırı
+            m.add_separator()
+            m.add_command(label="Yalnız bunu açık bırak",
+                          command=lambda k=self._tree_names.get(iid): self._tree_set_all(False, keep=k))
+        m.tk_popup(e.x_root, e.y_root)
+
+    def _head_menu(self, e):
+        """4.8: tablo başlığına sağ tık: hepsini kapat / aç, yalnız beni açık bırak."""
+        m = tk.Menu(self, tearoff=0, bg=PANEL, fg=FG, activebackground="#2f6fed")
+        m.add_command(label="Hepsini kapat", command=lambda: self._tree_set_all(False))
+        m.add_command(label="Hepsini aç", command=lambda: self._tree_set_all(True))
+        main = (self.last_snap or {}).get("main")
+        if self._tree_view == "group" and main in self._tree_names.values():
+            m.add_command(label="Yalnız beni açık bırak (%s)" % main, command=lambda: self._tree_set_all(False, keep=main))
         m.tk_popup(e.x_root, e.y_root)
 
     def _char_menu(self, e, name):
-        others = [self.tree.item(i, "text") for i in self.tree.get_children() if self.tree.item(i, "text") != name]
+        others = [n for n in self._tree_names.values() if n != name]
         m = tk.Menu(self, tearoff=0, bg=PANEL, fg=FG, activebackground="#2f6fed")
+        m.add_command(label="Yalnız bunu açık bırak", command=lambda: self._tree_set_all(False, keep=name))   # 4.8
+        m.add_command(label="Hepsini kapat", command=lambda: self._tree_set_all(False))
+        m.add_command(label="Hepsini aç", command=lambda: self._tree_set_all(True))
+        m.add_separator()
         sub = tk.Menu(m, tearoff=0, bg=PANEL, fg=FG, activebackground="#2f6fed")
         for o in others:
             sub.add_command(label=o, command=lambda o=o: self._merge(name, o))
@@ -3840,6 +4042,8 @@ class App(tk.Tk):
             self._fill_unknown(s)
             self._summary(s)
             self._draw_charts(s)
+        elif time.time() - self._retext_t > 20:             # 4.8: kapalı satırlardaki 'son: …, N dk önce' güncel kalsın
+            self._retext_nodes()
         self._mini_render(s)                                # 4.8
         self._render_valuable(s)                            # 4.8: değerli eşyalar · canlı
         if self.tray and self.worker and self.started_at:
@@ -4005,44 +4209,118 @@ class App(tk.Tk):
         return not q or q in label.casefold() or q in who.casefold()
 
     def _fill_tree(self, s):
-        """Sadece veri değişince yeniden çizer; açık/kapalı düğümleri, seçimi ve kaydırmayı korur."""
+        """Sadece veri değişince yeniden çizer; açık/kapalı satırları (ayarda saklanır), seçimi ve kaydırmayı korur.
+        4.8: Kişiye göre (karakter → eşyaları) ya da Eşyaya göre (eşya → kimde kaç tane); Adet / Birim değer sırası."""
+        self._tree_sync()                                              # 4.8: kaçan aç/kapa olayı da kaydedilsin
+        self._watch_valuable(s)                                        # 4.8: kapalı karaktere değerli drop
         s = self._view(s)                                              # 4.7
-        self._tree_rows = {}
+        old_rows, self._tree_rows = self._tree_rows, {}
         t = self.tree
-        opened = {t.item(i, "text"): t.item(i, "open") for i in t.get_children()}
         y = t.yview()[0]
         sel = t.selection()
-        sel_label = t.item(sel[0], "text").rstrip(" ?★").strip() if sel else None
+        sel_label = old_rows.get(sel[0]) if sel else None
+        sel_par = self._tree_names.get(t.parent(sel[0])) if sel and self._tree_view == "group" else None
         t.delete(*t.get_children())
+        self._tree_view = "item" if self.drop_view.get() == "item" else "group"
+        self._tree_names, self._node_label, self._node_last = {}, {}, {}
         prices = s.get("prices", {})
         noearn = set(s.get("noearn") or ())            # 4.8: kazanca dahil değil
         rates = core.drop_rates(s)                  # 4.3: 'her ~N mobda 1' (parti geneli)
         q = self.drop_search.get()
         mine = self._mine()
-        for name, total, value, rows in core.report_rows(s):
-            if mine and name != s["main"]:
-                continue
-            rows = [r for r in rows if (r[0] == "Coin" and self.drop_filter == "all" and not q) or
-                    (r[0] != "Coin" and self._match(r[0], name, s))]
-            if not rows and (self.drop_filter != "all" or q):
-                continue
-            node = t.insert("", "end", text=name, values=("%d eşya" % total if total else "", "",
-                                                         core.fmt_coin(value) if value else "", ""),
-                            open=opened.get(name, self._tree_default_open), tags=("char",))
-            for i, (label, val, unk, v) in enumerate(rows):
-                kind = "coin" if label == "Coin" else self._kind(label, s)
-                tags = {"unknown": ("unk",), "valuable": ("val",), "coin": ("coin",)}.get(kind, ())
-                text = label + ("  ?" if unk else ("  ★" if kind == "valuable" else ""))
-                p = prices.get(label, 0)
-                pt = core.fmt_coin(p) if p else ("hariç" if label in noearn else "—" if label != "Coin" else "")
-                iid = t.insert(node, "end", text=text, values=(val, pt,
-                                                              core.fmt_coin(v) if v else "",
-                                                              core.rate_text(rates[label]) if label in rates else ""), tags=tags)
-                if label != "Coin":
-                    self._tree_rows[iid] = label
-                    if label == sel_label:
-                        t.selection_set(iid)
+        coin = bool(self.cfg.get("drop_coin", True)) and self.drop_filter == "all" and not q
+        key, asc = self._drop_sort()
+
+        def srt(xs, cnt, label):        # Adet / Birim değer; eşitlerde önceki sıra (adet çoktan aza, ad) korunur
+            if key == "birim":
+                return sorted(xs, key=lambda x: (prices.get(label(x), 0), cnt(x)), reverse=not asc)
+            return sorted(xs, key=cnt, reverse=not asc)
+
+        def ptext(label):
+            p = prices.get(label, 0)
+            return core.fmt_coin(p) if p else ("hariç" if label in noearn else "—")
+
+        def rtext(label):
+            return core.rate_text(rates[label]) if label in rates else ""
+
+        last = {}                                       # kapalı satır özeti: filtreye uyan son drop
+        for ts, who, label in s.get("drops") or []:
+            if (not mine or who == s["main"]) and self._match(label, who, s):
+                last[who] = (ts, label)
+                last[("i", label)] = (ts, who)
+
+        def node(text, values, k, tags, lastv):
+            n = t.insert("", "end", text=text, values=values, open=self._is_open(k), tags=tags)
+            self._tree_names[n], self._node_label[n] = k, text
+            if lastv:
+                self._node_last[n] = lastv
+            return n
+
+        done = False
+        if self._tree_view == "group":
+            for name, total, value, rows in core.report_rows(s):
+                if mine and name != s["main"]:
+                    continue
+                coins = [r for r in rows if r[0] == "Coin" and coin]
+                rows = [r for r in rows if r[0] != "Coin" and self._match(r[0], name, s)]
+                if not rows and (self.drop_filter != "all" or q):
+                    continue
+                nd = node(name, ("%d eşya" % total if total else "", "", core.fmt_coin(value) if value else "", ""),
+                          name, ("char",), last.get(name))
+                for label, val, unk, v in coins + srt(rows, lambda r: int(r[1]), lambda r: r[0]):
+                    kind = "coin" if label == "Coin" else self._kind(label, s)
+                    tags = {"unknown": ("unk",), "valuable": ("val",), "coin": ("coin",)}.get(kind, ())
+                    text = label + ("  ?" if unk else ("  ★" if kind == "valuable" else ""))
+                    iid = t.insert(nd, "end", text=text, values=(val, "" if label == "Coin" else ptext(label),
+                                                                  core.fmt_coin(v) if v else "", rtext(label)), tags=tags)
+                    if label != "Coin":
+                        self._tree_rows[iid] = label
+                        if not done and label == sel_label and sel_par in (None, name):
+                            t.selection_set(iid)
+                            done = True
+                self._node_look(nd)
+        else:                                           # 4.8: Eşyaya göre
+            agg = collections.OrderedDict()
+            for name, total, value, rows in core.report_rows(s):
+                if mine and name != s["main"]:
+                    continue
+                for label, val, unk, v in rows:
+                    if label == "Coin":
+                        if not coin:
+                            continue
+                        n = v
+                    elif self._match(label, name, s):
+                        n = int(val)
+                    else:
+                        continue
+                    a = agg.setdefault(label, {"n": 0, "v": 0, "unk": unk, "who": []})
+                    a["n"] += n
+                    a["v"] += v
+                    a["who"].append((name, n, v))
+            labels = sorted((l for l in agg if l != "Coin"), key=lambda l: (-agg[l]["n"], l.lower()))
+            labels = (["Coin"] if "Coin" in agg else []) + srt(labels, lambda l: agg[l]["n"], lambda l: l)
+            for label in labels:
+                a = agg[label]
+                if label == "Coin":
+                    nd = node("Coin", (core.fmt_coin(a["n"]), "", core.fmt_coin(a["v"]) if a["v"] else "", ""), label,
+                              ("charcoin",), None)
+                else:
+                    kind = self._kind(label, s)
+                    nd = node(label + ("  ?" if a["unk"] else ("  ★" if kind == "valuable" else "")),
+                              (str(a["n"]), ptext(label), core.fmt_coin(a["v"]) if a["v"] else "", rtext(label)), label,
+                              {"unknown": ("charunk",), "valuable": ("charval",)}.get(kind, ("char",)), last.get(("i", label)))
+                    self._tree_rows[nd] = label
+                    if not done and label == sel_label:
+                        t.selection_set(nd)
+                        done = True
+                for name, n, v in sorted(a["who"], key=lambda w: -w[1]):
+                    iid = t.insert(nd, "end", text=name, values=(core.fmt_coin(n) if label == "Coin" else str(n), "",
+                                                                  core.fmt_coin(v) if v else "", ""))
+                    if label != "Coin":
+                        self._tree_rows[iid] = label
+                self._node_look(nd)
         t.yview_moveto(y)
+        self._retext_t = time.time()
         self._tree_head()
         tt = self.ttree
         tt.delete(*tt.get_children())

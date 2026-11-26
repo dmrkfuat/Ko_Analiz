@@ -148,6 +148,9 @@ DEFAULT_CONFIG = {
     "mini_font": "segoe",
     # mini ekran görünümü: satır aralığı (normal / siki), yazı kenarı (kalin / ince / yok), görünürlük yüzdesi (100..60)
     "mini_spacing": "normal", "mini_outline": "kalin", "mini_opacity": 100,
+    # 4.8: Drop'lar tablosu: drop_open: açık/kapalı satırlar (görünüm başına {"d": varsayılan, "n": {ad: açık mı}}),
+    # drop_sort: adet / birim (Birim değer), drop_sort_asc: azdan çoğa, drop_coin: Coin satırları görünsün
+    "drop_open": {}, "drop_sort": "adet", "drop_sort_asc": False, "drop_coin": True,
 }
 
 REGION_NAMES = collections.OrderedDict([
@@ -336,6 +339,8 @@ def load_config(path):
         cfg["mini_opacity"] = 100
     if cfg["mini_opacity"] not in (100, 90, 80, 70, 60):
         cfg["mini_opacity"] = 100
+    if cfg["drop_sort"] not in ("adet", "birim"):
+        cfg["drop_sort"] = "adet"
     if cfg["valuable_scope"] not in ("all", "me"):
         cfg["valuable_scope"] = "all"
     for k in ("sched_start", "sched_stop", "tg_quiet_start", "tg_quiet_end"):

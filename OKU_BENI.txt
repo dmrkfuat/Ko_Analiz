@@ -15,7 +15,17 @@ KO TAKIP v4.8.0 - kullanim
 - DROP'LAR: HEPSINI KAPAT / AC: tablonun 'KARAKTER / DROP' basligina tek tik: acik karakter varsa hepsi kapanir
   (yalniz adlar kalir), hepsi kapaliysa hepsi acilir. Basliktaki ok neyin olacagini gosterir (asagi = kapat,
   saga = ac). Hepsi kapaliyken partiye yeni gelen karakter de kapali eklenir. Tek tek acmak yine adin
-  yanindaki oktan.
+  yanindaki oktan. Acik / kapali hal program kapanip acilinca da kalir. Karakter adina sag tik: 'Yalniz bunu
+  acik birak', 'Hepsini kapat', 'Hepsini ac'; basliga sag tik: ayrica 'Yalniz beni acik birak'.
+- DROP'LAR: KAPALI SATIR: kapali karakterin yaninda son dropu ve ne zaman yazar ('son: Iron Bar · 3 dk once').
+  Kapaliyken o karaktere degerli esya duserse adi 10 sn altin renkte yanip soner; sen acana dek altin ve ★ kalir.
+- DROP'LAR: SIRALA: tablonun ustunde 'Adet' ve 'Birim deger' dugmeleri (ADET / BIRIM DEGER sutun basliklari da):
+  esyalar o degere gore coktan aza dizilir; secili dugmeye yeniden tik = azdan coga. Karakterlerin sirasi
+  degismez (sen en ustte), Coin satiri hep ustte. Secim saklanir. 'Coin satiri' dugmesi Coin satirlarini
+  gizler / gosterir.
+- DROP'LAR: ESYAYA GORE: 'Kisiye gore' ile 'Zaman akisi' arasinda: her esya bir satir (toplam adet, birim deger,
+  toplam), acinca kimin kac tane aldigi. Siralama, filtreler, arama ve 'Sadece ben' burada da gecer; acik /
+  kapali hali ayri saklanir. Esya satirina sag tik: duzenle / degerli / degersiz ve 'Yalniz bunu acik birak'.
 - OLAYLAR SEKMESI KALDIRILDI: tum olaylar Ana ekrandaki 'Canli olaylar' listesinde (kaydirilabilir; altta
   'Goruntuler klasoru' dugmesi).
 - GECMIS: ust yari 'Spot karsilastirmasi' (adi olmayan spotlar sayilmaz), alt yari 'Oturumlar'. Oturumlarda
