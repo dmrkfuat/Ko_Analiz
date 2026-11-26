@@ -2354,11 +2354,13 @@ class App(tk.Tk):
         for k, name in mini.PARTS:
             sub.add_command(label=("   " if k in hide else "✓ ") + name, command=lambda k=k: self._mini_part(k))
         m.add_cascade(label="Satırlar", menu=sub)
-        goal = int(self.cfg.get("mini_goal") or 0)
-        m.add_command(label="Hedefi değiştir… (şu an %s)" % core.fmt_coin(goal) if goal else "Hedef koy… (ör. 10m)",
+        goal = int(self.cfg.get("mini_goal_hour") or 0)
+        m.add_command(label="Saatlik hedefi değiştir… (şu an %s%s)" % (core.fmt_coin(goal or mini.GOAL_HOUR),
+                                                                    "" if goal else ", varsayılan"),
                       command=self._mini_goal_ask)
         if goal:
-            m.add_command(label="Hedefi kaldır", command=lambda: self._mini_goal_set(0))
+            m.add_command(label="Varsayılan saatlik hedefe dön (%s)" % core.fmt_coin(mini.GOAL_HOUR),
+                          command=lambda: self._mini_goal_set(0))
         try:
             m.tk_popup(e.x_root, e.y_root)
         finally:
@@ -2402,21 +2404,24 @@ class App(tk.Tk):
         self._mini_render(self.last_snap if self.worker else None)
 
     def _mini_goal_ask(self):
-        goal = int(self.cfg.get("mini_goal") or 0)
+        goal = int(self.cfg.get("mini_goal_hour") or 0) or mini.GOAL_HOUR
         while True:
-            t = simpledialog.askstring("KO Takip – Hedef", "Bu takipte ulaşmak istediğin kazanç (ör. 10m, 500k).\n"
-                                       "Mini ekranda saatin yanında yüzde ve kalan süre görünür. Boş bırakırsan kalkar.",
-                                       initialvalue=core.fmt_coin(goal) if goal else "", parent=self)
+            t = simpledialog.askstring("KO Takip – Saatlik hedef",
+                                       "Her saatte ulaşmak istediğin kazanç (ör. 2m, 1.5m, 800k).\n"
+                                       "Mini ekranda saatin yanında bu saatin yüzdesi ve saatin bitmesine kalan süre "
+                                       "görünür; her saat sıfırdan başlar.\nBoş bırakırsan varsayılan %s olur."
+                                       % core.fmt_coin(mini.GOAL_HOUR),
+                                       initialvalue=core.fmt_coin(goal), parent=self)
             if t is None:
                 return
             try:
                 self._mini_goal_set(int(itemdb.parse_price(t)))
                 return
             except ValueError:
-                messagebox.showwarning("KO Takip", "'%s' okunamadı. Örnek: 10m, 2.5m, 750k" % t, parent=self)
+                messagebox.showwarning("KO Takip", "'%s' okunamadı. Örnek: 2m, 1.5m, 800k" % t, parent=self)
 
     def _mini_goal_set(self, goal):
-        self.cfg["mini_goal"] = max(0, int(goal))
+        self.cfg["mini_goal_hour"] = max(0, int(goal))
         save_cfg_file(self.cfg)
         self._mini_render(self.last_snap if self.worker else None)
 
@@ -2458,7 +2463,7 @@ class App(tk.Tk):
                    "inv_enabled": self.cfg.get("inv_enabled"), "weight_enabled": self.cfg.get("weight_enabled"),
                    "pots_enabled": self.cfg.get("pots_enabled"), "valuable": self.itemdb.valuable,
                    "gold_enabled": self.cfg.get("gold_enabled"), "genie_enabled": self.cfg.get("genie_enabled"),
-                   "hide": mini.parse_hide(self.cfg.get("mini_hide")), "goal": int(self.cfg.get("mini_goal") or 0),
+                   "hide": mini.parse_hide(self.cfg.get("mini_hide")), "goal": int(self.cfg.get("mini_goal_hour") or 0),
                    "overlap": self._overlap_region(m.rect()) if src == "ekran" and m.winfo_ismapped() else None}
             m.render(mini.view(s if w else None, ctx), flash=self._flash)
         except tk.TclError:

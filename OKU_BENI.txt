@@ -46,8 +46,11 @@ KO TAKIP v4.8.0 - kullanim
   bir dahaki acilista da acar. Ekrandan okurken bir okuma bolgesinin ustune gelirse uyari satiri cikar (ekran
   okumasi saydam yazilari gormez; uyari yine de yerini degistirmen icin).
   Mini ekranda ayrica:
-  * Saatin yaninda HEDEF: sag tik -> 'Hedef koy...' (or. 10m). Bu takipteki kazancin yuzdesi ve bu hizla
-    kalan sure ('Hedef 10M · %42 · ~3 sa 20 dk'); ulasinca yesil ✓. 'Hedefi kaldir' ile gider.
+  * Saatin yaninda SAATLIK HEDEF: baska bir sey girmediysen her saat 2M. Takibin her saati (saat
+    gostergesine gore; duraklatma sayilmaz) sifirdan baslar: o saatte kazancin yuzdesi ve saatin bitmesine
+    kalan sure ('Hedef 2M · bu saat %60 · 53 dk kaldi'); ulasinca yesil ✓. Degistirmek icin sag tik ->
+    'Saatlik hedefi degistir...' (or. 1.5m); 'Varsayilan saatlik hedefe don' yine 2M yapar. Hic gormek
+    istemiyorsan 'Satirlar' menusunden 'Saatlik hedef'i kapat.
   * Kazancin altinda kucuk satir: NET kazanc (harcanan potlarin degeri dusulmus: 'net 1M 50K (pot −150K)';
     pot fiyati 'pots_price' ya da /fiyat ile girilmeli) ve SON 30 DK hizi, ortalamaya gore ↓ / ↑ yuzde
     (%25'ten fazla dususte sari: spot bosaldi / KS olabilir). Ilk yarim saatte 'son 30 dk: X dk sonra'.

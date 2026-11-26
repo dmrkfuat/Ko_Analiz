@@ -16,11 +16,12 @@ ROWS = ("Coin", "Altın", "Mob", "Parti", "Genie", "Envanter", "Pot", "Son drop"
 MAXLEN = 44                      # satır metni bundan uzunsa kısaltılır (yazı oyun ekranına fazla taşmasın)
 # 4.8: açılıp kapatılabilen parçalar (anahtar, menüdeki ad). Ayarda yalnız kapatılanlar tutulur ('mini_hide'),
 # böylece sonradan eklenen parçalar açık gelir.
-PARTS = (("hedef", "Hedef (saatin yanında)"), ("net", "Net kazanç (pot düşülmüş)"), ("son30", "Son 30 dk hızı"),
+PARTS = (("hedef", "Saatlik hedef (saatin yanında)"), ("net", "Net kazanç (pot düşülmüş)"), ("son30", "Son 30 dk hızı"),
          ("coin", "Coin"), ("altin", "Altın (envanterdeki gerçek değişim)"), ("mob", "Mob"), ("parti", "Parti"),
          ("genie", "Genie"), ("envanter", "Envanter (+ dolma süresi)"),
          ("pot", "Pot (bitiş süresi)"), ("drop", "Son drop"), ("drop3", "Son 3 drop (kapalıysa yalnız sonuncusu)"),
          ("vurgu", "Değerli dropta büyük yazı"))
+GOAL_HOUR = 2000000              # saatlik hedef: kullanıcı başka bir şey girmediyse her aktif saat 2M
 FLASH_SEC = 10                   # değerli drop büyük yazısı kaç sn kalır (sonra alttaki uyarı satırına iner)
 POT_SOON = 3600                  # ikinci pot satırı: o pot da bu kadar sn içinde bitecekse
 
@@ -64,7 +65,7 @@ def view(s, ctx):
     """s: Tracker.snapshot() (takip yoksa None). ctx: running, paused, active_sec, alarm ({time,t,text,kind,acked}|None),
     alarm_on (sorun sürüyor mu), alert_ttl (sn; geçmiş uyarı bundan sonra gösterilmez), flash, inv_enabled,
     weight_enabled, pots_enabled, gold_enabled, genie_enabled, valuable(label)->bool, overlap (bölge adı|None),
-    hide (kapatılan parça anahtarları, bkz. PARTS), goal (hedef kazanç; 0 = yok).
+    hide (kapatılan parça anahtarları, bkz. PARTS), goal (saatlik hedef; 0 = GOAL_HOUR).
     Dönüş: {state, pill, clock, goal: (metin, renk)|None, value, rate, sub: [(metin, renk)], big, big_hi,
     rows: [(başlık, metin, renk)], alert, alert_kind, warn}. Başlığı boş satır bir üstteki satırın devamıdır.
     Renkler anahtar adıdır (good, warn, bad, muted, fg, gold, blue, green); MiniOverlay gerçek renge çevirir."""
@@ -108,13 +109,16 @@ def view(s, ctx):
     hour = val * 3600.0 / act
     out["value"] = core.fmt_int(val)
     out["rate"] = "~%s / sa" % core.fmt_coin(hour) if act >= 120 and val else "—"
-    goal = int(ctx.get("goal") or 0)
-    if goal > 0 and "hedef" not in hide:                                    # 4.8: hedef (bu takipteki kazanç)
-        if val >= goal:
-            out["goal"] = ("Hedef %s ✓" % core.fmt_coin(goal), "good")
+    goal = int(ctx.get("goal") or 0) or GOAL_HOUR
+    if "hedef" not in hide:                     # 4.8: saatlik hedef; takibin her saati (saat göstergesine göre) sıfırdan
+        k = sec // 3600
+        vh = int(s.get("value_hour") or 0) if s.get("hour_k") == k else 0      # saat yeni döndüyse görüntü henüz eski
+        pct = 100.0 * vh / goal
+        left = " · %d dk kaldı" % -(-(3600 - sec % 3600) // 60)
+        if vh >= goal:
+            out["goal"] = ("Hedef %s · bu saat %%%d ✓%s" % (core.fmt_coin(goal), pct, left), "good")
         else:
-            eta = " · ~%s" % core.fmt_eta((goal - val) * 3600.0 / hour) if act >= 300 and hour > 0 else ""
-            out["goal"] = ("Hedef %s · %%%d%s" % (core.fmt_coin(goal), 100.0 * val / goal, eta), "gold")
+            out["goal"] = ("Hedef %s · bu saat %%%d%s" % (core.fmt_coin(goal), pct, left), "gold")
     if "net" not in hide:                                                   # 4.8: pot masrafı düşülmüş kazanç
         pot = int(s.get("pot_cost") or 0)
         if pot:

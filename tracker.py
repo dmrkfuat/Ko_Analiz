@@ -135,6 +135,7 @@ class Tracker(object):
             self._inv_hidden_since = None
             self._inv_hidden_logged = False
             self.gold = {"start": None, "now": None, "t": None}
+            self._hour = (None, None)                           # 4.8: saatlik hedef: (aktif saat no, o saatin başladığı an)
             self.drop_log = collections.deque(maxlen=30000)     # (zaman, kim, eşya)
             # 4.7: tur (town / satış arası). Arka planda her şey kalır; ekran yalnız 'tur_start'tan sonrasını gösterir.
             self.tur_start = time.time()
@@ -246,6 +247,16 @@ class Tracker(object):
         now = now or self.ended or time.time()
         p = self.paused_total + ((now - self._pause_t) if self.paused and self._pause_t else 0)
         return max(0, int(now - self.started - p))
+
+    def _hour_block(self):
+        """4.8: aktif sürenin şu anki saati (0, 1, 2…; duraklamalar sayılmaz) ve o saatin başladığı an.
+        Saat dönünce (anlık görüntü saniyede bir alınır) başlangıç o an kaydedilir."""
+        now = self.ended or time.time()
+        act = self.active_seconds(now)
+        k = act // 3600
+        if self._hour[0] != k:
+            self._hour = (k, now - (act - k * 3600))
+        return self._hour
 
     def _apply_manual(self):
         """Ayarlardaki 'Parti üyeleri' değiştiyse isim defterine işle."""
@@ -1642,6 +1653,8 @@ class Tracker(object):
                 "drops_30": sum(1 for d in self.drop_log if d[0] >= time.time() - 1800 and not self.itemdb.junk(d[2])),
                 "coins_30": sum(c for t, c in self.coin_log if t >= time.time() - 1800),          # 4.7: coin hızı kartı
                 "value_30": self._value_since(time.time() - 1800, main, prices),       # 4.8: mini ekran 'son 30 dk'
+                "hour_k": self._hour_block()[0],                                     # 4.8: mini ekran saatlik hedef
+                "value_hour": self._value_since(self._hour_block()[1], main, prices),
                 "hourly": self._hourly(prices),
                 "gold_start": self.gold["start"], "gold_now": self.gold["now"],
                 "gold_net": (self.gold["now"] - self.gold["start"]) if self.gold["start"] is not None else None,
