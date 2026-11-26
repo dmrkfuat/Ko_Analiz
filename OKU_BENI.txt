@@ -29,7 +29,12 @@ KO TAKIP v4.8.0 - kullanim
 - COIN VERMEYEN MOBDA SLOT: slot, o yerde mob kesildigi anlasilinca acilir. Eskiden bunu yalniz 'Picked up X
   Coins' satirlarindan anliyordu; coin vermeyen moblarda (or. seviyene gore cok dusuk mob, yalniz esya duser)
   slot hic algilanmiyor, Spot kutusu bos kaliyordu. Artik coin gelmezse senin aldigin esyalar sayilir (ayni anda
-  gelen esyalar tek mob). Kesilen mob sayaci yine coin satirindan sayilir (coin yoksa 0 kalir).
+  gelen esyalar tek mob).
+- COIN VERMEYEN MOBDA KESILEN MOB: mob sayaci her 'Picked up X Coins' satirini bir mob sayar; coin gelmeyince 0
+  kaliyordu. Artik son 60 sn'de coin gelmediyse senin aldigin esyalar sayilir (1,5 sn icinde gelenler tek mob).
+  Ana ekranda kartin altinda 'coin gelmiyor · drop'lardan tahmin' yazar; rapor ve Telegram'da 'drop'lardan
+  tahmin'. Hicbir sey dusurmeyen moblar sayilamaz: sayi gercekten az, drop oranlari gercekten sik gorunur.
+  Coin'li moblarda degisen bir sey yok.
 - OLAYLAR SEKMESI KALDIRILDI: tum olaylar Ana ekrandaki 'Canli olaylar' listesinde (kaydirilabilir; altta
   'Goruntuler klasoru' dugmesi).
 - GECMIS: ust yari 'Spot karsilastirmasi' (adi olmayan spotlar sayilmaz), alt yari 'Oturumlar'. Oturumlarda

@@ -153,6 +153,11 @@ class Tracker(object):
             # 4.2: mob sayacı (her 'Picked up X Coins' bir kesilen mob), takılma, kendi can / ağırlık / pot
             self.kills = 0
             self.hourly_kills = collections.Counter()
+            # 4.8: coin vermeyen moblarda mob sayısı senin aldığın eşyalardan tahmin edilir (aynı anda gelenler tek mob)
+            self.kills_drop = 0                                # bunlardan kaçı eşyadan tahmin
+            self._coin_kill_t = collections.deque(maxlen=500)  # coin satırlarının zamanı (tahminde: coin gelmiş mi)
+            self._loot_burst = collections.deque()             # karar bekleyen eşya grupları (başlangıç zamanı)
+            self._loot_last = 0.0
             self.mobs = collections.Counter()                  # 'X received N damage' satırlarındaki ad
             self._mob_t = 0.0
             self.last_gain_t = time.time()                     # son coin / drop zamanı
@@ -235,6 +240,8 @@ class Tracker(object):
                 self.last_gain_t += d                    # takılma sayacı duraklamada ilerlemesin
                 # KS: duraklama süresi 'normal mob hızını' düşürmesin
                 self.kill_times = collections.deque((t + d for t in self.kill_times), maxlen=self.kill_times.maxlen)
+                self._coin_kill_t = collections.deque((t + d for t in self._coin_kill_t), maxlen=self._coin_kill_t.maxlen)
+                self._loot_burst.clear()
                 self._pos_hist.clear()                   # slot: duraklamadaki konumlar sayılmasın
                 # duraklamadayken akan satırlar sayılmasın, parti geçmişi yeniden başlasın
                 self.log_reader.reset()
@@ -415,14 +422,18 @@ class Tracker(object):
                     self._genie(g[0], g[1], now)
             self._flush_pending(now)
 
-    def _add_item(self, nk, ik):
+    def _add_item(self, nk, ik, t=None):
         self.items[nk][ik] += 1
         self.version += 1
         self.last_gain_t = time.time()
         self._gain_back()
         is_me = nk in (MAIN, self.main_key)
         if is_me:
-            self.loot_times.append(time.time())     # 4.8: değersiz eşya da sayılır (slot algılama: burada mob kesiliyor)
+            t = t or time.time()                    # satırın okunduğu an ('Picked up' satırı 4 sn bekletilir)
+            self.loot_times.append(t)               # 4.8: değersiz eşya da sayılır (slot algılama: burada mob kesiliyor)
+            if t - self._loot_last > self.LOOT_GAP:
+                self._loot_burst.append(t)          # yeni grup: bir mob (coin gelmediyse sayılır)
+            self._loot_last = max(self._loot_last, t)
         who = self.main_display() if is_me else self.names.display(nk)
         label = self.itemsb.display(ik)
         if ik[0] == "v" and self.itemdb.junk(label):
@@ -449,6 +460,7 @@ class Tracker(object):
                 self.kills += 1
                 self.hourly_kills[h] += 1
                 self.kill_times.append(time.time())
+                self._coin_kill_t.append(time.time())
                 self.last_gain_t = time.time()
                 self._gain_back()
             if kind == "coin":
@@ -522,7 +534,26 @@ class Tracker(object):
             # partide her eşya '<kişi> got X' satırıyla sayılır; eşleşmeyen 'Picked up' satırını bana yazmak
             # hem çift saymaya hem yanlış kişiye yazmaya yol açıyordu. Sadece solo oyunda sayılır.
             if not self.party_known():
-                self._add_item(self.main_key or MAIN, ik)
+                self._add_item(self.main_key or MAIN, ik, _t)
+        self._loot_kills(now)
+
+    LOOT_GAP = 1.5            # 4.8: bu kadar saniye içinde gelen eşyalar aynı mobdan
+    LOOT_COIN_WIN = 60.0      # 4.8: son bu kadar saniyede coin satırı geldiyse eşyadan mob sayılmaz (coin'li mob)
+
+    def _loot_kills(self, now):
+        """4.8: coin vermeyen moblarda (ör. seviyene göre çok düşük mob) 'Picked up X Coins' satırı hiç gelmez, mob
+        sayacı 0 kalıyordu. Kendi aldığın eşyalar gruplanır (1,5 sn içinde gelenler tek mob); grubun çevresinde
+        (60 sn önce .. 4 sn sonra) coin satırı yoksa o grup bir kesilen mob sayılır. Hiç eşya düşürmeyen moblar
+        sayılamaz (tahmin eksik kalır). Coin'li moblarda değişen bir şey yok."""
+        while self._loot_burst and now - self._loot_burst[0] > 4.0:
+            t = self._loot_burst.popleft()
+            if any(t - self.LOOT_COIN_WIN <= c <= t + 4.0 for c in self._coin_kill_t):
+                continue
+            self.kills += 1
+            self.kills_drop += 1
+            self.hourly_kills[int((t - self.started) // 3600)] += 1
+            self.kill_times.append(t)
+            self.version += 1
 
     # --------------------------------------------------- envanter dolu
     def _inv_keywords(self):
@@ -1678,6 +1709,7 @@ class Tracker(object):
                 "gold_net": (self.gold["now"] - self.gold["start"]) if self.gold["start"] is not None else None,
                 # 4.2
                 "kills": self.kills, "mob": self.mobs.most_common(1)[0][0] if self.mobs else "",
+                "kills_drop": self.kills_drop,                         # 4.8: eşyadan tahmin edilen mob
                 "kills_hour": self._kills_recent(),
                 "last_gain": self.last_gain_t, "self": dict(self.self_st), "weight": self.weight,
                 "pots": dict(self.pots), "pots_t": self.pots_t,
@@ -1771,6 +1803,7 @@ class Tracker(object):
             "oyun_kare_hizi": s["dbg"].get("fps_game", {}),
             "log_okuma": {k: self.log_reader.stats.get(k) for k in ("rows", "pitch", "align_fail", "late", "skipped", "ocr")},
             "coin_satiri": self.coin_lines,
+            "droptan_tahmini_mob": self.kills_drop,               # 4.8: coin gelmeyen moblar (eşyadan)
             "kesik_coin_satiri": self.coin_cut,                    # 4.8
             "ocr": dict(core.OCR_STATS),                           # 4.8: tesseract / önbellek
             "baslangic": datetime.datetime.fromtimestamp(s["started"]).isoformat(timespec="seconds"),

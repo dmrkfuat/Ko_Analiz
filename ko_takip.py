@@ -2804,8 +2804,8 @@ class App(tk.Tk):
         L = []
         act = max(1, s.get("active_sec", 0))
         if s.get("kills"):
-            L.append("Kesilen mob: %d%s%s" % (s["kills"], " (saatte ~%d)" % round(s["kills"] * 3600.0 / act) if act >= 300 else "",
-                                             " · %s" % s["mob"] if s.get("mob") else ""))
+            L.append("Kesilen mob: %d%s%s%s" % (s["kills"], " (saatte ~%d)" % round(s["kills"] * 3600.0 / act) if act >= 300 else "",
+                                               " · %s" % s["mob"] if s.get("mob") else "", core.kills_drop_note(s)))
         me = s.get("self") or {}
         if me.get("hp"):
             hp = me["hp"]
@@ -2863,7 +2863,7 @@ class App(tk.Tk):
             if pl:
                 L.append(pl)
         if s.get("kills"):
-            L.append("Kesilen mob: %d%s" % (s["kills"], " · %s" % s["mob"] if s.get("mob") else ""))
+            L.append("Kesilen mob: %d%s%s" % (s["kills"], " · %s" % s["mob"] if s.get("mob") else "", core.kills_drop_note(s)))
         L.append("Drop: senin %d · parti %d" % (self._drops_total(s, True), self._drops_total(s)))
         _ev, summary = core._event_summary(s)
         L.append("Uyarılar: %s" % summary)
@@ -4069,11 +4069,15 @@ class App(tk.Tk):
         """4.2: mob, kendi can/mana, ağırlık, pot kartları."""
         act = max(1, s.get("active_sec", 0))
         k = s.get("kills", 0)
+        kd = s.get("kills_drop") or 0                   # 4.8: coin gelmeyen moblar eşyadan tahmin
+        sub = "" if self.chip_kill.sub is not None else None
+        if kd:
+            sub = "coin gelmiyor · drop'lardan tahmin" if kd >= k else "drop'lardan tahmin: %d" % kd
         if k:
             self.chip_kill.set("%d%s%s" % (k, "  ·  ~%d/sa" % round(k * 3600.0 / act) if act >= 300 else "",
-                                           "  ·  %s" % s["mob"] if s.get("mob") else ""), GREEN)
+                                           "  ·  %s" % s["mob"] if s.get("mob") else ""), GREEN, sub=sub)
         else:
-            self.chip_kill.set("—" if self.worker else "—", MUTED)
+            self.chip_kill.set("—" if self.worker else "—", MUTED, sub=sub)
         me = s.get("self") or {}
         if not self.cfg.get("self_enabled"):
             self.chip_self.set("izlenmiyor", MUTED)

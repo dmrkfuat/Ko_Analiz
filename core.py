@@ -1289,6 +1289,14 @@ def rate_text(n):
     return "her ~%d mobda 1" % round(n) if n >= 1.5 else ("her mobda ~%.1f" % (1.0 / n) if n > 0 else "")
 
 
+def kills_drop_note(s):
+    """4.8: ' · drop'lardan tahmin' (mobların hepsi / bir kısmı coin gelmediği için eşyadan sayıldıysa)."""
+    kd, k = s.get("kills_drop") or 0, s.get("kills") or 0
+    if not kd:
+        return ""
+    return " · drop'lardan tahmin" if kd >= k else " · drop'lardan tahmin: %s" % fmt_int(kd)
+
+
 def kills_line(s, dur):
     """'Kesilen mob (tahmini): 412 · saatte ~290 · Uruk Tron' (veri yoksa None)."""
     k = s.get("kills") or 0
@@ -1299,7 +1307,7 @@ def kills_line(s, dur):
         t += " · saatte ~%d" % round(k * 3600.0 / dur)
     if s.get("mob"):
         t += " · %s" % s["mob"]
-    return t
+    return t + kills_drop_note(s)
 
 
 def cost_lines(used, prices, value, dur, cost=None, title="💸 Masraf"):
@@ -1421,6 +1429,10 @@ def _notes(s):
     if s.get("kills"):
         notes.append("Kesilen mob tahminidir: her 'Picked up X Coins' satırı bir mob sayılır (okunamayan coin satırları"
                      " dahil); coin bırakmayan moblar ve kaçan satırlar sayılmaz.")
+    if s.get("kills_drop"):
+        notes.append("Coin gelmeyen moblarda (ör. seviyene göre çok düşük mob) mob sayısı senin aldığın eşyalardan"
+                     " tahmin edildi: aynı anda gelen eşyalar tek mob sayılır, hiçbir şey düşürmeyen moblar sayılamaz."
+                     " Bu yüzden drop oranları olduğundan sık görünür.")
     if s.get("value_total"):
         notes.append("Tahmini kazanç = coin + (eşya adedi × Eşyalar sekmesindeki fiyat).")
     if s["coin_bad"]:
