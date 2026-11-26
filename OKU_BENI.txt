@@ -12,6 +12,10 @@ KO TAKIP v4.8.0 - kullanim
   takipte 15 dk'dan kisa slot parcasi yanindaki slota katilir (coin / esya kaybolmaz).
 - SEKMELER TAM EKRAN: Drop'lar / Esyalar / Gecmis / Analiz / Ayarlar'a tiklayinca kartlar gizlenir,
   sekme tum alani kullanir. Ana ekrana 'Ana ekran' sekmesiyle donulur. Drop'lar'daki ozet kartlari kuculdu.
+- DROP'LAR: HEPSINI KAPAT / AC: tablonun 'KARAKTER / DROP' basligina tek tik: acik karakter varsa hepsi kapanir
+  (yalniz adlar kalir), hepsi kapaliysa hepsi acilir. Basliktaki ok neyin olacagini gosterir (asagi = kapat,
+  saga = ac). Hepsi kapaliyken partiye yeni gelen karakter de kapali eklenir. Tek tek acmak yine adin
+  yanindaki oktan.
 - OLAYLAR SEKMESI KALDIRILDI: tum olaylar Ana ekrandaki 'Canli olaylar' listesinde (kaydirilabilir; altta
   'Goruntuler klasoru' dugmesi).
 - GECMIS: ust yari 'Spot karsilastirmasi' (adi olmayan spotlar sayilmaz), alt yari 'Oturumlar'. Oturumlarda

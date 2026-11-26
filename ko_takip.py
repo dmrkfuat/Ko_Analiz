@@ -743,9 +743,16 @@ class App(tk.Tk):
             t.tag_configure("val", foreground=GOLD)
             t.tag_configure("coin", foreground=GOLD)
             t.bind("<<TreeviewSelect>>", self._drop_selected)
-            t.bind("<Double-Button-1>", lambda e: self._drop_action("add"))
+            t.bind("<Double-Button-1>", lambda e, t=t: t.identify_region(e.x, e.y) != "heading" and self._drop_action("add"))
             t.bind("<Button-3>", self._drop_menu)
         self._tree_rows = {}
+        # 4.8: 'Karakter / Drop' başlığına tek tık: açık karakter varsa hepsi kapanır, yoksa hepsi açılır.
+        # Hepsi kapalıyken partiye yeni gelen karakter de kapalı eklenir.
+        self._tree_default_open = True
+        self.tree.heading("#0", command=self._tree_toggle_all)
+        for ev in ("<<TreeviewOpen>>", "<<TreeviewClose>>"):
+            self.tree.bind(ev, lambda e: self.after_idle(self._tree_head), add="+")
+        self._tree_head()
         bar = tk.Frame(main, bg=ui.PANEL2)
         bar.pack(fill="x")
         self.lbl_drop_sel = tk.Label(bar, text="ⓘ  Bir eşya seç → listeye ekle / değersiz yap.  '?' = tanınmayan ad",
@@ -760,6 +767,22 @@ class App(tk.Tk):
 
     def _dtree(self):
         return self.ttree if self.drop_view.get() == "time" else self.tree
+
+    def _tree_any_open(self):
+        t = self.tree
+        kids = t.get_children()
+        return any(t.item(i, "open") for i in kids) if kids else self._tree_default_open
+
+    def _tree_head(self):
+        """4.8: başlıktaki ok: ▼ = tıkla, hepsini kapat; ▶ = tıkla, hepsini aç."""
+        self.tree.heading("#0", text=("▼  " if self._tree_any_open() else "▶  ") + "KARAKTER / DROP")
+
+    def _tree_toggle_all(self):
+        op = not self._tree_any_open()
+        self._tree_default_open = op
+        for i in self.tree.get_children():
+            self.tree.item(i, open=op)
+        self._tree_head()
 
     def _switch_view(self):
         if self.drop_view.get() == "time":
@@ -4005,7 +4028,7 @@ class App(tk.Tk):
                 continue
             node = t.insert("", "end", text=name, values=("%d eşya" % total if total else "", "",
                                                          core.fmt_coin(value) if value else "", ""),
-                            open=opened.get(name, True), tags=("char",))
+                            open=opened.get(name, self._tree_default_open), tags=("char",))
             for i, (label, val, unk, v) in enumerate(rows):
                 kind = "coin" if label == "Coin" else self._kind(label, s)
                 tags = {"unknown": ("unk",), "valuable": ("val",), "coin": ("coin",)}.get(kind, ())
@@ -4020,6 +4043,7 @@ class App(tk.Tk):
                     if label == sel_label:
                         t.selection_set(iid)
         t.yview_moveto(y)
+        self._tree_head()
         tt = self.ttree
         tt.delete(*tt.get_children())
         for n, (ts, who, label) in enumerate(reversed(s.get("drops") or [])):
