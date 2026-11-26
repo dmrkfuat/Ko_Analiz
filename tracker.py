@@ -177,6 +177,7 @@ class Tracker(object):
             self._near_pending = []                            # uyarı arası beklenirken gelen yabancılar
             self._near_last = 0.0                              # son yabancı uyarısının zamanı
             self.kill_times = collections.deque(maxlen=30000)  # KS / slot: kesilen her mobun zamanı
+            self.loot_times = collections.deque(maxlen=30000)  # 4.8: kendi aldığın eşyaların zamanı (slot: coin vermeyen mob)
             self.coin_log = collections.deque(maxlen=30000)    # 4.4: (zaman, coin) — slot bazlı kazanç
             # 4.5: partide coin ortak — senin aldığın her coini her üye de alır
             self.coins_shared = 0                              # partideyken aldığın coin (her üyeye de yazılır)
@@ -420,6 +421,8 @@ class Tracker(object):
         self.last_gain_t = time.time()
         self._gain_back()
         is_me = nk in (MAIN, self.main_key)
+        if is_me:
+            self.loot_times.append(time.time())     # 4.8: değersiz eşya da sayılır (slot algılama: burada mob kesiliyor)
         who = self.main_display() if is_me else self.names.display(nk)
         label = self.itemsb.display(ik)
         if ik[0] == "v" and self.itemdb.junk(label):
@@ -1153,6 +1156,21 @@ class Tracker(object):
         self.slots_dirty = True
         return name
 
+    def _farm_events(self, a, b):
+        """4.8: [a, b] aralığında kesilen mob sayısı (slot algılama için). Coin satırı her mob için gelir; coin
+        vermeyen moblarda (ör. seviyesi çok düşük mob) coin satırı hiç gelmez, o zaman kendi aldığın eşyalar sayılır
+        (1,5 sn içinde gelenler tek mob). Eskiden yalnız coin sayıldığı için bu yerler hiç slot olmuyordu."""
+        kills = sum(1 for t in self.kill_times if a <= t <= b)
+        loot, nxt = 0, None
+        for t in reversed(self.loot_times):
+            if t < a:
+                break
+            if t <= b and (nxt is None or nxt - t > 1.5):
+                loot += 1
+            if t <= b:
+                nxt = t
+        return max(kills, loot)
+
     def _update_slot(self, now):
         """Son 3 dk'da hep aynı yerdeysen (yarıçap içinde) ve mob kestiysen burası bir slottur. Kasabaya gidiş
         gibi mob kesilmeyen yerler slot sayılmaz; o süre mevcut slotta kalır."""
@@ -1173,7 +1191,7 @@ class Tracker(object):
             return                                            # yürüyor / yer değiştiriyor
         # yalnızca BU YERE vardıktan sonra kesilen moblar (kasabaya gelmeden önceki kesimler kasabayı slot yapmasın)
         arrived = next((p[0] for p in pts if p[1] == zone and abs(p[2] - mx) + abs(p[3] - my) <= R), now)
-        if sum(1 for t in self.kill_times if arrived <= t <= now) < (2 if self.slot is None else 3):
+        if self._farm_events(arrived, now) < (2 if self.slot is None else 3):
             return                                            # burada mob kesilmiyor (kasaba, bekleme)
         name = self._slot_name_for(zone, mx, my)
         if name is None:

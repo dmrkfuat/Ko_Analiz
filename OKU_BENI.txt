@@ -26,6 +26,10 @@ KO TAKIP v4.8.0 - kullanim
 - DROP'LAR: ESYAYA GORE: 'Kisiye gore' ile 'Zaman akisi' arasinda: her esya bir satir (toplam adet, birim deger,
   toplam), acinca kimin kac tane aldigi. Siralama, filtreler, arama ve 'Sadece ben' burada da gecer; acik /
   kapali hali ayri saklanir. Esya satirina sag tik: duzenle / degerli / degersiz ve 'Yalniz bunu acik birak'.
+- COIN VERMEYEN MOBDA SLOT: slot, o yerde mob kesildigi anlasilinca acilir. Eskiden bunu yalniz 'Picked up X
+  Coins' satirlarindan anliyordu; coin vermeyen moblarda (or. seviyene gore cok dusuk mob, yalniz esya duser)
+  slot hic algilanmiyor, Spot kutusu bos kaliyordu. Artik coin gelmezse senin aldigin esyalar sayilir (ayni anda
+  gelen esyalar tek mob). Kesilen mob sayaci yine coin satirindan sayilir (coin yoksa 0 kalir).
 - OLAYLAR SEKMESI KALDIRILDI: tum olaylar Ana ekrandaki 'Canli olaylar' listesinde (kaydirilabilir; altta
   'Goruntuler klasoru' dugmesi).
 - GECMIS: ust yari 'Spot karsilastirmasi' (adi olmayan spotlar sayilmaz), alt yari 'Oturumlar'. Oturumlarda
