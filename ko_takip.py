@@ -32,6 +32,7 @@ try:
     import ko_fiyat_pr
     import ko_piyasa
     import analiz
+    import metinler                      # Telegram / özet metinleri
     import mini                          # 4.8: mini bilgi ekranı
 except Exception:                                    # pragma: no cover - kurulum eksikse
     _tb = traceback.format_exc()
@@ -44,8 +45,9 @@ except Exception:                                    # pragma: no cover - kurulu
 
 # ------------------------------------------------------------------ eski adlar
 # Testler ve eski betikler yolları / yardımcıları ko_takip.X = ... ile değiştirir (ör. HISTORY_PATH, time, grab_game).
-# Kod bölündükten sonra da aynı etkiyi görsün diye değişiklik, aynı adı kullanan alt modüllere de yazılır.
-_ALT_MODULLER = [ortam]
+# Kod bölündükten sonra da aynı etkiyi görsün diye değişiklik, eskiden bu dosyada olan kodun taşındığı modüllere
+# (yalnız onlara: core / tracker gibi kendi adları olan modüllere değil) de yazılır.
+_ALT_MODULLER = [ortam, metinler]
 
 
 class _EskiAdlar(types.ModuleType):
@@ -2820,217 +2822,35 @@ class App(tk.Tk):
         w = self.worker
         if not w:
             return "KO Takip açık, takip ÇALIŞMIYOR."
-        s = w.tracker.snapshot()
-        st = s["state"]
-        L = ["KO Takip · %s%s" % (core._hms(s.get("active_sec", 0)), " · DURAKLATILDI" if s.get("paused") else "")]
-        if self.cfg.get("spot"):
-            L.append("Spot: %s%s" % (self.cfg["spot"], " (%s %d, %d)" % s["pos"] if s.get("pos") else ""))
-        L.append("Bağlantı: %s" % ("OYUN KAPALI" if st.get("game") else ("KOPTU ❌" if st["dc"] else "bağlı ✅")))
-        L.append("Karakter: %s%s" % (s["main"], " — ÖLDÜ ❌" if st["dead"] else " ✅"))
-        if s.get("solo"):
-            L.append("Parti: solo")
-        elif s["party_now"] is not None:
-            L.append("Parti: %d%s kişi%s" % (s["party_now"], "/%d" % s["ref"] if s["ref"] else "", " ⚠" if st["party_low"] else ""))
-        inv = s.get("inv") or {}
-        if inv.get("visible"):
-            L.append("Envanter: %d / %d dolu%s" % (inv["used"], inv["total"], " ⚠" if st.get("inv") else ""))
-        g = s.get("my_genie")
-        if g and g.get("running") is not None:
-            L.append("Genie: %s" % ("açık" if g["running"] else "KAPALI ⚠"))
-        net = s.get("gold_net")
-        L.append("Coin: %s%s" % (core.fmt_coin(s["coins"]), " · altın net %s%s" % ("+" if net >= 0 else "−", core.fmt_coin(abs(net)))
-                                  if net is not None else ""))
-        if s.get("gold_start") is not None:
-            L.append("Altın: başlangıç %s → şimdi %s" % (core.fmt_int(s["gold_start"]), core.fmt_int(s["gold_now"])))
-        act = max(1, s.get("active_sec", 0))
-        L.append("Tahmini kazancın: %s%s" % (core.fmt_coin(s["value_me"]),
-                                              " (saatte ~%s)" % core.fmt_coin(s["value_me"] * 3600.0 / act) if act >= 300 else ""))
-        rows = self._own_block(s)                       # 4.8: partide bulunmuş diğer hesaplar (bu takipte)
-        for n, c, d, v in rows:
-            L.append("👤 %s: coin %s · drop %d · tahmini %s" % (n, core.fmt_coin(c), d, core.fmt_coin(v)))
-        if rows:
-            L.append("🧮 Hesapların toplamı: tahmini %s" % core.fmt_coin(s["value_me"] + sum(r[3] for r in rows)))
-        tn = s.get("tur_now") or {}
-        if s.get("turs"):                                          # 4.7
-            L.append("Bu tur (%d): %d dk · %d drop · tahmini %s" % (s.get("tur_n", 1), (time.time() - tn.get("start", time.time())) // 60,
-                                                                 tn.get("drops", 0), core.fmt_coin(tn.get("value", 0))))
-        cl = core.cost_lines(s.get("pots_used"), s.get("pot_prices"), s["value_me"], act, s.get("pot_cost") or None)
-        if cl:                                          # 4.6.6: masraf dökümü
-            L += cl
-        else:
-            pl = core.pot_line(s, act)
-            if pl:
-                L.append(pl)
-        L += self._extra_lines(s)
-        if s.get("nearby"):
-            L.append("Yakında: %d kişi%s" % (len(s["nearby"]), " · yabancı: " + ", ".join(s["strangers"])
-                                             if s.get("strangers") else ""))
-        if s["active"]:
-            L.append("AKTİF UYARI: " + ", ".join(s["active"]))
-        return "\n".join(L)
+        return metinler.status_text(self.cfg, w.tracker.snapshot())
 
     # ------------------------------------------------- 4.2: Telegram ekleri
-    @staticmethod
-    def _extra_lines(s):
-        """Mob, kendi can/mana, ağırlık, pot, son kazanç satırları (Telegram /durum ve özetler)."""
-        L = []
-        act = max(1, s.get("active_sec", 0))
-        if s.get("kills"):
-            L.append("Kesilen mob: %d%s%s%s" % (s["kills"], " (saatte ~%d)" % round(s["kills"] * 3600.0 / act) if act >= 300 else "",
-                                               " · %s" % s["mob"] if s.get("mob") else "", core.kills_drop_note(s)))
-        me = s.get("self") or {}
-        if me.get("hp"):
-            hp = me["hp"]
-            t = "Canın: %%%d (%d/%d)" % (100.0 * hp[0] / hp[1], hp[0], hp[1])
-            if me.get("mp"):
-                t += " · mana %%%d" % (100.0 * me["mp"][0] / me["mp"][1])
-            L.append(t)
-        if s.get("weight"):
-            we = s.get("weight_eta")
-            L.append("Ağırlık: %%%d (%s/%s)%s" % (100.0 * s["weight"][0] / s["weight"][1], s["weight"][0], s["weight"][1],
-                                                 " · ~%s içinde dolar" % core.fmt_eta(we[1]) if we and we[1] > 0 else ""))
-        ie = s.get("inv_eta")
-        if ie and ie[1] > 0:
-            L.append("Envanter: ~%s içinde dolar" % core.fmt_eta(ie[1]))
-        p = s.get("pots") or {}
-        if any(v is not None for v in p.values()):
-            L.append("Potlar:")
-            pe = s.get("pots_eta") or {}
-            pu = s.get("pots_used") or {}
-            L += ["   %s: %s%s%s" % (k, v if v is not None else "?",
-                                     " (~%s yeter)" % core.fmt_eta(pe[k][1]) if pe.get(k) else "",
-                                     " · %d harcandı" % pu[k] if pu.get(k) else "") for k, v in p.items()]
-        if s.get("last_gain"):
-            ago = int(time.time() - s["last_gain"])
-            L.append("Son kazanç: %s önce" % ("%d dk" % (ago // 60) if ago >= 60 else "%d sn" % ago))
-        return L
+    _extra_lines = staticmethod(metinler.extra_lines)
 
-    @staticmethod
-    def _pots_text(s):
-        """'1920 MP 323 · 720 HP 8 · 480 MP 155' (okunmamış pot '?')."""
-        p = s.get("pots") or {}
-        if not any(v is not None for v in p.values()):
-            return ""
-        return "  ·  ".join("%s %s" % (k, v if v is not None else "?") for k, v in p.items())
+    _pots_text = staticmethod(metinler.pots_text)
 
-    @staticmethod
-    def _drops_total(s, main_only=False):
-        return sum(sum(c.values()) for who, c in s["items"].items() if not main_only or who == s["main"])
+    _drops_total = staticmethod(metinler.drops_total)
 
     def _session_text(self, s):
         """Oturumun tamamı: süre, altın net, coin, kazanç, mob, drop, uyarılar."""
-        act = max(1, s.get("active_sec", 0))
-        L = ["Süre: %s%s" % (core._hms(act), " · %s" % self.cfg["spot"] if self.cfg.get("spot") else "")]
-        rows = self._own_block(s)                       # 4.8: partide bulunmuş diğer hesaplar
-        if rows:
-            L.append("👤 %s" % s["main"])
-        net = s.get("gold_net")
-        if net is not None:
-            L.append("Altın: %s → %s" % (core.fmt_int(s["gold_start"]), core.fmt_int(s["gold_now"])))
-            L.append("Altın net: %s%s (saatte ~%s)" % ("+" if net >= 0 else "−", core.fmt_coin(abs(net)),
-                                                       core.fmt_coin(abs(net) * 3600.0 / act)))
-        L.append("Coin: %s · tahmini kazancın %s" % (core.fmt_coin(s["coins"]), core.fmt_coin(s["value_me"])))
-        cl = core.cost_lines(s.get("pots_used"), s.get("pot_prices"), s["value_me"], act, s.get("pot_cost") or None)
-        if cl:                                          # 4.6.6: masraf dökümü
-            L += cl
-        else:
-            pl = core.pot_line(s, act)
-            if pl:
-                L.append(pl)
-        if s.get("kills"):
-            L.append("Kesilen mob: %d%s%s" % (s["kills"], " · %s" % s["mob"] if s.get("mob") else "", core.kills_drop_note(s)))
-        L.append("Drop: senin %d · parti %d" % (self._drops_total(s, True), self._drops_total(s)))
-        if rows:
-            L += self._own_lines(rows, s["value_me"], s.get("pot_cost") or 0)
-        _ev, summary = core._event_summary(s)
-        L.append("Uyarılar: %s" % summary)
-        return "\n".join(L)
+        return metinler.session_text(self.cfg, s)
 
     def _own_chars(self, s):
-        """4.8: 'Diğer hesaplarım' ayarındaki adlardan bu takipte görünenler (kendin hariç), ayardaki sırayla.
-        Partide olup olmadığına çağıran bakar."""
-        want = [x.strip() for x in str(self.cfg.get("own_chars", "") or "").split(",") if x.strip()]
-        names = list((s.get("value") or {}).keys()) + [n for n in s["items"] if n not in (s.get("value") or {})]
-        out = []
-        for w in want:
-            n = next((n for n in names if n.casefold() == w.casefold()), None)
-            if n and n != s["main"] and n not in out:
-                out.append(n)
-        return out
+        return metinler.own_chars(self.cfg, s)
 
-    @staticmethod
-    def _own_now(s, n):
-        """4.8: diğer hesabın bu takipteki toplamı: coin payı, drop, tahmini kazanç (coin + eşya değeri)."""
-        return {"coins": (s.get("coins_member") or {}).get(n, 0), "drops": sum(s["items"].get(n, {}).values()),
-                "value": (s.get("value") or {}).get(n, 0)}
+    _own_now = staticmethod(metinler.own_now)
 
-    @staticmethod
-    def _own_lines(rows, my_value, my_cost):
-        """4.8: rows: [(ad, coin, drop, kazanç)] -> '👤 Ad' blokları ve hesapların toplamı."""
-        L, tot = [], my_value
-        for n, c, d, v in rows:
-            tot += v
-            L.append("👤 %s" % n)
-            L.append("Coin: +%s · drop: %d" % (core.fmt_coin(c), d))
-            L.append("Tahmini kazanç: +%s" % core.fmt_coin(v))
-        L.append("🧮 Hesapların toplamı: tahmini kazanç +%s%s" % (
-            core.fmt_coin(tot), " · masraf sonrası %s" % core.fmt_coin(tot - my_cost) if my_cost else ""))
-        return L
+    _own_lines = staticmethod(metinler.own_lines)
 
     def _own_block(self, s):
-        """4.8: bu takipte partide bulunmuş (coin payı ya da drop'u olan) diğer hesaplar: [(ad, coin, drop, kazanç)]."""
-        rows = []
-        for n in self._own_chars(s):
-            o = self._own_now(s, n)
-            if o["coins"] or o["drops"]:
-                rows.append((n, o["coins"], o["drops"], o["value"]))
-        return rows
+        return metinler.own_block(self.cfg, s)
 
     def _summary_text(self, s, reset=True):
-        """Son özetten bu yana olanlar (saatlik özet ve /ozet). 4.8: 'Diğer hesaplarım' varsa her biri ayrı blokta
-        (coin payı, drop, tahmini kazanç) ve hesapların toplamı."""
-        now = time.time()
-        own = self._own_chars(s)
-        cur = {"t": now, "coins": s["coins"], "gold": s.get("gold_net"), "kills": s.get("kills", 0),
-               "drops": self._drops_total(s, True), "pdrops": self._drops_total(s), "alarms": sum(
-                   1 for e in s["events"] if len(e) > 3 and e[3] == "alarm"),
-               "value": s.get("value_me", 0), "cost": s.get("pot_cost", 0) or 0, "used": dict(s.get("pots_used") or {}),
-               "own": {n: self._own_now(s, n) for n in own}}
-        b = self._sum_base or {"t": self.started_at or now, "coins": 0, "gold": 0 if cur["gold"] is not None else None,
-                               "kills": 0, "drops": 0, "pdrops": 0, "alarms": 0, "value": 0, "cost": 0, "used": {}}
-        mins = max(1, int(round((now - b["t"]) / 60.0)))
-        L = ["📊 Son %s özeti%s" % ("%d dk" % mins if mins < 120 else "%.1f saat" % (mins / 60.0),
-                                    " · " + self.cfg["spot"] if self.cfg.get("spot") else "")]
-        # 4.8: yalnız partide olan diğer hesaplar: şu an partide görünüyor ya da bu aralıkta coin / drop aldı
-        party = set(s.get("party_names") or [])
-        rows = []
-        for n in own:
-            c, o = cur["own"][n], (b.get("own") or {}).get(n) or {"coins": 0, "drops": 0, "value": 0}
-            dc, dd, dvn = c["coins"] - o["coins"], c["drops"] - o["drops"], c["value"] - o["value"]
-            if n in party or dc or dd:
-                rows.append((n, dc, dd, dvn))
-        if rows:
-            L.append("👤 %s" % s["main"])
-        if cur["gold"] is not None and b["gold"] is not None:
-            d = cur["gold"] - b["gold"]
-            L.append("Altın net: %s%s" % ("+" if d >= 0 else "−", core.fmt_coin(abs(d))))
-        L.append("Coin: +%s · mob: %d" % (core.fmt_coin(cur["coins"] - b["coins"]), cur["kills"] - b["kills"]))
-        L.append("Drop: senin %d · parti %d" % (cur["drops"] - b["drops"], cur["pdrops"] - b["pdrops"]))
-        # 4.6.6: bu aralıktaki kazanç, masraf dökümü ve net
-        dv = cur["value"] - b.get("value", 0)
-        L.append("Tahmini kazanç: +%s" % core.fmt_coin(dv))
-        du = {k: n - (b.get("used") or {}).get(k, 0) for k, n in cur["used"].items()}
-        L += core.cost_lines(du, s.get("pot_prices"), dv, (now - b["t"]), (cur["cost"] - b.get("cost", 0)) or None)
-        if rows:
-            L += self._own_lines(rows, dv, cur["cost"] - b.get("cost", 0))
-        na = cur["alarms"] - b["alarms"]
-        L.append("Yeni uyarı: %s" % ("%d" % na if na else "yok"))
-        if s["active"]:
-            L.append("⚠ Şu an süren: %s" % ", ".join(s["active"]))
-        L.append("Toplam süre: %s" % core._hms(s.get("active_sec", 0)))
+        """Son özetten bu yana olanlar (saatlik özet ve /ozet); reset=True: sonraki özet bundan sonrasını yazar."""
+        text, cur = metinler.summary_text(self.cfg, s, self._sum_base, self.started_at)
         if reset:
             self._sum_base = cur
-        return "\n".join(L)
+        return text
 
     # ---------------------------------------------- 4.8: değerli eşyalar · canlı
     def _valuable_rates(self, mob):
@@ -3042,56 +2862,7 @@ class App(tk.Tk):
         return self._vrate_cache[1]
 
     def _valuable_lines(self, s, limit=8):
-        """Değerli işaretli eşyalar: bu oturum, son drop'tan beri kaç mob, geçmişe göre kaç mobda bir, değeri."""
-        live = (s or {}).get("valuable_live") or {}
-        if not live:
-            return ["Değerli işaretli eşya yok (Eşyalar sekmesinde 'Değerli' işaretle)."]
-        mob = s.get("mob") or ""
-        rates = self._valuable_rates(mob)
-        info = self.market.info() if self.market else {}
-        esya = info.get("_esya") or {}
-        now = time.time()
-        rows = []
-        for name, d in live.items():
-            kills, n = rates.get(name, (0, 0))
-            price = (s.get("item_market") or {}).get(name) or self.itemdb.price(name)
-            m = esya.get(name.lower()) or {}
-            src = ""
-            if (s.get("item_market") or {}).get(name) and m.get("t"):
-                src = " (%s · %s)" % ("elle" if m.get("elle") else "pazar",
-                                      datetime.datetime.fromtimestamp(m["t"]).strftime("%d.%m %H:%M"))
-            head = "💎 %s%s" % (name, " — %s%s" % (core.fmt_coin(price), src) if price else "")
-            if d["n"]:
-                who = ", ".join("%s%s" % (k, " ×%d" % v if v > 1 else "") for k, v in d["who"].items())
-                ago = int((now - d["last_t"]) // 60)
-                l2 = "   bu oturum %d (%s) · son: %s, %d dk önce · o zamandan beri %d mob" % (
-                    d["n"], who, d["last_who"], ago, d["kills_since"])
-            else:
-                l2 = "   bu oturum yok · %d mobdur düşmedi" % d["kills_since"]
-            if n:
-                every = kills / float(n)
-                l3 = "   geçmiş%s: %d kez / %d mob → her ~%d mobda 1 · şu an %%%d yolunda" % (
-                    " (%s)" % mob if mob else "", n, kills, round(every), min(999, round(100.0 * d["kills_since"] / every)))
-            elif kills:
-                l3 = "   geçmiş%s: %d mobda hiç düşmedi" % (" (%s)" % mob if mob else "", kills)
-            else:
-                l3 = ""
-            rows.append(((0 if d["n"] else 1 if n else 2), -(d["last_t"] or 0), (kills / float(n)) if n else 1e12,
-                         [head, l2] + ([l3] if l3 else [])))
-        rows.sort(key=lambda r: r[:3])
-        out = []
-        shown = [r for r in rows if r[0] < 2][:limit]
-        for r in shown:
-            out += r[3]
-        rest = len(rows) - len(shown)
-        if rest:
-            out.append("+%d değerli eşya bu oturumda düşmedi, geçmişte de bu mobda görülmedi" % rest)
-        b = self.market.blocked() if self.market else None
-        if b:
-            out.append("Not: pazar sitesi (enucuzgb) şu an otomatik erişimi engelliyor (%s); fiyatlar son başarılı "
-                       "çekimden. Seyrek denenir: sonraki deneme ~%s." % (
-                           b.get("why", "engel"), datetime.datetime.fromtimestamp(b["next"]).strftime("%d.%m %H:%M")))
-        return out
+        return metinler.valuable_lines(s, self._valuable_rates, self.itemdb, self.market, limit)
 
     def _render_valuable(self, s, force=False):
         if not hasattr(self, "lbl_valuable") or (not force and time.time() - self._valuable_t < 2.0):
@@ -3314,21 +3085,16 @@ class App(tk.Tk):
 
     def _period_text(self, kind, day, photo=False, silent=False):
         """kind='gun': o gün; 'hafta': day'den başlayan 7 gün. photo=True: grafiği de gönder."""
-        if kind == "gun":
-            t0, t1 = analiz.day_bounds(day)
-            title = "📅 Günlük özet · %s %s" % (day.strftime("%d.%m.%Y"), analiz.DAYS[day.weekday()])
-        else:
-            t0, t1 = analiz.week_bounds(day)
-            end = day + datetime.timedelta(days=6)
-            title = "📈 Haftalık özet · %s – %s" % (day.strftime("%d.%m"), end.strftime("%d.%m.%Y"))
+        t0, t1 = analiz.day_bounds(day) if kind == "gun" else analiz.week_bounds(day)
+        title = metinler.period_title(kind, day)
         ses = self._all_sessions()
         d = analiz.period_summary(ses, t0, t1, "Ben", self._an_price)
         # 4.8: 'Diğer hesaplarım' (o dönemde partide bulunmuşsa)
         own = [(n, analiz.own_period(ses, t0, t1, n, self._an_price))
-               for n in [x.strip() for x in str(self.cfg.get("own_chars", "") or "").split(",") if x.strip()]]
+               for n in metinler.own_names(self.cfg)]
         mains = [s.get("main") for s in ses if t0 <= s.get("start", 0) < t1 and s.get("main")]
         own = [(n, o) for n, o in own if not any(n.casefold() == str(m).casefold() for m in mains)]
-        text = analiz.summary_text(d, title, own, mains[-1] if mains else self.cfg.get("main_name", ""))
+        text = metinler.period_text(d, title, own, mains[-1] if mains else self.cfg.get("main_name", ""))
         if photo and d["n"]:
             path = analiz.week_chart(os.path.join(REPORT_DIR, "haftalik_%s.png" % day.strftime("%Y%m%d")), d,
                                      title.replace("📈 ", ""))

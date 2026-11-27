@@ -3,8 +3,9 @@ Arayüzden bağımsız, saf fonksiyonlar (test edilebilir). Bir oturum kaydı it
 import os, datetime, collections
 
 import core
+import metinler
 
-DAYS = ["Pzt", "Sal", "Çar", "Per", "Cum", "Cmt", "Paz"]
+DAYS = metinler.DAYS
 
 
 def items_for(s, who):
@@ -215,57 +216,8 @@ def own_period(sessions, t0, t1, name, price_fn):
     return d
 
 
-def summary_text(d, title, own=None, main=""):
-    """Telegram'a gidecek gün / hafta özeti metni. 4.8: own = [(ad, own_period sonucu)] partide bulunmuş diğer
-    hesaplar: senin bloğundan sonra her biri ve hesapların toplamı."""
-    if not d["n"]:
-        return "%s\nBu dönemde kayıtlı takip yok." % title
-    hrs = d["sec"] / 3600.0
-    own = [(n, o) for n, o in (own or []) if o["n"]]
-    L = [title, "Süre: %s · %d oturum" % (core._hms(d["sec"]), d["n"])]
-    if own:
-        L.append("👤 %s" % (main or "Sen"))
-    L.append("Coin: %s" % core.fmt_coin(d["coins"]))
-    L.append("Tahmini kazanç: %s%s" % (core.fmt_coin(d["value"]),
-                                        " (saatte ~%s)" % core.fmt_coin(d["value"] / hrs) if hrs >= 0.1 else ""))
-    if d["pot"]:
-        L.append("Pot masrafı: −%s → net %s%s" % (core.fmt_coin(d["pot"]), core.fmt_coin(d["net"]),
-                                                  " (saatte ~%s)" % core.fmt_coin(d["net"] / hrs) if hrs >= 0.1 else ""))
-        for k, (n, c) in sorted(d.get("pot_items", {}).items(), key=lambda x: -x[1][1]):    # 4.6.6: döküm
-            L.append("• %s %d%s" % (k, n, " = %s (tanesi ~%s)" % (core.fmt_coin(c), core.fmt_coin(c / float(n)))
-                                    if c else " (fiyatı yok)"))
-    if d["kills"]:
-        L.append("Kesilen mob: %d%s" % (d["kills"], " (saatte ~%d)" % round(d["kills"] / hrs) if hrs >= 0.1 else ""))
-    L.append("Drop: %d" % d["drops"])
-    if d["ks"]:
-        L.append("KS / yabancı uyarısı: %d" % d["ks"])
-    sl = [r for r in d["slots"] if r["sec"] >= 600]
-    if sl:
-        b = sl[0]
-        L.append("En iyi slot: %s (saatte ~%s net%s)" % (b["slot"], core.fmt_coin(b["net_h"]),
-                                                          ", en iyi saat %02d:00" % b["best_hour"][0] if b["best_hour"] else ""))
-        if len(sl) > 1:
-            L.append("Slotlar: " + " · ".join("%s ~%s/sa" % (r["slot"], core.fmt_coin(r["net_h"])) for r in sl[:4]))
-    top = sorted(d["item_val"].items(), key=lambda x: -x[1])[:3]
-    if top:
-        L.append("En çok kazandıran: " + ", ".join("%s ×%d (%s)" % (l, d["items"][l], core.fmt_coin(v)) for l, v in top))
-    if own:
-        tot = d["value"]
-        for n, o in own:
-            tot += o["value"]
-            L.append("👤 %s (%d takip)" % (n, o["n"]))
-            L.append("Coin: %s%s · drop: %d" % (core.fmt_coin(o["coins"]), " (%d eski takipte coin payı kayıtlı değil)"
-                                                 % o["nocoin"] if o["nocoin"] else "", o["drops"]))
-            L.append("Tahmini kazanç: %s%s" % (core.fmt_coin(o["value"]), " (saatte ~%s)" % core.fmt_coin(o["value"] / hrs)
-                                               if hrs >= 0.1 else ""))
-        L.append("🧮 Hesapların toplamı: tahmini kazanç %s%s" % (
-            core.fmt_coin(tot), " · masraf sonrası %s" % core.fmt_coin(tot - d["pot"]) if d["pot"] else ""))
-    if len(d["days"]) > 1:
-        L.append("")
-        for day, (v, sec) in d["days"].items():
-            L.append("%s %s: %s" % (DAYS[day.weekday()], day.strftime("%d.%m"),
-                                    "%s · %s" % (core.fmt_coin(v), core._hms(sec)) if sec else "—"))
-    return "\n".join(L)
+# Telegram'a gidecek gün / hafta özeti metni metinler.py'de (eski ad)
+summary_text = metinler.period_text
 
 
 def day_bounds(day):
