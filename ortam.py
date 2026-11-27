@@ -4,7 +4,7 @@
 
 Yalnız standart kütüphaneyi yükler: ko_takip.py, paket eksikliğini bildirmeden önce log_error'ı buradan alır.
 Diğer modüller adları 'ortam.X' diye çağrı anında okur; testler ko_takip.X = ... ile değiştirdiğinde
-değişiklik buraya da yazılır (bkz. ko_takip.py, _EskiAdlar)."""
+değişiklik buraya da yazılır (bkz. uyum.py)."""
 import os, sys, datetime, traceback
 from tkinter import messagebox
 

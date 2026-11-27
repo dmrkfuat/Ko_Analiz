@@ -9,9 +9,10 @@ Giriş noktası (python ko_takip.py ya da KO_Takip.exe). Kod bölümlere ayrılm
   metinler.py  Telegram ve özet metinleri
   arayuz/      ana pencere (App): her sekme ve her iş (oturum, Telegram, güncelleme ...) ayrı dosyada
 Bu dosya eski adları da verir (ko_takip.App, ko_takip.Worker, ko_takip.HISTORY_PATH ...)."""
-import os, sys, json, time, threading, queue, datetime, traceback, re, collections, subprocess, types
+import os, sys, json, time, threading, queue, datetime, traceback, re, collections, subprocess
 
 import ortam
+import uyum
 from ortam import (FROZEN, APP_DIR, CFG_PATH, REPORT_DIR, SHOT_DIR, ERR_LOG, ITEMS_PATH, HISTORY_PATH, STATUS_PATH,
                    RESUME_PATH, MARKET_PATH, CAPTURE_DIAG_PATH, log_error, save_cfg_file, open_path, set_autostart)
 
@@ -56,21 +57,9 @@ except Exception:                                    # pragma: no cover - kurulu
     sys.exit(1)
 
 # ------------------------------------------------------------------ eski adlar
-# Testler ve eski betikler yolları / yardımcıları ko_takip.X = ... ile değiştirir (ör. HISTORY_PATH, time, grab_game).
-# Kod bölündükten sonra da aynı etkiyi görsün diye değişiklik, eskiden bu dosyada olan kodun taşındığı modüllere
-# (yalnız onlara: core / tracker gibi kendi adları olan modüllere değil) de yazılır.
-_ALT_MODULLER = [ortam, metinler, okuma] + arayuz.MODULLER
-
-
-class _EskiAdlar(types.ModuleType):
-    def __setattr__(self, name, value):
-        super().__setattr__(name, value)
-        for m in _ALT_MODULLER:
-            if name in vars(m):
-                setattr(m, name, value)
-
-
-sys.modules[__name__].__class__ = _EskiAdlar
+# ko_takip.X = ... (testler yolları, time, grab_game ... böyle değiştirir) eskiden bu dosyada olan kodun taşındığı
+# modüllere de yazılır (yalnız onlara: core / tracker gibi kendi adları olan modüllere değil). Bkz. uyum.py.
+uyum.eski_adlari_yansit(__name__, [ortam, metinler, okuma] + arayuz.MODULLER)
 
 # bölünmeden önce bu dosyada tanımlı olan / buradan kullanılan adlar (ko_takip.X ile okunabilsin)
 __all__ = ["App", "Worker", "grab_game", "write_capture_diag", "main", "log_error", "save_cfg_file", "open_path",
