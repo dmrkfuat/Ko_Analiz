@@ -1,5 +1,6 @@
 # -*- coding: utf-8 -*-
-"""Drop'lar sekmesi: kişi / eşya ağacı, Bu tur / Oturum görünümü, sıralama, açık / kapalı satırlar, tur düğmeleri, sağ tık menüleri (üye ekle, birleştir, eşyayı listeye ekle) ve tanınmayan satırlar."""
+"""Drop'lar sekmesi: kişi / eşya ağacı, Bu tur / Oturum görünümü, sıralama, açık / kapalı satırlar, tur düğmeleri,
+sağ tık menüleri (üye ekle, birleştir, eşyayı listeye ekle) ve tanınmayan satırlar."""
 import collections, datetime, time
 
 import tkinter as tk

@@ -1,5 +1,6 @@
 # -*- coding: utf-8 -*-
-"""Eşyalar sekmesi: eşya listesi (fiyat, değerli / değersiz), pazar fiyatı sütunu, tanınmayan eşyaları listeye ekleme."""
+"""Eşyalar sekmesi: eşya listesi (fiyat, değerli / değersiz), pazar fiyatı sütunu, tanınmayan eşyaları listeye
+ekleme."""
 import datetime, traceback
 
 import tkinter as tk

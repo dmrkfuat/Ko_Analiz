@@ -1,5 +1,6 @@
 # -*- coding: utf-8 -*-
-"""Ana ekran: durum kartları (bağlantı, karakter, parti, coin ...), uyarı şeridi, canlı olaylar, coin akışı ve grafikler."""
+"""Ana ekran: durum kartları (bağlantı, karakter, parti, coin ...), uyarı şeridi, canlı olaylar, coin akışı ve
+grafikler."""
 import collections, datetime, os, time
 
 import tkinter as tk
