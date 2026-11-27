@@ -129,8 +129,9 @@ def status_text(cfg, s):
     net = s.get("gold_net")
     L.append("Coin: %s%s" % (core.fmt_coin(s["coins"]), " · altın net %s%s" % ("+" if net >= 0 else "−", core.fmt_coin(abs(net)))
                               if net is not None else ""))
-    if s.get("gold_start") is not None:
-        L.append("Altın: başlangıç %s → şimdi %s" % (core.fmt_int(s["gold_start"]), core.fmt_int(s["gold_now"])))
+    if s.get("gold_start") is not None:          # 4.8: takibe devamda şimdiki altın ilk okumaya dek bilinmez
+        L.append("Altın: başlangıç %s → şimdi %s" % (core.fmt_int(s["gold_start"]), core.fmt_int(s["gold_now"])
+                                                       if s.get("gold_now") is not None else "okunmadı (envanteri aç)"))
     act = max(1, s.get("active_sec", 0))
     L.append("Tahmini kazancın: %s%s" % (core.fmt_coin(s["value_me"]),
                                           " (saatte ~%s)" % core.fmt_coin(s["value_me"] * 3600.0 / act) if act >= 300 else ""))
