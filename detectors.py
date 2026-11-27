@@ -51,6 +51,8 @@ class LineReader(object):
     (çift saymaktansa nadiren bir satır kaçırmak)."""
     MAX_WAIT = 0                    # 4.6.8: hizalama kaybolunca beklemeden kurtarma okuması (kayıtla denendi)
     HIST = 4                        # önceki kaç karenin mavi satırlarıyla karşılaştırılır
+    MEM = 300                       # 4.8: okunmuş mavi satır hafızası (piksel imzası, kutudaki sırayla)
+    MEM_SAME = 10.0                 # hafızadaki satırla aynı sayılma eşiği (_strict)
 
     def __init__(self, crop_right=38):
         self.crop_right = crop_right
@@ -65,13 +67,19 @@ class LineReader(object):
         self.gaps = 0
         self.cache = collections.deque(maxlen=300)        # (imza, metin)
         self.stats = {"rows": 0, "blue": 0, "ocr": 0, "align_fail": 0, "last": "", "cached": 0,
-                      "skipped": 0, "late": 0, "pitch": 0.0, "veto": 0, "recover": 0, "recovered": 0}
+                      "skipped": 0, "late": 0, "pitch": 0.0, "veto": 0, "recover": 0, "recovered": 0,
+                      "mem_veto": 0}
         self.recent = collections.deque(maxlen=120)        # 4.6.8: sırayla okunan mavi satırlar (sade metin)
+        # 4.8: okunmuş (sayılmış ya da okunmuş sayılan) mavi satırların imzaları, kutudaki sırayla. Kutu yukarı
+        # kaydırılıp (fare tekerleği / sohbet sekmesi) geri gelince eskiden son satırlar yeniden sayılıyordu: önceki
+        # karelerin hafızası yalnız ~1 sn'ydi. Bu hafıza ile kutu ne kadar gidip gelirse gelsin okunan satır bir kez sayılır.
+        self.mem = []
 
     def reset(self):
         self.prev = None
         self.fails = 0
         self.blue_hist.clear()
+        self.mem = []
 
     def _cached(self, sig):
         for s, t in self.cache:
@@ -162,6 +170,117 @@ class LineReader(object):
                         break
         return seen
 
+    # ------------------------------------------------ 4.8: okunmuş satır hafızası
+    # komşu eşleşme adımları (görünen, hafıza): tam ardışık; hafızada bir satır görünmüyor (soluk); görünen bir satır
+    # hafızada yok (hiç okunmamış); ikisi birden. Satırlar kutuda ardışıktır: daha büyük boşluk eşleşme sayılmaz.
+    _STEPS = ((1, 1), (1, 2), (2, 1), (2, 2))
+
+    def _chains(self, vis):
+        """Görünen mavi satırları (üstten alta imzalar) hafızadaki okunmuş satırların ARDIŞIK bir parçasına oturtur.
+        Aynı yazılı satırlar (SP Recovered, aynı drop) çok olduğu için tek satır değil, sıra eşlenir.
+        Dönüş: (son_zincir, en_iyi_zincir) — son_zincir hafızanın son iki satırından birinde biten en uzun eşleşme
+        (eşitlikte üstteki görünen satır: art arda gelen aynı iki drop'tan alttaki yeni sayılır); en_iyi_zincir
+        hafızanın herhangi bir yerinde biten en uzun eşleşme. Zincir: [(görünen_sıra, hafıza_sıra)]"""
+        S, m = len(self.mem), len(vis)
+        if not S or not m:
+            return [], []
+        st = np.stack(self.mem).reshape(S, 12, 16, 8)
+        M = np.zeros((m, S), bool)
+        for k, sig in enumerate(vis):
+            M[k] = np.abs(st - sig.reshape(1, 12, 16, 8)).mean(axis=(1, 3)).max(axis=1) <= self.MEM_SAME
+        L = np.zeros((m + 2, S + 2), np.int32)       # L[k+2, q+2]: (k, q)'da biten zincirin uzunluğu
+        for k in range(m):
+            prev = np.maximum.reduce([L[k + 2 - dk, 2 - dq:S + 2 - dq] for dk, dq in self._STEPS])
+            L[k + 2, 2:] = np.where(M[k], prev + 1, 0)
+
+        def back(k, q):
+            chain = [(k, q)]
+            v = L[k + 2, q + 2]
+            while v > 1:
+                for dk, dq in self._STEPS:
+                    if k - dk >= 0 and q - dq >= 0 and L[k - dk + 2, q - dq + 2] == v - 1:
+                        k, q = k - dk, q - dq
+                        break
+                chain.append((k, q))
+                v -= 1
+            chain.reverse()
+            return chain
+
+        core_L = L[2:, 2:]
+        best_t = None
+        for q in (S - 1, S - 2):
+            if q < 0:
+                continue
+            col = core_L[:, q]
+            v = int(col.max())
+            if v and (best_t is None or v > best_t[0]):
+                best_t = (v, int(np.nonzero(col == v)[0].min()), q)
+        tchain = back(best_t[1], best_t[2]) if best_t else []
+        v = int(core_L.max())
+        if not v:
+            return tchain, []
+        ks, qs = np.nonzero(core_L == v)
+        q = int(qs.max())
+        achain = back(int(ks[qs == q].min()), q)
+        return tchain, achain
+
+    def _mem_judge(self, vis, cand, jump=False):
+        """cand: görünen sıraları (yeni sanılan mavi satırlar). jump: kutu sıçradı (hizalama bulunamadı).
+        Dönüş: (zaten okunmuş olanlar kümesi, zincir) ya da hafıza bu kutuyu tanımıyorsa (None, zincir)."""
+        tchain, achain = self._chains(vis)
+        m = len(vis)
+        if len(tchain) < 2 or (jump and len(tchain) < len(achain) - 1):
+            # hafızanın sonuna oturmuyor. Görünenlerin hepsi (biri hariç) hafızanın ortasına oturuyorsa kutu geriye
+            # kaydırılmıştır (fare tekerleği / sohbet sekmesi): hiçbiri yeni değil. Normal akışta (hizalama bulundu)
+            # yalnız hafızanın sonu hiç tutmuyorsa ve en az 4 satır oturuyorsa: aynı yazılı satır kalıpları (SP
+            # Recovered, aynı coin miktarı) hafızanın ortasında tesadüfen tekrar edebilir, yeni satırlar kaçmasın.
+            if len(achain) >= max(3, m - 1) and (jump or len(achain) >= 4):
+                return set(cand), achain
+            return None, tchain
+        chain = tchain
+        qmap = dict(chain)
+        first_k, (last_k, last_q) = chain[0][0], chain[-1]
+        tail = len(self.mem) - 1
+        old = set()
+        for k in cand:
+            if k in qmap or k < first_k:
+                old.add(k)
+            elif k > last_k:
+                if last_q == tail - 1 and k == last_k + 1 and core.sig_dist(vis[k], self.mem[tail]) <= 22.0:
+                    old.add(k)            # son okunan satır bu karede biraz farklı görünüyor
+            else:
+                # zincirin arasında eşleşmeyen satır: hafızada iki komşusunun arasında benzeri varsa eskidir; yoksa
+                # hiç okunmamış (önceki karelerde soluk kalmış) satırdır -> yeni
+                qa = max(q for kk, q in chain if kk < k)
+                qb = min(q for kk, q in chain if kk > k)
+                if any(core.sig_dist(vis[k], self.mem[q]) <= 22.0 for q in range(qa + 1, qb)):
+                    old.add(k)
+        return old, chain
+
+    def _mem_update(self, vis, chain, strong, counted):
+        """Okunan / okunmuş sayılan satırları hafızaya kutudaki sırasıyla ekler. Hafıza kutuyu tanımıyorsa (zayıf
+        eşleşme) sonuna oturan satırlardan sonraki görünen satırların hepsi (artık okunmuş) sona eklenir; geçmiş
+        silinmez (kutu çok geriye kaydırılıp dönünce son satırlar yine tanınsın)."""
+        if not strong:
+            self.mem.extend(vis[chain[-1][0] + 1:] if chain else vis)
+        elif counted:
+            qmap = dict(chain)
+            last_k = chain[-1][0]
+            ins, tail_add, prev_q = [], [], None
+            for k in range(len(vis)):
+                if k in qmap:
+                    prev_q = qmap[k]
+                elif k in counted:
+                    if k > last_k:
+                        tail_add.append(vis[k])
+                    elif prev_q is not None:
+                        ins.append((prev_q + 1, vis[k]))
+            for pos, sig in reversed(ins):
+                self.mem.insert(pos, sig)
+            self.mem.extend(tail_add)
+        if len(self.mem) > self.MEM:
+            del self.mem[:len(self.mem) - self.MEM]
+
     def read(self, frame, want):
         """want(mavi_mi) -> bool : o satır okunsun mu. Dönüş: [(mavi_mi, metin)]"""
         if self.crop_right:
@@ -205,9 +324,15 @@ class LineReader(object):
                 has[k], span[k] = True, (a, b)
         self.stats["blue"] = sum(blue)
         cur_blue0 = [(i, sigs[i]) for i in range(N) if has[i] and blue[i]]
+        vis = [s for _i, s in cur_blue0]
         if self.prev is None or len(self.prev[0]) != N:
             self.prev = (sigs, blue, list(has), has)          # ilk kare: görünenler okunmuş sayılır
             self.blue_hist.appendleft(cur_blue0)
+            if self.mem:                                      # ızgara değişti: hafızada olmayan alttakiler de okunmuş
+                old, chain = self._mem_judge(vis, list(range(len(vis))), jump=True)
+                self._mem_update(vis, chain, old is not None, set(range(len(vis))) - (old or set()))
+            else:
+                self.mem = list(vis)
             return []
         psigs, pblue, pdone, phas = self.prev
         idx = self._align(psigs, pblue, phas, sigs, blue, has)
@@ -234,7 +359,17 @@ class LineReader(object):
         cur_blue = cur_blue0
         seen = self._seen_before(cur_blue)
         out = []
-        dec = {"idx": idx, "N": N, "new_blue": [], "veto": []}
+        dec = {"idx": idx, "N": N, "new_blue": [], "veto": [], "mem_veto": []}
+        # 4.8: yeni sanılan mavi satırlar okunmuş satır hafızasında var mı (kutu kaydırılıp geri gelmiş olabilir)
+        vrow = {i: k for k, (i, _s) in enumerate(cur_blue)}
+        cand = [vrow[i] for i in range(N) if has[i] and blue[i] and not done[i] and i not in seen and want(True)]
+        mem_old, chain, strong = set(), None, False
+        if cand:
+            if self.mem:
+                old, chain = self._mem_judge(vis, cand)
+                strong = old is not None
+                mem_old = {cur_blue[k][0] for k in (old or ())}
+        counted = set()
         for i in range(N):
             if not has[i]:
                 continue
@@ -246,6 +381,12 @@ class LineReader(object):
                     self.stats["veto"] += 1
                     dec["veto"].append(i)
                     continue
+                if i in mem_old:                              # 4.8: daha önce okunmuş (hafızada)
+                    done[i] = True
+                    self.stats["mem_veto"] += 1
+                    dec["mem_veto"].append(i)
+                    continue
+                counted.add(vrow[i])
                 if i < idx:
                     self.stats["late"] += 1                   # önceki karede soluk kalmış satır
                 dec["new_blue"].append(i)
@@ -269,6 +410,8 @@ class LineReader(object):
             out.append((blue[i], text))
             if blue[i]:
                 self.recent.append(_key(text))
+        if cand:
+            self._mem_update(vis, chain, strong, counted)
         self.prev = (sigs, blue, done, has)
         self.blue_hist.appendleft(cur_blue)
         if self.recorder:
@@ -283,6 +426,33 @@ class LineReader(object):
         if not want(True):
             return []
         rows = [i for i in range(N) if has[i] and blue[i]]
+        vis = [sigs[i] for i in rows]
+        self.stats["recover"] += 1
+        tch = []
+        if self.mem:
+            # 4.8: önce hafızayla: kutu geriye kaydırılmışsa (görünenler hafızanın ortasına oturuyor) hiçbiri yeni
+            # değil; hafızanın sonuna oturuyorsa yalnız ondan sonra gelenler yeni. Aradaki eşleşmeyen satırlar burada
+            # yeni sayılmaz (kutu yeni sıçradı; yeni satır yalnız altta olur).
+            old, chain = self._mem_judge(vis, list(range(len(vis))), jump=True)
+            tch = chain
+            if old is not None:
+                last_k = chain[-1][0]
+                new = [k for k in range(len(vis)) if k not in old and k > last_k]
+                self.stats["mem_veto"] += sum(1 for k in range(len(vis)) if k in old or k <= last_k)
+                out = []
+                for k in new:
+                    t = self._cached(vis[k])
+                    if t is None or not _noise(t):
+                        a, b = span[rows[k]]
+                        t = core.ocr_text(core.prep_for_ocr(frame[max(0, a - 2):b + 2], 4), psm=7).strip()
+                        self.stats["ocr"] += 1
+                        if _noise(t):
+                            self.cache.append((vis[k], t))
+                    out.append((True, t))
+                    self.recent.append(_key(t))
+                self.stats["recovered"] += sum(1 for _b, t in out if not _noise(t))
+                self._mem_update(vis, chain, True, set(new))
+                return out
         texts = []
         for i in rows:
             t = self._cached(sigs[i])
@@ -295,7 +465,7 @@ class LineReader(object):
             texts.append(t)
         keys = [_key(t) for t in texts]
         rec = list(self.recent)
-        self.stats["recover"] += 1
+        self._mem_update(vis, tch, False, None)     # 4.8: hafıza bu kutuyu tanımadı: görünenler sona eklenir
         if len(rec) < 3:
             start = len(keys)                       # neyle eşleyeceğini bilmiyor: çift saymamak için hiçbirini verme
         else:

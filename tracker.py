@@ -1801,7 +1801,8 @@ class Tracker(object):
             "kaynak": s["dbg"].get("source"), "yakalama": s["dbg"].get("capture", ""),
             "uyari": s["dbg"].get("warn") or "",
             "oyun_kare_hizi": s["dbg"].get("fps_game", {}),
-            "log_okuma": {k: self.log_reader.stats.get(k) for k in ("rows", "pitch", "align_fail", "late", "skipped", "ocr")},
+            "log_okuma": {k: self.log_reader.stats.get(k) for k in ("rows", "pitch", "align_fail", "late", "skipped", "ocr",
+                                                                         "mem_veto")},
             "coin_satiri": self.coin_lines,
             "droptan_tahmini_mob": self.kills_drop,               # 4.8: coin gelmeyen moblar (eşyadan)
             "kesik_coin_satiri": self.coin_cut,                    # 4.8
