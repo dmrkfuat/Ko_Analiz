@@ -1715,8 +1715,9 @@ class Tracker(object):
             if self.slot and self.on("spot_auto"):
                 self.cfg["spot"] = self.slot
             self.turs = [dict(t) for t in st.get("turs") or []]
-            if st.get("tur_start"):
-                self.tur_start = float(st["tur_start"])
+            # 4.8: 'Bu tur' görünümü tur_start'tan sonrasını gösterir. Biten tur yoksa tur takibin tamamıdır: tur_start
+            # = takibin başı (eskiden yeniden açılış anında kalıyordu, ekranda yalnız ondan sonrası görünüyordu)
+            self.tur_start = float(st["tur_start"]) if self.turs and st.get("tur_start") else self.started
             self.carried = list(st.get("carried") or [])
             self.last_gain_t = now
             self.version += 1
@@ -2165,6 +2166,7 @@ def state_from_history(parts, report_text="", now=None):
         "pots_used": dict(pots), "pot_use_log": [list(x) for x in pot_log],
         "gold_start": ex["gold_start"], "events": events, "mobs": dict(mobs),
         "slot_segs": segs, "slot": segs[-1]["name"] if segs else None,
+        "turs": [], "tur_start": start,             # kayıtta tur yok: tur = takibin tamamı
         "carried": [p["id"] for p in parts],
     }
 
