@@ -30,6 +30,14 @@ KO TAKIP v4.8.0 - kullanim
   Coins' satirlarindan anliyordu; coin vermeyen moblarda (or. seviyene gore cok dusuk mob, yalniz esya duser)
   slot hic algilanmiyor, Spot kutusu bos kaliyordu. Artik coin gelmezse senin aldigin esyalar sayilir (ayni anda
   gelen esyalar tek mob).
+- GUNCELLEMEDE TAKIP KALDIGI YERDEN SURER: '⟳ Guncelle ve yeniden baslat'a basinca suren takip artik
+  bitirilmez (rapor / gecmis / 'Takip bitti' olusmaz). Takip devam.json'a yazilir; yeni surum acilinca
+  drop'lar (zamanlariyla), coin, mob, sure, parti uyelerinin coin payi, pot harcamasi, altinin baslangici,
+  slotlar, uyarilar ve saatlik ozetin sirasi kaldigi yerden devam eder; Telegram'a '♻️ Takip kaldigi yerden
+  suruyor' gider. Takip bitince tek rapor ve tek gecmis kaydi olusur. Eski surumden gelen guncellemede o
+  surum takibi bitirip gecmise yazar: yeni surum bu kaydi (ve raporu) okuyup takibi surdurur, bitince o
+  yarim kayit silinip yerine tek kayit yazilir (drop zamanlari saat icinde yaklasik). Guncellemeden sonra
+  takip 30 dk icinde baslamazsa Baslat'ta sorulur: devam mi, yoksa o takip rapora / gecmise mi yazilsin.
 - TELEGRAM RAPORLARINDA DIGER HESAPLARIN: Ayarlar > Karakter ve parti > 'Diger hesaplarim' alanina partideki
   kendi diger karakterlerini virgulle yaz (or. NaughtyHunter). O hesap PARTIDEYSE saatlik ozet (/ozet),
   'Takip bitti', /durum ve gunluk / haftalik ozet (/gun, /dun, /hafta) iki bloga ayrilir: once senin

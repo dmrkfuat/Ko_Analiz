@@ -12,6 +12,7 @@ ERR_LOG = os.path.join(APP_DIR, "hata_kaydi.txt")
 ITEMS_PATH = os.path.join(APP_DIR, "esyalar.json")
 HISTORY_PATH = os.path.join(APP_DIR, "gecmis.json")
 STATUS_PATH = os.path.join(APP_DIR, "durum.json")
+RESUME_PATH = os.path.join(APP_DIR, "devam.json")      # 4.8: güncellemede süren takip (yeni sürüm kaldığı yerden sürdürür)
 MARKET_PATH = os.path.join(APP_DIR, "piyasa.json")      # 4.6.4: pazar fiyatları önbelleği
 CAPTURE_DIAG_PATH = os.path.join(APP_DIR, "yakalama_teshis.txt")
 
@@ -446,9 +447,12 @@ class App(tk.Tk):
         self.after(2000, self._check_staged)
         if self.cfg.get("mini_open"):
             self.after(600, lambda: self.toggle_mini(True, save=False))     # 4.8: son kapanışta açıktıysa
+        # 4.8: güncellemede takip sürüyorduysa (--devam) ilk Başlat'ta önceki sürümün bitirdiği takip sürdürülür
+        self._after_update = bool(updated and resume)
         if updated:
             self.add_event("Güncellendi: KO Takip v%s" % core.VERSION, "info")
-            self.set_banner("Güncellendi: KO Takip v%s%s" % (core.VERSION, " — takip birazdan yeniden başlıyor" if resume else ""))
+            self.set_banner("Güncellendi: KO Takip v%s%s" % (
+                core.VERSION, " — takip birazdan kaldığı yerden devam ediyor" if resume else ""))
         if resume:
             self.after(5000, self._resume_after_update)
         if start_hidden:
@@ -2138,6 +2142,10 @@ class App(tk.Tk):
         self.last_autosave = time.time()
         self._sum_base, self._remind = None, {}
         self._dry_note = None
+        try:
+            self._apply_resume(quiet)            # 4.8: güncellemeden önceki takip kaldığı yerden
+        except Exception:
+            log_error("takibe devam", traceback.format_exc())
         self.worker.start()
         self.btn_start.config(state="disabled")
         self.btn_stop.config(state="normal")
@@ -2178,6 +2186,107 @@ class App(tk.Tk):
         tr = self._finish_worker()
         if not tr:
             return
+        self._end_session(tr, show, ask)
+
+    # ------------------------------------------------- 4.8: takibe devam (güncelleme)
+    def _save_resume(self, tr, reason="guncelleme"):
+        """Süren takibi devam.json'a yazar (yeni süreç _apply_resume ile kaldığı yerden sürdürür). True = yazıldı."""
+        try:
+            data = {"surum": core.VERSION, "neden": reason, "tracker": tr.export_state(),
+                    "app": {"sum_base": self._sum_base, "started_at": self.started_at}}
+            tmp = RESUME_PATH + ".tmp"
+            with open(tmp, "w", encoding="utf-8") as f:
+                json.dump(data, f, ensure_ascii=False)
+            os.replace(tmp, RESUME_PATH)
+            return True
+        except Exception:
+            log_error("takibe devam kaydı", traceback.format_exc())
+            return False
+
+    def _load_resume(self):
+        try:
+            with open(RESUME_PATH, encoding="utf-8") as f:
+                d = json.load(f)
+            return d if (d.get("tracker") or {}).get("started") else None
+        except (OSError, ValueError):
+            return None
+
+    def _drop_resume(self):
+        try:
+            os.remove(RESUME_PATH)
+        except OSError:
+            pass
+
+    RESUME_ASK_SEC = 1800       # devam kaydı bundan eskiyse (ör. güncellemeden sonra oyun açılmadı) sorulur
+
+    def _resume_state(self, quiet):
+        """Sürdürülecek durum: (tracker durumu, app durumu, açıklama) ya da (None, None, None).
+        1) devam.json (bu sürümün güncellemesi: birebir); 2) güncellemeden hemen sonra geçmişteki son takip
+        (önceki sürüm güncellemede takibi bitirip geçmişe / rapora yazar: toplamlar birebir, zamanlar yaklaşık)."""
+        d = self._load_resume()
+        if d:
+            st = d["tracker"]
+            age = time.time() - float(st.get("saved") or 0)
+            if age > self.RESUME_ASK_SEC and not quiet:
+                act = int(st.get("active") or 0)
+                q = ("Güncellemeden önce süren bir takip kaydedilmiş:\nbaşlangıç %s · süre %s · %s coin\n\n"
+                     "Kaldığı yerden devam edilsin mi?\n(Hayır: o takip rapora ve geçmişe yazılır, yeni takip başlar.)" % (
+                         datetime.datetime.fromtimestamp(st["started"]).strftime("%d.%m %H:%M"), core._hms(act),
+                         core.fmt_coin(st.get("coins") or 0)))
+                if not messagebox.askyesno("KO Takip — takibe devam", q):
+                    self._finish_saved(st)
+                    return None, None, None
+            elif age > self.RESUME_ASK_SEC:
+                return None, None, None             # kendiliğinden başlatmada eski kayıt sorulmadan sürdürülmez
+            self._drop_resume()
+            return st, d.get("app") or {}, "güncellemeden önceki takip"
+        if self._after_update:
+            self._after_update = False
+            parts = tracker.session_parts(self.history.sessions, within=900)
+            if parts:
+                text = ""
+                rep = parts[0].get("report") or ""
+                try:
+                    with open(rep + ".txt", encoding="utf-8") as f:
+                        text = f.read()
+                except OSError:
+                    pass
+                return tracker.state_from_history(parts, text), None, "önceki sürümün kaydettiği takip"
+        return None, None, None
+
+    def _apply_resume(self, quiet):
+        st, app, what = self._resume_state(quiet)
+        if not st:
+            return
+        tr = self.worker.tracker
+        tr.import_state(st)
+        s = tr.snapshot()
+        if app and app.get("sum_base"):
+            self._sum_base = app["sum_base"]                 # saatlik özet kaldığı saatten sürer
+            self.started_at = app.get("started_at") or self.started_at
+        else:
+            self._summary_text(s, reset=True)                # sonraki saatlik özet yalnız bundan sonrasını yazar
+        self.cfg["spot"] = s.get("slot") or self.cfg.get("spot", "")
+        msg = "Takip kaldığı yerden sürüyor (%s): süre %s · coin %s · tahmini kazancın %s" % (
+            what, core._hms(s.get("active_sec", 0)), core.fmt_coin(s["coins"]), core.fmt_coin(s["value_me"]))
+        self.add_event(msg, "info")
+        if self.tg.ready():
+            self.tg.notify("♻️ " + msg, "info", kind="devam")
+
+    def _finish_saved(self, st):
+        """Sürdürülmeyen devam kaydını bitmiş takip olarak rapora / geçmişe yazar."""
+        try:
+            tr = tracker.Tracker(self.cfg, lambda *a, **k: None, self.itemdb.copy())
+            tr.import_state(st, now=float(st.get("saved") or time.time()))
+            tr.finish()
+            tr.ended = float(st.get("saved") or tr.ended)
+            self._end_session(tr, show=False)
+        except Exception:
+            log_error("devam kaydını bitirme", traceback.format_exc())
+        self._drop_resume()
+
+    def _end_session(self, tr, show=True, ask=False):
+        """Takibin sonu: rapor, geçmiş kaydı, Telegram bitiş özeti (4.8: sürdürülen takipte önceki parçalar silinir)."""
         snap = tr.snapshot()
         # 4.4: fiyatı olmayan eşyaları sor (zamanlayıcı / kapatma gibi kendiliğinden durmalarda sorulmaz)
         if ask and show and self.cfg.get("price_ask", True):
@@ -2209,6 +2318,8 @@ class App(tk.Tk):
         self.set_banner("Durduruldu. Rapor hazır.")
         res = self._save_report(tr)
         try:
+            for sid in getattr(tr, "carried", None) or []:     # 4.8: güncellemeden önceki parça tek kayda katılır
+                self.history.delete(sid)
             segs0 = snap.get("slots") or []
             segs = itemdb.merge_short_slots(segs0, min_sec)      # 4.8: kısa slot parçası komşusuna katılır
             if len(segs) >= 2 or (len(segs0) >= 2 and segs):     # 4.4: slot değiştiyse her slot ayrı kayıt
@@ -3698,8 +3809,9 @@ class App(tk.Tk):
         msg = ("KO Takip %s → %s\n\n%s"
                "Program kapanıp yeni sürümle açılacak%s. Bir önceki sürüm yedek olarak klasörde kalır.\n\nDevam?" % (
                    core.VERSION, new_ver,
-                   "Süren takip kaydedilecek (rapor ve geçmiş, 15 dk'dan uzunsa).\n" if resume else "",
-                   " ve takip kendiliğinden yeniden başlayacak" if resume else ""))
+                   "Süren takip bitirilmez: kaydedilip yeni sürümde kaldığı yerden devam eder (drop'lar, coin, "
+                   "süre, saatlik özet).\n" if resume else "",
+                   " ve takip kendiliğinden devam edecek" if resume else ""))
         if not os.environ.get("KO_TAKIP_TEST_GUNCELLE") and not messagebox.askokcancel("KO Takip — güncelle", msg):
             return
         try:
@@ -3711,7 +3823,11 @@ class App(tk.Tk):
             except Exception:
                 pass
             if self.worker:
-                self.stop(show=False)
+                tr = self._finish_worker()
+                # 4.8: takip bitirilmez (rapor / geçmiş / 'Takip bitti' yok): yeni sürüm kaldığı yerden sürdürür.
+                # Kaydedilemezse eskisi gibi bitirilir (veri kaybolmasın).
+                if tr and not self._save_resume(tr):
+                    self._end_session(tr, show=False)
             import tempfile
             ps1 = os.path.join(tempfile.gettempdir(), "ko_takip_guncelle_%d.ps1" % os.getpid())
             text = core.update_script(APP_DIR, new_exe, core.VERSION, new_ver, pids, resume,
