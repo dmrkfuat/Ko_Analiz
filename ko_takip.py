@@ -1,32 +1,11 @@
 # -*- coding: utf-8 -*-
 """KO Takip - Knight Online ekran takip uygulaması.
 Sadece ekrana bakar (OCR); oyuna dokunmaz, telefon araması yapmaz."""
-import os, sys, json, time, threading, queue, datetime, traceback, re, collections, subprocess
+import os, sys, json, time, threading, queue, datetime, traceback, re, collections, subprocess, types
 
-FROZEN = getattr(sys, "frozen", False)
-APP_DIR = os.path.dirname(os.path.abspath(sys.executable if FROZEN else __file__))
-CFG_PATH = os.path.join(APP_DIR, "ko_takip.json")
-REPORT_DIR = os.path.join(APP_DIR, "Raporlar")
-SHOT_DIR = os.path.join(REPORT_DIR, "Goruntuler")
-ERR_LOG = os.path.join(APP_DIR, "hata_kaydi.txt")
-ITEMS_PATH = os.path.join(APP_DIR, "esyalar.json")
-HISTORY_PATH = os.path.join(APP_DIR, "gecmis.json")
-STATUS_PATH = os.path.join(APP_DIR, "durum.json")
-RESUME_PATH = os.path.join(APP_DIR, "devam.json")      # 4.8: güncellemede süren takip (yeni sürüm kaldığı yerden sürdürür)
-MARKET_PATH = os.path.join(APP_DIR, "piyasa.json")      # 4.6.4: pazar fiyatları önbelleği
-CAPTURE_DIAG_PATH = os.path.join(APP_DIR, "yakalama_teshis.txt")
-
-
-def log_error(where, tb):
-    """Hataları dosyaya yazar (konsol olmadığı için hatalar başka türlü görünmez)."""
-    try:
-        if os.path.exists(ERR_LOG) and os.path.getsize(ERR_LOG) > 512 * 1024:
-            os.replace(ERR_LOG, ERR_LOG + ".eski")
-        with open(ERR_LOG, "a", encoding="utf-8") as f:
-            f.write("[%s] %s\n%s\n" % (datetime.datetime.now().strftime("%d.%m.%Y %H:%M:%S"), where, tb))
-    except Exception:
-        pass
-
+import ortam
+from ortam import (FROZEN, APP_DIR, CFG_PATH, REPORT_DIR, SHOT_DIR, ERR_LOG, ITEMS_PATH, HISTORY_PATH, STATUS_PATH,
+                   RESUME_PATH, MARKET_PATH, CAPTURE_DIAG_PATH, log_error, save_cfg_file, open_path, set_autostart)
 
 import tkinter as tk
 import tkinter.font as tkfont
@@ -62,6 +41,22 @@ except Exception:                                    # pragma: no cover - kurulu
     messagebox.showerror("KO Takip", "Gerekli paketler yüklenemedi:\n\n%s\n\nKur_ve_Baslat.bat'ı tekrar çalıştır."
                          % _tb.strip().splitlines()[-1])
     sys.exit(1)
+
+# ------------------------------------------------------------------ eski adlar
+# Testler ve eski betikler yolları / yardımcıları ko_takip.X = ... ile değiştirir (ör. HISTORY_PATH, time, grab_game).
+# Kod bölündükten sonra da aynı etkiyi görsün diye değişiklik, aynı adı kullanan alt modüllere de yazılır.
+_ALT_MODULLER = [ortam]
+
+
+class _EskiAdlar(types.ModuleType):
+    def __setattr__(self, name, value):
+        super().__setattr__(name, value)
+        for m in _ALT_MODULLER:
+            if name in vars(m):
+                setattr(m, name, value)
+
+
+sys.modules[__name__].__class__ = _EskiAdlar
 
 REGION_HELP = {
     "log": "Sistem/loot mesajları kutusu (sağ alttaki yazı kutusu)",
@@ -140,46 +135,6 @@ def _ago_txt(sec):
     if sec < 3600:
         return "%d dk" % (sec // 60)
     return "%d sa %d dk" % (sec // 3600, sec % 3600 // 60)
-
-
-def save_cfg_file(cfg):
-    try:
-        core.save_config(CFG_PATH, cfg)
-    except Exception:
-        log_error("ayar kaydı", traceback.format_exc())
-
-
-def open_path(path):
-    try:
-        os.startfile(path)
-    except Exception as e:
-        messagebox.showerror("KO Takip", "Açılamadı: %s" % e)
-
-
-def set_autostart(enabled):
-    """Windows açılışında (tepside) başlatma: Başlangıç klasörüne küçük bir .cmd koyar/kaldırır."""
-    appdata = os.environ.get("APPDATA")
-    if not appdata:
-        return False
-    path = os.path.join(appdata, "Microsoft", "Windows", "Start Menu", "Programs", "Startup", "KO_Takip.cmd")
-    try:
-        if not enabled:
-            if os.path.exists(path):
-                os.remove(path)
-            return True
-        if FROZEN:
-            cmd = 'start "" "%s" --tepside' % sys.executable
-        else:
-            d = os.path.dirname(sys.executable)
-            pyw = os.path.join(d, "pythonw.exe")
-            cmd = 'start "" "%s" "%s" --tepside' % (pyw if os.path.exists(pyw) else sys.executable,
-                                                    os.path.abspath(__file__))
-        with open(path, "w", encoding="mbcs" if os.name == "nt" else "utf-8") as f:
-            f.write('@echo off\r\ncd /d "%s"\r\n%s\r\n' % (APP_DIR, cmd))
-        return True
-    except Exception:
-        log_error("otomatik başlatma", traceback.format_exc())
-        return False
 
 
 # ======================================================================= işçi
@@ -668,9 +623,6 @@ class App(tk.Tk):
 
     def _tab(self, title):
         return self.nb.add(title, title)
-
-    def _set(self, card, text, color):
-        card.set(text, color)
 
     # --- Drop'lar
     def _build_drops(self):
