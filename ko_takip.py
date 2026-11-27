@@ -1557,6 +1557,10 @@ class App(tk.Tk):
         row(s, "Parti üyeleri", lambda p: self._entry(p, strv("party_members"), 26),
             "virgülle ayır; bozuk okunan adlar bunlara bağlanır · drop sahibi yalnız bunlardan, Party War Board'dan "
             "ve senden seçilir")
+        row(s, "Diğer hesaplarım", lambda p: self._entry(p, strv("own_chars"), 26),
+            "partideki kendi diğer karakterlerin, virgülle (ör. NaughtyHunter) · saatlik Telegram özetinde onların "
+            "coin / drop / tahmini kazancı da yazılır ve hesaplarının toplamı verilir (altın ve pot yalnız bu "
+            "bilgisayardaki karakterden okunur)")
         row(s, "Spot listesi", lambda p: self._entry(p, strv("spots"), 26),
             "üstteki Spot kutusunun seçenekleri; virgülle ayır, silmek için buradan çıkar")
         switch(s, "spot_auto", "Slotu otomatik algıla",
@@ -1775,7 +1779,7 @@ class App(tk.Tk):
         for k, v in sv.items():
             if isinstance(v, tk.BooleanVar):
                 c[k] = bool(v.get())
-        for k in ("main_name", "inv_keywords", "game_title", "party_members", "spots", "tg_token", "tg_chat",
+        for k in ("main_name", "inv_keywords", "game_title", "party_members", "own_chars", "spots", "tg_token", "tg_chat",
                   "pots_every", "stranger_known", "slots", "price_pr_token", "pots_price",
                   "market_server", "market_items", "town_spots"):
             c[k] = sv[k].get().strip()
@@ -2869,18 +2873,35 @@ class App(tk.Tk):
         L.append("Uyarılar: %s" % summary)
         return "\n".join(L)
 
+    def _own_chars(self, s):
+        """4.8: 'Diğer hesaplarım' ayarındaki adlardan bu takipte görünenler (kendin hariç), ayardaki sırayla."""
+        want = [x.strip() for x in str(self.cfg.get("own_chars", "") or "").split(",") if x.strip()]
+        names = list((s.get("value") or {}).keys()) + [n for n in s["items"] if n not in (s.get("value") or {})]
+        out = []
+        for w in want:
+            n = next((n for n in names if n.casefold() == w.casefold()), None)
+            if n and n != s["main"] and n not in out:
+                out.append(n)
+        return out
+
     def _summary_text(self, s, reset=True):
-        """Son özetten bu yana olanlar (saatlik özet ve /ozet)."""
+        """Son özetten bu yana olanlar (saatlik özet ve /ozet). 4.8: 'Diğer hesaplarım' varsa her biri ayrı blokta
+        (coin payı, drop, tahmini kazanç) ve hesapların toplamı."""
         now = time.time()
+        own = self._own_chars(s)
         cur = {"t": now, "coins": s["coins"], "gold": s.get("gold_net"), "kills": s.get("kills", 0),
                "drops": self._drops_total(s, True), "pdrops": self._drops_total(s), "alarms": sum(
                    1 for e in s["events"] if len(e) > 3 and e[3] == "alarm"),
-               "value": s.get("value_me", 0), "cost": s.get("pot_cost", 0) or 0, "used": dict(s.get("pots_used") or {})}
+               "value": s.get("value_me", 0), "cost": s.get("pot_cost", 0) or 0, "used": dict(s.get("pots_used") or {}),
+               "own": {n: {"coins": (s.get("coins_member") or {}).get(n, 0), "drops": sum(s["items"].get(n, {}).values()),
+                           "value": (s.get("value") or {}).get(n, 0)} for n in own}}
         b = self._sum_base or {"t": self.started_at or now, "coins": 0, "gold": 0 if cur["gold"] is not None else None,
                                "kills": 0, "drops": 0, "pdrops": 0, "alarms": 0, "value": 0, "cost": 0, "used": {}}
         mins = max(1, int(round((now - b["t"]) / 60.0)))
         L = ["📊 Son %s özeti%s" % ("%d dk" % mins if mins < 120 else "%.1f saat" % (mins / 60.0),
                                     " · " + self.cfg["spot"] if self.cfg.get("spot") else "")]
+        if own:
+            L.append("👤 %s" % s["main"])
         if cur["gold"] is not None and b["gold"] is not None:
             d = cur["gold"] - b["gold"]
             L.append("Altın net: %s%s" % ("+" if d >= 0 else "−", core.fmt_coin(abs(d))))
@@ -2891,6 +2912,18 @@ class App(tk.Tk):
         L.append("Tahmini kazanç: +%s" % core.fmt_coin(dv))
         du = {k: n - (b.get("used") or {}).get(k, 0) for k, n in cur["used"].items()}
         L += core.cost_lines(du, s.get("pot_prices"), dv, (now - b["t"]), (cur["cost"] - b.get("cost", 0)) or None)
+        if own:
+            tot = dv
+            for n in own:
+                c, o = cur["own"][n], (b.get("own") or {}).get(n) or {"coins": 0, "drops": 0, "value": 0}
+                v = c["value"] - o["value"]
+                tot += v
+                L.append("👤 %s" % n)
+                L.append("Coin: +%s · drop: %d" % (core.fmt_coin(c["coins"] - o["coins"]), c["drops"] - o["drops"]))
+                L.append("Tahmini kazanç: +%s" % core.fmt_coin(v))
+            cost = cur["cost"] - b.get("cost", 0)
+            L.append("🧮 Hesapların toplamı: tahmini kazanç +%s%s" % (
+                core.fmt_coin(tot), " · masraf sonrası %s" % core.fmt_coin(tot - cost) if cost else ""))
         na = cur["alarms"] - b["alarms"]
         L.append("Yeni uyarı: %s" % ("%d" % na if na else "yok"))
         if s["active"]:

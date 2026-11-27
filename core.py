@@ -65,6 +65,7 @@ DEFAULT_CONFIG = {
     "genie_enabled": True, "genie_minutes": 5, "genie_party": False,
     "hp_enabled": False,           # 4.8: parti can barları okunmaz (Parti sekmesi kaldırıldı)
     "gold_enabled": True, "party_members": "",
+    "own_chars": "",               # 4.8: diğer hesaplarım (virgülle): saatlik Telegram özetinde onların kazancı da yazılır
     "inv_enabled": True, "inv_free": 0, "inv_cols": 7, "inv_rows": 4, "inv_msg": False,
     "inv_keywords": "inventory is full|inventory full|not enough space|cannot carry|can't carry|bag is full",
     "valuable_enabled": True, "valuable_scope": "all",
