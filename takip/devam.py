@@ -47,6 +47,7 @@ class DevamBolumu(object):
                 "slot_segs": [dict(g) for g in self.slot_segs], "slot": self.slot,
                 "turs": [dict(t) for t in self.turs], "tur_start": self.tur_start,
                 "carried": list(self.carried),
+                "approx_until": self.approx_until,
             }
 
     def _key_for(self, who, is_main):
@@ -101,6 +102,7 @@ class DevamBolumu(object):
             # = takibin başı (eskiden yeniden açılış anında kalıyordu, ekranda yalnız ondan sonrası görünüyordu)
             self.tur_start = float(st["tur_start"]) if self.turs and st.get("tur_start") else self.started
             self.carried = list(st.get("carried") or [])
+            self.approx_until = float(st.get("approx_until") or 0)
             self.last_gain_t = now
             self.version += 1
 
@@ -212,6 +214,8 @@ def state_from_history(parts, report_text="", now=None):
         "slot_segs": segs, "slot": segs[-1]["name"] if segs else None,
         "turs": [], "tur_start": start,             # kayıtta tur yok: tur = takibin tamamı
         "carried": [p["id"] for p in parts],
+        # kayıt saat saat tutulur: bu ana dek drop / mob zamanları saat içinde dağıtılmış, coin miktarları ortalama
+        "approx_until": max(p.get("end") or 0 for p in parts),
     }
 
 

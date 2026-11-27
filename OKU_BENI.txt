@@ -38,6 +38,8 @@ KO TAKIP v4.8.0 - kullanim
   surum takibi bitirip gecmise yazar: yeni surum bu kaydi (ve raporu) okuyup takibi surdurur, bitince o
   yarim kayit silinip yerine tek kayit yazilir (drop zamanlari saat icinde yaklasik). Guncellemeden sonra
   takip 30 dk icinde baslamazsa Baslat'ta sorulur: devam mi, yoksa o takip rapora / gecmise mi yazilsin.
+  Ana ekrandaki 'Canli olaylar' listesi de eski drop'lar, coin satirlari ve uyarilarla yeniden dolar; eski
+  surumun kaydindan kurulan bolumde saatler yaklasiktir ('~13:24', saniyesiz) ve coin satirlari yazilmaz.
 - TELEGRAM RAPORLARINDA DIGER HESAPLARIN: Ayarlar > Karakter ve parti > 'Diger hesaplarim' alanina partideki
   kendi diger karakterlerini virgulle yaz (or. NaughtyHunter). O hesap PARTIDEYSE saatlik ozet (/ozet),
   'Takip bitti', /durum ve gunluk / haftalik ozet (/gun, /dun, /hafta) iki bloga ayrilir: once senin

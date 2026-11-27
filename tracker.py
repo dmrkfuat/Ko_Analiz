@@ -214,6 +214,7 @@ class Tracker(SatirBolumu, PartiBolumu, SlotBolumu, TurBolumu, PotBolumu, DevamB
             self.paused_total = 0.0
             self._pause_t = None
             self.carried = []                   # 4.8: sürdürülen takibin geçmişteki önceki parçaları (bitince silinir)
+            self.approx_until = 0.0             # 4.8: bu andan önceki drop / coin zamanları yaklaşık (geçmişten devam)
             self.started = time.time()
             self.ended = None
             self.version = 0

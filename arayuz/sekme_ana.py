@@ -8,7 +8,8 @@ from tkinter import messagebox, ttk
 
 import core
 import ui
-from arayuz.ortak import BG, FG, PANEL, MUTED, DIM, GOOD, BAD, WARN, GOLD, GREEN, AMBER, BLUE, PURPLE, MAX_EVENTS
+from arayuz.ortak import BG, FG, PANEL, MUTED, DIM, GOOD, BAD, WARN, GOLD, GREEN, AMBER, BLUE, PURPLE, MAX_EVENTS, \
+    EVENT_COLORS
 from ortam import SHOT_DIR, open_path
 
 
@@ -207,6 +208,44 @@ class AnaEkranSekmesi(object):
         if self.tray and self.worker and self.started_at:
             self.tray.set_title("KO Takip — %s · %s" % (core._hms(s.get("active_sec", 0)),
                                                          "duraklatıldı" if s.get("paused") else (", ".join(s["active"]) or "sorun yok")))
+
+    def _refill_live(self, tr):
+        """4.8: takibe devamda ana ekrandaki canlı olay akışını geri yüklenen takipten doldurur (drop'lar, coin
+        satırları, olaylar; saat sırasıyla, en yeni üstte). Eski sürümün kaydından kurulan bölümde zamanlar saat
+        içinde yaklaşık: saniyesiz ve '~' ile yazılır; o bölümün coin satırları (miktarlar ortalama) yazılmaz."""
+        lb = getattr(self, "events_live", None)
+        if lb is None:
+            return
+        with tr.lock:
+            drops, coins, events = list(tr.drop_log), list(tr.coin_log), [list(e) for e in tr.events]
+            approx, started = float(getattr(tr, "approx_until", 0) or 0), tr.started
+        rows = [(t, "%s: %s" % (who, label), "drop") for t, who, label in drops]
+        rows += [(t, "Picked up %d Coins" % c, "coin") for t, c in coins if t > approx]
+        day = datetime.date.fromtimestamp(started)            # olaylarda yalnız saat var: gece yarısı geçilince gün +1
+        prev = None
+        for e in events:
+            try:
+                tm = datetime.datetime.strptime(str(e[0]), "%H:%M:%S").time()
+            except ValueError:
+                continue
+            t = datetime.datetime.combine(day, tm).timestamp()
+            if prev is not None and t < prev - 3600:
+                day += datetime.timedelta(days=1)
+                t = datetime.datetime.combine(day, tm).timestamp()
+            prev = t
+            kind = {"alarm": "alarm", "valuable": "valuable"}.get(e[3] if len(e) > 3 else "", "info")
+            rows.append((t, e[2] if len(e) > 2 else "", kind))
+        rows.sort(key=lambda r: r[0])
+        rows = rows[-MAX_EVENTS:]
+        for t, text, kind in reversed(rows):                  # güncellemeden sonraki olayların altına, yeniden eskiye
+            ts = datetime.datetime.fromtimestamp(t)
+            lb.insert("end", "%s  %s" % ("~" + ts.strftime("%H:%M") + "  " if t <= approx else ts.strftime("%H:%M:%S"),
+                                         text))
+            lb.itemconfig("end", fg="#d6b45c" if kind == "coin" else EVENT_COLORS.get(kind, FG))
+        if lb.size() > MAX_EVENTS:
+            lb.delete(MAX_EVENTS, "end")
+        if coins:
+            self._coin_feed_t = max(getattr(self, "_coin_feed_t", 0) or 0, coins[-1][0])   # coin akışı yinelemesin
 
     def _coin_feed(self, s):
         """4.8: Ana ekrandaki canlı olaylara 'Picked up X Coins' satırları."""

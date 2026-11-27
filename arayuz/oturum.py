@@ -193,6 +193,11 @@ class OturumBolumu(object):
         if not st:
             return
         tr = self.worker.tracker
+        if st.get("carried") and not st.get("approx_until"):
+            # 4.8: eski sürümün devam kaydında yaklaşık bölümün sonu yok: devralınan geçmiş kaydının bitişi
+            ends = [h.get("end") or 0 for h in self.history.sessions if h.get("id") in st["carried"]]
+            if ends:
+                st["approx_until"] = max(ends)
         tr.import_state(st)
         s = tr.snapshot()
         if app and app.get("sum_base"):
@@ -201,6 +206,10 @@ class OturumBolumu(object):
         else:
             self._summary_text(s, reset=True)                # sonraki saatlik özet yalnız bundan sonrasını yazar
         self.cfg["spot"] = s.get("slot") or self.cfg.get("spot", "")
+        try:
+            self._refill_live(tr)                            # 4.8: ana ekrandaki olay akışı da kaldığı yerden
+        except Exception:
+            log_error("olay akışını doldurma", traceback.format_exc())
         msg = "Takip kaldığı yerden sürüyor (%s): süre %s · coin %s · tahmini kazancın %s" % (
             what, core._hms(s.get("active_sec", 0)), core.fmt_coin(s["coins"]), core.fmt_coin(s["value_me"]))
         self.add_event(msg, "info")
