@@ -191,12 +191,40 @@ def period_summary(sessions, t0, t1, who, price_fn):
     return d
 
 
-def summary_text(d, title):
-    """Telegram'a gidecek gün / hafta özeti metni."""
+def own_period(sessions, t0, t1, name, price_fn):
+    """4.8: diğer hesabın (ör. NaughtyHunter) [t0, t1) arasında başlayan ve partide bulunduğu takiplerdeki toplamı.
+    Coin payı geçmiş kaydına 4.8'den beri yazılıyor ('member_coins'); daha eski kayıtlarda yalnız drop ve eşya değeri
+    vardır (nocoin = coin payı kayıtlı olmayan takip sayısı)."""
+    key = name.casefold()
+    d = {"n": 0, "coins": 0, "drops": 0, "value": 0, "nocoin": 0}
+    for s in sessions:
+        if not (t0 <= s.get("start", 0) < t1):
+            continue
+        mc = {k.casefold(): v for k, v in (s.get("member_coins") or {}).items()}
+        in_items = any(k.casefold() == key for k in (s.get("items") or {}))
+        if not (in_items or mc.get(key)):
+            continue
+        _c, val, n, _p = session_value(s, name, price_fn)
+        coin = mc.get(key, 0)
+        d["n"] += 1
+        d["coins"] += coin
+        d["drops"] += n
+        d["value"] += coin + val
+        if "member_coins" not in s:
+            d["nocoin"] += 1
+    return d
+
+
+def summary_text(d, title, own=None, main=""):
+    """Telegram'a gidecek gün / hafta özeti metni. 4.8: own = [(ad, own_period sonucu)] partide bulunmuş diğer
+    hesaplar: senin bloğundan sonra her biri ve hesapların toplamı."""
     if not d["n"]:
         return "%s\nBu dönemde kayıtlı takip yok." % title
     hrs = d["sec"] / 3600.0
+    own = [(n, o) for n, o in (own or []) if o["n"]]
     L = [title, "Süre: %s · %d oturum" % (core._hms(d["sec"]), d["n"])]
+    if own:
+        L.append("👤 %s" % (main or "Sen"))
     L.append("Coin: %s" % core.fmt_coin(d["coins"]))
     L.append("Tahmini kazanç: %s%s" % (core.fmt_coin(d["value"]),
                                         " (saatte ~%s)" % core.fmt_coin(d["value"] / hrs) if hrs >= 0.1 else ""))
@@ -221,6 +249,17 @@ def summary_text(d, title):
     top = sorted(d["item_val"].items(), key=lambda x: -x[1])[:3]
     if top:
         L.append("En çok kazandıran: " + ", ".join("%s ×%d (%s)" % (l, d["items"][l], core.fmt_coin(v)) for l, v in top))
+    if own:
+        tot = d["value"]
+        for n, o in own:
+            tot += o["value"]
+            L.append("👤 %s (%d takip)" % (n, o["n"]))
+            L.append("Coin: %s%s · drop: %d" % (core.fmt_coin(o["coins"]), " (%d eski takipte coin payı kayıtlı değil)"
+                                                 % o["nocoin"] if o["nocoin"] else "", o["drops"]))
+            L.append("Tahmini kazanç: %s%s" % (core.fmt_coin(o["value"]), " (saatte ~%s)" % core.fmt_coin(o["value"] / hrs)
+                                               if hrs >= 0.1 else ""))
+        L.append("🧮 Hesapların toplamı: tahmini kazanç %s%s" % (
+            core.fmt_coin(tot), " · masraf sonrası %s" % core.fmt_coin(tot - d["pot"]) if d["pot"] else ""))
     if len(d["days"]) > 1:
         L.append("")
         for day, (v, sec) in d["days"].items():

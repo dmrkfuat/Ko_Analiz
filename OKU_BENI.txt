@@ -30,11 +30,15 @@ KO TAKIP v4.8.0 - kullanim
   Coins' satirlarindan anliyordu; coin vermeyen moblarda (or. seviyene gore cok dusuk mob, yalniz esya duser)
   slot hic algilanmiyor, Spot kutusu bos kaliyordu. Artik coin gelmezse senin aldigin esyalar sayilir (ayni anda
   gelen esyalar tek mob).
-- SAATLIK TELEGRAM OZETINDE DIGER HESAPLARIN: Ayarlar > Karakter ve parti > 'Diger hesaplarim' alanina
-  partideki kendi diger karakterlerini virgulle yaz (or. NaughtyHunter). Saatlik ozette (ve /ozet) once senin
-  blogun ('👤 NaughtyThief': altin, coin, mob, drop, kazanc, masraf), sonra her biri icin '👤 NaughtyHunter':
-  coin payi, drop, tahmini kazanc; en altta '🧮 Hesaplarin toplami' (masraf varsa masraf sonrasi da). Altin ve
-  pot yalniz bu bilgisayarda okunan karakterden okunur. Alan bossa mesaj eskisi gibi.
+- TELEGRAM RAPORLARINDA DIGER HESAPLARIN: Ayarlar > Karakter ve parti > 'Diger hesaplarim' alanina partideki
+  kendi diger karakterlerini virgulle yaz (or. NaughtyHunter). O hesap PARTIDEYSE saatlik ozet (/ozet),
+  'Takip bitti', /durum ve gunluk / haftalik ozet (/gun, /dun, /hafta) iki bloga ayrilir: once senin
+  blogun ('👤 NaughtyThief': altin, coin, mob, drop, kazanc, masraf), sonra '👤 NaughtyHunter': coin payi,
+  drop, tahmini kazanc; en altta '🧮 Hesaplarin toplami' (masraf varsa masraf sonrasi da). Partide degilse
+  (saatlikte: o saatte partide gorunmedi ve bir sey almadi) mesaj eskisi gibi. Altin ve pot yalniz bu
+  bilgisayarda okunan karakterden okunur. Gecmis kaydina uyelerin coin payi bu surumden beri yaziliyor;
+  daha eski takiplerde gun / hafta ozeti Hunter'in yalniz drop ve esya degerini sayar ('coin payi kayitli
+  degil' notu).
 - MESAJ KUTUSU KAYDIRILINCA CIFT SAYMA DUZELDI: mesaj kutusu fare tekerlegiyle yukari kaydirilip (ya da sohbet
   sekmesi degistirilip) geri gelince son satirlar yeniden sayilabiliyordu (drop ve coin fazla cikiyordu).
   Program okudugu satirlari artik ~300 satirlik bir hafizada (piksel olarak, sirasiyla) tutar: kutu ne kadar

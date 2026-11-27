@@ -1264,10 +1264,14 @@ class Tracker(object):
             # 4.8: üyelerin coini (her biri katıldığından beri) slotlara senin coinin oranında dağıtılır
             share = sum(self.coins_member.values()) / float(self.coins) if self.coins and self.coins_shared else 0
             val_all = coins * (1 + share) + sum(c * prices.get(l, 0) for ctr in items.values() for l, c in ctr.items())
+            # 4.8: üyelerin coin payı bu slota da senin coinin oranında (gün / hafta özetinde diğer hesaplar için)
+            mc = {n: int(round(c * coins / float(self.coins))) for n, c in self._member_coins().items()
+                  if c} if self.coins and self.coins_shared else {}
             out.append({"name": g["name"], "start": a, "end": b, "sec": int(act * (b - a) / total),
                         "pot_cost": self.pot_cost(a, b), "pots_used": self.pots_used_between(a, b),
                         "zone": g["zone"], "x": g["x"], "y": g["y"], "kills": kills, "coins": coins,
-                        "items": {w: dict(c) for w, c in items.items()}, "value_main": val_main, "value_total": val_all})
+                        "items": {w: dict(c) for w, c in items.items()}, "value_main": val_main, "value_total": val_all,
+                        "member_coins": mc})
         return out
 
     def slot_hours(self, seg):

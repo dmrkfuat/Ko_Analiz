@@ -266,6 +266,7 @@ def session_from_slot(s, g, hours, report_base):
         "pot_cost": g.get("pot_cost", 0),
         "pots_used": dict(g.get("pots_used") or {}), "pot_prices": dict(s.get("pot_prices") or {}),   # 4.6.6
         "item_market": dict(s.get("item_market") or {}),                                              # 4.6.9
+        "member_coins": dict(g.get("member_coins") or {}),                                            # 4.8
     }
 
 
@@ -285,6 +286,9 @@ def merge_short_slots(segs, min_sec):
         pu = collections.Counter(a.get("pots_used") or {})
         pu.update(b.get("pots_used") or {})
         m["pots_used"] = dict(pu)
+        mc = collections.Counter(a.get("member_coins") or {})            # 4.8
+        mc.update(b.get("member_coins") or {})
+        m["member_coins"] = dict(mc)
         items = {}
         for src in (a.get("items") or {}, b.get("items") or {}):
             for who, ctr in src.items():
@@ -327,4 +331,6 @@ def session_from_snapshot(s, spot, report_base):
         "pot_cost": s.get("pot_cost", 0), "pots_used": dict(s.get("pots_used") or {}),
         "pot_prices": dict(s.get("pot_prices") or {}),
         "item_market": dict(s.get("item_market") or {}),
+        # 4.8: parti üyelerinin coin payı (katıldığından beri) — gün / hafta özetinde 'Diğer hesaplarım' için
+        "member_coins": {n: c for n, c in (s.get("coins_member") or {}).items() if c},
     }
