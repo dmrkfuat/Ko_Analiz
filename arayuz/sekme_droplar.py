@@ -587,6 +587,7 @@ class DroplarSekmesi(object):
         prices = s.get("prices", {})
         noearn = set(s.get("noearn") or ())            # 4.8: kazanca dahil değil
         rates = core.drop_rates(s)                  # 4.3: 'her ~N mobda 1' (parti geneli)
+        totals = core.drop_totals(s)                # 4.8: 1-2 kez düşene oran yazılmaz ('partide N kez')
         q = self.drop_search.get()
         mine = self._mine()
         coin = bool(self.cfg.get("drop_coin", True)) and self.drop_filter == "all" and not q
@@ -602,7 +603,7 @@ class DroplarSekmesi(object):
             return core.fmt_coin(p) if p else ("hariç" if label in noearn else "—")
 
         def rtext(label):
-            return core.rate_text(rates[label]) if label in rates else ""
+            return core.rate_cell(rates, totals, label)
 
         last = {}                                       # kapalı satır özeti: filtreye uyan son drop
         for ts, who, label in s.get("drops") or []:

@@ -208,15 +208,33 @@ def party_coin_lines(groups):
                                                        for c, names in groups]
 
 
-def rate_rows(s, min_count=3):
+RATE_MIN = 3                    # 4.8: drop oranı en az bu kadar düşen eşyaya yazılır (1-2 drop'tan oran çıkmaz)
+
+
+def drop_totals(s):
+    """Parti genelinde her eşyanın toplam adedi."""
+    tot = collections.Counter()
+    for ctr in s.get("items", {}).values():
+        tot.update(ctr)
+    return tot
+
+
+def rate_cell(rates, tot, label):
+    """4.8: Drop'lar sekmesinin ORAN hücresi: en az RATE_MIN kez düşene 'her ~N mobda 1', 1-2 kez düşene
+    'partide N kez' (oran parti geneli; tek drop'tan 'her ~1008 mobda 1' yanıltıcıydı)."""
+    if label not in rates:
+        return ""
+    c = tot.get(label, 0)
+    return rate_text(rates[label]) if c >= RATE_MIN else "partide %d kez" % c
+
+
+def rate_rows(s, min_count=RATE_MIN):
     """4.8: raporda drop oranı yalnız en az 3 kez düşen eşyalara yazılır (1-2 drop'tan oran çıkmaz).
     Dönüş: [(eşya, N)] (sık düşen önce), [(eşya, adet)] az düşenler."""
     dr = drop_rates(s)
     if not dr:
         return [], []
-    tot = collections.Counter()
-    for ctr in s.get("items", {}).values():
-        tot.update(ctr)
+    tot = drop_totals(s)
     often = sorted(((l, n) for l, n in dr.items() if tot[l] >= min_count), key=lambda x: x[1])
     rare = sorted(((l, tot[l]) for l in dr if tot[l] < min_count), key=lambda x: (-x[1], x[0].casefold()))
     return often, rare

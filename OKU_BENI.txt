@@ -72,7 +72,8 @@ KO TAKIP v4.8.0 - kullanim
   Olaylar'da parti katildi / ayrildi / referans / solo bildirimleri tek satirda toplanir ('Parti degisiklikleri:
   4 katilma, 3 ayrilma · son durum 7 kisi'); parti uyarilari ([goruntu]) ve 'Partide yeni ad' ayri kalir. Drop
   oranlari yalniz en az 3 kez dusen esyalara yazilir, 1-2 kez dusenler 'Az dusenler' satirinda adetle. Bitmis
-  raporda son tur 'suruyor' yerine takibin bitis saatiyle biter. Drop'lar sekmesi ve CSV degismedi.
+  raporda son tur 'suruyor' yerine takibin bitis saatiyle biter. Drop'lar sekmesinin ORAN sutununda da 1-2 kez
+  dusen esyaya oran yazilmaz: 'her ~1008 mobda 1' yerine 'partide 1 kez' / 'partide 2 kez'. CSV degismedi.
 - COIN VERMEYEN MOBDA KESILEN MOB: mob sayaci her 'Picked up X Coins' satirini bir mob sayar; coin gelmeyince 0
   kaliyordu. Artik son 60 sn'de coin gelmediyse senin aldigin esyalar sayilir (1,5 sn icinde gelenler tek mob).
   Ana ekranda kartin altinda 'coin gelmiyor · drop'lardan tahmin' yazar; rapor ve Telegram'da 'drop'lardan
