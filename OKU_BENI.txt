@@ -61,6 +61,13 @@ KO TAKIP v4.8.0 - kullanim
   mob. Canin yarisindan az vurup biraktigin hedef sayilmaz. Ana ekranda kartin altinda 'vuruslardan', raporda
   ve Telegram'da ' · vuruslardan'. Coin veren moblarda mob eskisi gibi coin satirindan; vurus gorunmuyorsa
   drop'lardan tahmin. Mesaj kutusundaki beyaz satirlar (hasar) artik her karede okunur.
+- RAPOR DUZENI (txt / html): partide ortak coin her uyenin kartinda tekrar yazilmaz; senin kartinin altinda bir
+  kez 'Parti coin'i' bolumunde tutara gore (or. '193K  NaughtyHunter, SilentBoss' · gec katilanlar ayri satirda).
+  Uye kartinda yalniz esyalar kalir, basliktaki deger 'coin dahil' yazar; yalniz coin'i olan uyenin karti olmaz.
+  Olaylar'da parti katildi / ayrildi / referans / solo bildirimleri tek satirda toplanir ('Parti degisiklikleri:
+  4 katilma, 3 ayrilma · son durum 7 kisi'); parti uyarilari ([goruntu]) ve 'Partide yeni ad' ayri kalir. Drop
+  oranlari yalniz en az 3 kez dusen esyalara yazilir, 1-2 kez dusenler 'Az dusenler' satirinda adetle. Bitmis
+  raporda son tur 'suruyor' yerine takibin bitis saatiyle biter. Drop'lar sekmesi ve CSV degismedi.
 - COIN VERMEYEN MOBDA KESILEN MOB: mob sayaci her 'Picked up X Coins' satirini bir mob sayar; coin gelmeyince 0
   kaliyordu. Artik son 60 sn'de coin gelmediyse senin aldigin esyalar sayilir (1,5 sn icinde gelenler tek mob).
   Ana ekranda kartin altinda 'coin gelmiyor · drop'lardan tahmin' yazar; rapor ve Telegram'da 'drop'lardan

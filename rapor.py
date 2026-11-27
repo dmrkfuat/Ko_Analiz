@@ -1,7 +1,7 @@
 # -*- coding: utf-8 -*-
 """Biçimleme (coin, sayı, süre) ve oturum raporu: txt / html / csv, drop oranları, masraf, tur ve slot satırları.
 Telegram metinleri bunları kullanır (metinler.py)."""
-import os, time, datetime, html, collections
+import os, re, time, datetime, html, collections
 
 from ayar import VERSION
 
@@ -124,11 +124,14 @@ def tur_lines(s):
     if not turs:
         return []
     L = ["Turlar (town / satış arası):"]
-    for i, t in enumerate(turs + [s.get("tur_now") or {}], 1):
+    now_t = s.get("tur_now") or {}
+    for i, t in enumerate(turs + [now_t], 1):
         if not t:
             continue
         a = datetime.datetime.fromtimestamp(t["start"]).strftime("%H:%M")
-        b = datetime.datetime.fromtimestamp(t["end"]).strftime("%H:%M") if t.get("end") else "sürüyor"
+        # 4.8: takip bittiyse son tur takibin bitişinde biter ('sürüyor' yalnız takip sürerken)
+        end = t.get("end") or (s.get("ended") if t is now_t else None)
+        b = datetime.datetime.fromtimestamp(end).strftime("%H:%M") if end else "sürüyor"
         L.append("  Tur %d  %s–%s  %d drop · tahmini %s%s%s" % (
             i, a, b, t.get("drops", 0), fmt_coin(t.get("value", 0)),
             " · satışta altın +%s" % fmt_coin(t["sold"]) if t.get("sold") else "",
@@ -175,8 +178,70 @@ def report_rows(s):
     return out
 
 
+def report_cards(s):
+    """4.8: rapor kartları. Üyelerin ortak coin'i karttan çıkar, raporda bir kez 'Parti coin'i' bölümünde yazılır;
+    yalnız coin'i olan (eşyası olmayan) üyenin kartı olmaz.
+    Dönüş: [(ad, eşya, değer, satırlar, üyenin coin'i)], [(coin, [ad, ...])] (coin büyükten küçüğe)."""
+    cards, groups = [], collections.OrderedDict()
+    for n, total, value, rows in report_rows(s):
+        coin = 0
+        if n != s["main"]:
+            coin = sum(v for label, _val, _unk, v in rows if label == "Coin")
+            rows = [r for r in rows if r[0] != "Coin"]
+            if coin:
+                groups.setdefault(coin, []).append(n)
+            if not rows:
+                continue
+        cards.append((n, total, value, rows, coin))
+    return cards, sorted(groups.items(), key=lambda x: -x[0])
+
+
+PARTY_COIN_NOTE = "partide ortak: her üye katıldığından beri senin aldığın kadar alır"
+
+
+def party_coin_lines(groups):
+    """4.8: 'Parti coin'i (...):' ve her tutar için bir satır: '   193K      NaughtyHunter, SilentBoss'
+    (tutar ile adlar arasında en az 2 boşluk: geçmişten devamda takip/devam.py report_extras okur)."""
+    if not groups:
+        return []
+    return ["Parti coin'i (%s):" % PARTY_COIN_NOTE] + ["   %-8s  %s" % (fmt_coin(c), ", ".join(names))
+                                                       for c, names in groups]
+
+
+def rate_rows(s, min_count=3):
+    """4.8: raporda drop oranı yalnız en az 3 kez düşen eşyalara yazılır (1-2 drop'tan oran çıkmaz).
+    Dönüş: [(eşya, N)] (sık düşen önce), [(eşya, adet)] az düşenler."""
+    dr = drop_rates(s)
+    if not dr:
+        return [], []
+    tot = collections.Counter()
+    for ctr in s.get("items", {}).values():
+        tot.update(ctr)
+    often = sorted(((l, n) for l, n in dr.items() if tot[l] >= min_count), key=lambda x: x[1])
+    rare = sorted(((l, tot[l]) for l in dr if tot[l] < min_count), key=lambda x: (-x[1], x[0].casefold()))
+    return often, rare
+
+
+def rare_text(rare):
+    return "Az düşenler (1–2 kez, oran hesaplanmadı): " + ", ".join("%s ×%d" % x for x in rare)
+
+
+def _wrap(text, width=110, indent="   ", more="      "):
+    """Satırı virgüllerden böler (eşya adlarının ortasından bölmez)."""
+    out, cur = [], indent
+    for i, w in enumerate(text.split(", ")):
+        w = w + ("," if i < text.count(", ") else "")
+        if len(cur) + len(w) + 1 > width and cur.strip():
+            out.append(cur.rstrip())
+            cur = more
+        cur += ("" if cur in (indent, more) else " ") + w
+    if cur.strip():
+        out.append(cur.rstrip())
+    return out
+
+
 def _duration(s):
-    if "active_sec" in s:                       # duraklatılan süre hariç
+    if "active_sec" in s:                      # duraklatılan süre hariç
         return max(0, int(s["active_sec"]))
     return max(0, int((s["ended"] or time.time()) - s["started"]))
 
@@ -185,8 +250,44 @@ def _hms(sec):
     return "%02d:%02d:%02d" % (sec // 3600, sec % 3600 // 60, sec % 60)
 
 
+_JOIN_RE = re.compile(r"Partiye katıldı: ([^—·]+)")
+_LEFT_RE = re.compile(r"Partiden ayrıldı: ([^—·]+)")
+
+
+def _party_digest(grp, s):
+    """4.8: uyarı olmayan parti bildirimleri (katıldı / ayrıldı / referans / solo) raporda tek satır:
+    '21:27–21:34  Parti değişiklikleri: 6 katılma, 3 ayrılma, 1 kez solo (13 bildirim) · son durum 7 kişi'."""
+    joins = leaves = solo = 0
+    for e in grp:
+        t = str(e[2])
+        m = _JOIN_RE.search(t)
+        joins += len([x for x in m.group(1).split(",") if x.strip()]) if m else 0
+        m = _LEFT_RE.search(t)
+        leaves += len([x for x in m.group(1).split(",") if x.strip()]) if m else 0
+        solo += t.startswith("Partisiz")
+    bits = [b for n, b in ((joins, "%d katılma" % joins), (leaves, "%d ayrılma" % leaves),
+                           (solo, "%d kez solo" % solo)) if n]
+    size = s.get("party_size") or 1
+    a, b = str(grp[0][0])[:5], str(grp[-1][0])[:5]
+    text = "Parti değişiklikleri: %s(%d bildirim) · son durum %s" % (
+        ", ".join(bits) + " " if bits else "", len(grp), "%d kişi" % size if size > 1 else "solo")
+    return [a if a == b else "%s–%s" % (a, b), "parti", text, "info", None]
+
+
 def _event_summary(s):
-    ev = [e for e in s["events"] if (len(e) > 3 and e[3] in ("alarm", "valuable")) or e[1] in ("parti", "oyun")]
+    """Rapordaki olaylar ve özet ('2 parti uyarısı, 1 oyun kapanması'). 4.8: uyarı olmayan parti bildirimleri
+    tek özet satırında (ilk bildirimin yerinde); parti uyarıları ve 'Partide yeni ad' ayrı kalır."""
+    alarm = lambda e: len(e) > 3 and e[3] in ("alarm", "valuable")
+    ev, grp = [], []
+    for e in s["events"]:
+        if alarm(e) or e[1] == "oyun" or (e[1] == "parti" and str(e[2]).startswith("Partide yeni ad")):
+            ev.append(e)
+        elif e[1] == "parti":
+            if not grp:
+                ev.append(None)                     # özet satırının yeri
+            grp.append(e)
+    if grp:
+        ev[ev.index(None)] = grp[0] if len(grp) == 1 else _party_digest(grp, s)
     c = collections.Counter(e[1] for e in s["events"] if len(e) > 3 and e[3] in ("alarm", "valuable"))
     parts = ["%d %s" % (c[k], v) for k, v in EVENT_KINDS.items() if c[k]]
     return ev, (", ".join(parts) if parts else "uyarı yok")
@@ -255,17 +356,16 @@ def build_report(t):
         lines.append("")
         lines += tl
     lines.append("")
-    for n, total, value, rows in report_rows(s):
+    cards, groups = report_cards(s)
+    for n, total, value, rows, coin in cards:
         head = n + ("   (%d eşya)" % total if total else "")
         if value and value != s["coins"]:
-            head += "   ~%s" % fmt_coin(value)
+            head += "   ~%s" % fmt_coin(value) + (" (%s coin dahil)" % fmt_coin(coin) if coin else "")
         lines.append(head)
         if not rows:
             lines.append("   (drop yok)")
         for label, val, unk, v in rows:
-            if label == "Coin" and n != s["main"]:
-                lines.append("   %s Coin   (partide ortak: katıldığından beri senin aldığın kadar)" % val)
-            elif label == "Coin":
+            if label == "Coin":
                 extra = "%d satır" % s["coin_lines"]
                 if fmt_coin(s["coins"]) != str(s["coins"]):
                     extra = "%s · %s" % (fmt_int(s["coins"]), extra)
@@ -275,11 +375,16 @@ def build_report(t):
             else:
                 lines.append("   %s %s%s%s" % (val, label, " ?" if unk else "", "   ~%s" % fmt_coin(v) if v else ""))
         lines.append("")
+        if n == s["main"] and groups:               # 4.8: ortak coin bir kez, senin kartının altında
+            lines += party_coin_lines(groups)
+            lines.append("")
     ev, summary = _event_summary(s)
-    dr = drop_rates(s)
-    if dr:
+    often, rare = rate_rows(s)
+    if often or rare:
         lines.append("Drop oranları (parti geneli, %d mob):" % s["kills"])
-        lines += ["   %-28s %s" % (label, rate_text(n)) for label, n in sorted(dr.items(), key=lambda x: x[1])]
+        lines += ["   %-28s %s" % (label, rate_text(n)) for label, n in often]
+        if rare:
+            lines += _wrap(rare_text(rare))
         lines.append("")
     lines.append("Olaylar: " + summary)
     lines += ["   %s  %s%s" % (e[0], e[2], "  [görüntü]" if len(e) > 4 and e[4] else "") for e in ev] or ["   (olay yok)"]
@@ -323,9 +428,11 @@ def build_html(t, base_dir=None):
     if sl:
         parts.append("<div class='meta'>%s</div>" % "<br>".join(e(x) for x in sl))
     parts.append("<div class='grid'>")
-    for n, total, value, rows in report_rows(s):
+    cards, groups = report_cards(s)
+    for n, total, value, rows, coin in cards:
         parts.append("<div class='card'><h2>%s%s</h2><table>" % (
-            e(n), "<small>~%s</small>" % fmt_coin(value) if value else ""))
+            e(n), "<small>~%s%s</small>" % (fmt_coin(value), " · %s coin dahil" % fmt_coin(coin) if coin else "")
+            if value else ""))
         if not rows:
             parts.append("<tr><td class='note'>drop yok</td></tr>")
         for label, val, unk, v in rows:
@@ -334,6 +441,10 @@ def build_html(t, base_dir=None):
                 title, e(val), " class='unk'" if unk else "", e(label), " ?" if unk else "",
                 fmt_coin(v) if v and label != "Coin" else ""))
         parts.append("</table></div>")
+        if n == s["main"] and groups:               # 4.8: ortak coin bir kez, senin kartının yanında
+            parts.append("<div class='card'><h2>Parti coin'i</h2><table>%s</table><div class='note'>%s</div></div>" % (
+                "".join("<tr><td class='n'>%s</td><td>%s</td></tr>" % (fmt_coin(c), e(", ".join(names)))
+                        for c, names in groups), e(PARTY_COIN_NOTE[0].upper() + PARTY_COIN_NOTE[1:] + ".")))
     parts.append("</div>")
     ev, summary = _event_summary(s)
     items = []
@@ -343,11 +454,11 @@ def build_html(t, base_dir=None):
         if len(x) > 4 and x[4]:
             rel = os.path.relpath(x[4], base_dir).replace("\\", "/") if base_dir else x[4]
             shots.append("<a href='%s'><img src='%s'>%s %s</a>" % (e(rel), e(rel), e(x[0]), e(x[2])))
-    dr = drop_rates(s)
-    if dr:
-        parts.append("<div class='ev'><b>Drop oranları</b> (parti geneli, %d mob)<table>%s</table></div>" % (
-            s["kills"], "".join("<tr><td>%s</td><td class='v'>%s</td></tr>" % (e(l), e(rate_text(n)))
-                                for l, n in sorted(dr.items(), key=lambda x: x[1]))))
+    often, rare = rate_rows(s)
+    if often or rare:
+        parts.append("<div class='ev'><b>Drop oranları</b> (parti geneli, %d mob)<table>%s</table>%s</div>" % (
+            s["kills"], "".join("<tr><td>%s</td><td class='v'>%s</td></tr>" % (e(l), e(rate_text(n))) for l, n in often),
+            "<div class='note'>%s</div>" % e(rare_text(rare)) if rare else ""))
     parts.append("<div class='ev'><b>Olaylar:</b> %s<ul>%s</ul></div>" % (e(summary), "".join(items) or "<li>olay yok</li>"))
     if shots:
         parts.append("<div class='shots'>%s</div>" % "".join(shots))

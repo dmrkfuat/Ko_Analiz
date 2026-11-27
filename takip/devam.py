@@ -121,11 +121,24 @@ def report_extras(text):
     """4.8: rapor metninden geçmiş kaydında olmayanlar: altının başlangıcı ve üyelerin coin payı (yuvarlanmış)."""
     out = {"gold_start": None, "member_coins": {}}
     who = None
+    party = False                                   # 4.8: 'Parti coin'i (partide ortak ...):' bölümünün içinde
     for ln in (text or "").splitlines():
         m = re.match(r"^Altın\s*:\s*([\d.]+)\s*→", ln)
         if m:
             out["gold_start"] = int(m.group(1).replace(".", ""))
             continue
+        if ln.startswith("Parti coin'i (partide ortak"):
+            party, who = True, None
+            continue
+        if party:
+            m = re.match(r"^\s+(\S+(?: \S+)?)\s{2,}(\S.*)$", ln)   # '   193K      NaughtyHunter, SilentBoss'
+            v = parse_coin(m.group(1)) if m else 0
+            if v:
+                for n in m.group(2).split(", "):
+                    if n.strip():
+                        out["member_coins"][n.strip()] = v
+                continue
+            party = False
         m = re.match(r"^(\S.*?)\s{3,}\(\d+ eşya\)", ln)
         if m:
             who = m.group(1).strip()
