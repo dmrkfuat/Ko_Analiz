@@ -204,6 +204,10 @@ class OturumBolumu(object):
             if ends:
                 st["approx_until"] = max(ends)
         tr.import_state(st)
+        fixed = getattr(tr, "_pot_fixed", None)
+        if fixed:                                            # 4.8: eski kuralla sayılmış yanlış okumalar çıkarıldı
+            tr.log("pot", "Pot masrafı düzeltildi: yanlış okumadan sayılan %s harcamadan çıkarıldı" % ", ".join(
+                "%s ×%d" % x for x in fixed.items()))
         s = tr.snapshot()
         if app and app.get("sum_base"):
             self._sum_base = app["sum_base"]                 # saatlik özet kaldığı saatten sürer

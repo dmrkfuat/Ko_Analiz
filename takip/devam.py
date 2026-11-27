@@ -41,6 +41,7 @@ class DevamBolumu(object):
                 "coins_member": {self.names.display(("p", k)): int(c) for k, c in self.coins_member.items() if c},
                 "pots_used": {k: int(n) for k, n in self.pots_used.items() if n},
                 "pot_use_log": [list(x) for x in self.pot_use_log],
+                "pot_fix": 1,                                  # 4.8: pot harcamasi yeni kuralla sayildi
                 "gold_start": self.gold.get("start"),
                 "events": [list(e) for e in self.events],
                 "mobs": dict(self.mobs),
@@ -89,6 +90,8 @@ class DevamBolumu(object):
             self.pots_used = collections.Counter({k: int(n) for k, n in (st.get("pots_used") or {}).items()})
             self.pot_use_log = collections.deque((tuple(x) for x in st.get("pot_use_log") or []),
                                                  maxlen=self.pot_use_log.maxlen)
+            if not st.get("pot_fix"):
+                self._pot_fix_old()
             if st.get("gold_start") is not None:
                 self.gold["start"] = int(st["gold_start"])          # şimdiki altın yeniden okunur
             self.events = [list(e) for e in st.get("events") or []]
@@ -223,6 +226,7 @@ def state_from_history(parts, report_text="", now=None):
         "coin_log": [list(x) for x in sorted(coin_log)],
         "coins_shared": max(mc.values()) if mc else 0, "coins_member": dict(mc),
         "pots_used": dict(pots), "pot_use_log": [list(x) for x in pot_log],
+        "pot_fix": 1,
         "gold_start": ex["gold_start"], "events": events, "mobs": dict(mobs),
         "slot_segs": segs, "slot": segs[-1]["name"] if segs else None,
         "turs": [], "tur_start": start,             # kayıtta tur yok: tur = takibin tamamı

@@ -127,6 +127,29 @@ class PotBolumu(object):
             self._pot_rise[name] = (now, cur)
         self._pot_set(name, v, now)
 
+    POT_ONE_BY_ONE = ("genie hammer",)      # tek tek harcanan (bir okumada 2+ azalamaz) potlar
+
+    def _pot_fix_old(self):
+        """4.8: onceki surumun kaydindan devam (guncelleme): eski kural yanlis okumayi harcama sayiyordu. Tek tek
+        harcanan potta (Genie Hammer) bir okumada 2+ adetlik 'harcama' okuma hatasidir ('30' -> '20'): kayittan
+        cikarilir, toplam duzeltilir. Bir kez calisir (yeni kayitlarda 'pot_fix' isareti var)."""
+        keep, cut = [], collections.Counter()
+        for t, k, n in self.pot_use_log:
+            if k.lower() in self.POT_ONE_BY_ONE and n >= 2:
+                cut[k] += n
+            else:
+                keep.append((t, k, n))
+        if not cut:
+            return
+        self.pot_use_log = collections.deque(keep, maxlen=self.pot_use_log.maxlen)
+        for k, n in cut.items():
+            left = self.pots_used.get(k, 0) - n
+            if left > 0:
+                self.pots_used[k] = left
+            else:
+                self.pots_used.pop(k, None)
+        self._pot_fixed = dict(cut)
+
     def _pot_refund(self, name, n, now):
         """4.8: son POT_UNDO_WIN sn'de sayılan harcamadan en fazla n adedi geri alır (en yeniden). Dönüş: geri alınan."""
         log, i, back = self.pot_use_log, len(self.pot_use_log) - 1, 0
