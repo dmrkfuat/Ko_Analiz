@@ -256,17 +256,25 @@ _LEFT_RE = re.compile(r"Partiden ayrıldı: ([^—·]+)")
 
 def _party_digest(grp, s):
     """4.8: uyarı olmayan parti bildirimleri (katıldı / ayrıldı / referans / solo) raporda tek satır:
-    '21:27–21:34  Parti değişiklikleri: 6 katılma, 3 ayrılma, 1 kez solo (13 bildirim) · son durum 7 kişi'."""
-    joins = leaves = solo = 0
+    '21:27–21:34  Parti değişiklikleri: 6 katılma, 3 ayrılma, 1 kez solo (13 bildirim) · son durum 7 kişi'.
+    'Parti okuması eski hâline döndü' bir önceki katılma / ayrılmayı geri alır (okuma hatası, sayılmaz)."""
+    joins = leaves = solo = fixed = 0
+    last = (0, 0)
     for e in grp:
         t = str(e[2])
+        if t.startswith("Parti okuması eski hâline döndü"):
+            joins, leaves, last = joins - last[0], leaves - last[1], (0, 0)
+            fixed += 1
+            continue
         m = _JOIN_RE.search(t)
-        joins += len([x for x in m.group(1).split(",") if x.strip()]) if m else 0
+        j = len([x for x in m.group(1).split(",") if x.strip()]) if m else 0
         m = _LEFT_RE.search(t)
-        leaves += len([x for x in m.group(1).split(",") if x.strip()]) if m else 0
+        l = len([x for x in m.group(1).split(",") if x.strip()]) if m else 0
+        if j or l:
+            joins, leaves, last = joins + j, leaves + l, (j, l)
         solo += t.startswith("Partisiz")
     bits = [b for n, b in ((joins, "%d katılma" % joins), (leaves, "%d ayrılma" % leaves),
-                           (solo, "%d kez solo" % solo)) if n]
+                           (solo, "%d kez solo" % solo), (fixed, "%d okuma hatası geri alındı" % fixed)) if n]
     size = s.get("party_size") or 1
     a, b = str(grp[0][0])[:5], str(grp[-1][0])[:5]
     text = "Parti değişiklikleri: %s(%d bildirim) · son durum %s" % (
