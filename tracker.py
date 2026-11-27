@@ -155,6 +155,13 @@ class Tracker(SatirBolumu, PartiBolumu, SlotBolumu, TurBolumu, PotBolumu, DevamB
             self.hourly_kills = collections.Counter()
             # 4.8: coin vermeyen moblarda mob sayısı senin aldığın eşyalardan tahmin edilir (aynı anda gelenler tek mob)
             self.kills_drop = 0                                # bunlardan kaçı eşyadan tahmin
+            # 4.8: coin gelmeyen moblarda mob senin vuruşlarından sayılır ('X received N damage'): hedef değişince /
+            # loot gelince / mobun öğrenilen canı dolunca / vuruş kesilince hedef biter
+            self.kills_hit = 0                                 # bunlardan kaçı vuruşlardan
+            self._hit = None                                   # şu anki hedef {"mob", "dmg", "n", "t0", "t"}
+            self._hit_hp = collections.defaultdict(lambda: collections.deque(maxlen=15))   # mob -> biten hedef hasarları
+            self._hit_pending = collections.deque()            # karar bekleyen biten hedefler (bitiş, mob, hasar, neden)
+            self._dmg_last_t = 0.0
             self._coin_kill_t = collections.deque(maxlen=500)  # coin satırlarının zamanı (tahminde: coin gelmiş mi)
             self._loot_burst = collections.deque()             # karar bekleyen eşya grupları (başlangıç zamanı)
             self._loot_last = 0.0

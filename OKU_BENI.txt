@@ -55,6 +55,12 @@ KO TAKIP v4.8.0 - kullanim
   gidip gelirse gelsin okunan satir bir kez sayilir; kutu yukaridayken gelen yeni satirlar geri inince sayilir.
   Cok uzun (1 dk'dan fazla geriye) kaydirmada arada gelen birkac satir kacabilir (cift saymaz).
   durum.json > log_okuma > mem_veto: hafizanin engelledigi tekrar okuma sayisi.
+- KESILEN MOB VURUSLARINDAN: coin gelmeyen moblarda mob artik senin vuruslarindan sayilir (mesaj kutusundaki
+  'Silan received 848 damage' satirlari). Hedef baska ada gecince, loot ('Picked up ...') gelince, 20 sn vurus
+  olmayinca ya da ayni adli art arda kesilen moblarda mobun canina (onceki oldurmelerden ogrenilir) ulasinca bir
+  mob. Canin yarisindan az vurup biraktigin hedef sayilmaz. Ana ekranda kartin altinda 'vuruslardan', raporda
+  ve Telegram'da ' · vuruslardan'. Coin veren moblarda mob eskisi gibi coin satirindan; vurus gorunmuyorsa
+  drop'lardan tahmin. Mesaj kutusundaki beyaz satirlar (hasar) artik her karede okunur.
 - COIN VERMEYEN MOBDA KESILEN MOB: mob sayaci her 'Picked up X Coins' satirini bir mob sayar; coin gelmeyince 0
   kaliyordu. Artik son 60 sn'de coin gelmediyse senin aldigin esyalar sayilir (1,5 sn icinde gelenler tek mob).
   Ana ekranda kartin altinda 'coin gelmiyor · drop'lardan tahmin' yazar; rapor ve Telegram'da 'drop'lardan

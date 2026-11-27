@@ -55,11 +55,15 @@ def rate_text(n):
 
 
 def kills_drop_note(s):
-    """4.8: ' · drop'lardan tahmin' (mobların hepsi / bir kısmı coin gelmediği için eşyadan sayıldıysa)."""
-    kd, k = s.get("kills_drop") or 0, s.get("kills") or 0
-    if not kd:
-        return ""
-    return " · drop'lardan tahmin" if kd >= k else " · drop'lardan tahmin: %s" % fmt_int(kd)
+    """4.8: mobların hepsi / bir kısmı coin gelmediği için vuruşlardan (' · vuruşlardan') ya da eşyalardan
+    (' · drop'lardan tahmin') sayıldıysa."""
+    k = s.get("kills") or 0
+    out = ""
+    for key, word in (("kills_hit", "vuruşlardan"), ("kills_drop", "drop'lardan tahmin")):
+        n = s.get(key) or 0
+        if n:
+            out += " · %s" % word if n >= k else " · %s: %s" % (word, fmt_int(n))
+    return out
 
 
 def kills_line(s, dur):
@@ -194,6 +198,9 @@ def _notes(s):
     if s.get("kills"):
         notes.append("Kesilen mob tahminidir: her 'Picked up X Coins' satırı bir mob sayılır (okunamayan coin satırları"
                      " dahil); coin bırakmayan moblar ve kaçan satırlar sayılmaz.")
+    if s.get("kills_hit"):
+        notes.append("Coin gelmeyen moblarda mob senin vuruşlarından sayıldı ('X received N damage'): hedef başka moba"
+                     " geçince, loot gelince ya da mobun (önceki öldürmelerden öğrenilen) canı dolunca bir mob.")
     if s.get("kills_drop"):
         notes.append("Coin gelmeyen moblarda (ör. seviyene göre çok düşük mob) mob sayısı senin aldığın eşyalardan"
                      " tahmin edildi: aynı anda gelen eşyalar tek mob sayılır, hiçbir şey düşürmeyen moblar sayılamaz."

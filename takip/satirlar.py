@@ -50,7 +50,8 @@ class SatirBolumu(object):
         now0 = time.time()
         # 4.4: mob adı henüz bilinmiyorsa 5 sn'de bir bak (ilk dakikada gelsin); bulununca 30 sn'de bir
         mob_turn = now0 - self._mob_t >= (self.MOB_EVERY if self.mobs else 5.0)
-        lines = self.log_reader.read(frame, lambda blue: blue or want_all or mob_turn)
+        hits = self.on("kills_hits", True)            # 4.8: hasar satırları her karede okunur (mob vuruşlardan)
+        lines = self.log_reader.read(frame, lambda blue: blue or want_all or mob_turn or hits)
         if mob_turn and any(not b for b, _t in lines):
             self._mob_t = now0
         for b, t in lines:
@@ -68,6 +69,8 @@ class SatirBolumu(object):
         now = time.time()
         with self.lock:
             for blue, text in lines:
+                if not blue and hits:
+                    self._hit_line(text, now)
                 if blue or not only_blue:
                     self.handle_line(text)
                 self._check_inventory(text, now)
@@ -132,6 +135,7 @@ class SatirBolumu(object):
             elif kind == "coin_bad":
                 self.coin_bad += 1
             elif kind == "pickup":
+                self._hit_loot(time.time())             # 4.8: loot geldi: vurulan mob öldü
                 ik = self.itemsb.resolve(p[1])
                 if ik:
                     now = time.time()
@@ -189,6 +193,7 @@ class SatirBolumu(object):
             # hem çift saymaya hem yanlış kişiye yazmaya yol açıyordu. Sadece solo oyunda sayılır.
             if not self.party_known():
                 self._add_item(self.main_key or MAIN, ik, _t)
+        self._hit_tick(now)
         self._loot_kills(now)
 
     LOOT_GAP = 1.5            # 4.8: bu kadar saniye içinde gelen eşyalar aynı mobdan
@@ -204,8 +209,86 @@ class SatirBolumu(object):
             t = self._loot_burst.popleft()
             if any(t - self.LOOT_COIN_WIN <= c <= t + 4.0 for c in self._coin_kill_t):
                 continue
+            if self._dmg_last_t and abs(t - self._dmg_last_t) <= self.LOOT_COIN_WIN:
+                continue                                # 4.8: vuruşlar görünüyor: mob vuruşlardan sayılır
             self.kills += 1
             self.kills_drop += 1
+            self.hourly_kills[int((t - self.started) // 3600)] += 1
+            self.kill_times.append(t)
+            self.version += 1
+
+    # ------------------------------------------------- 4.8: kesilen mob senin vuruşlarından
+    DMG_RE = re.compile(r"^[^A-Za-z\[]*(.+?)\s+r[eo]c[eo]i\w*\s+([0-9OoIl|,.]{1,7})\s*d", re.I)
+    ATK_RE = re.compile(r"[Bb]eg\w*\s+att?ac?k\s+[o0]n\s+(.+?)\s*$")
+    HIT_GAP = 20.0            # bu kadar sn vuruş olmazsa hedef bitmiş sayılır
+    HIT_LEARN = 3             # mobun canı en az bu kadar biten hedefin hasarından öğrenilir
+
+    @staticmethod
+    def _mob_key(name):
+        return re.sub(r"[^a-z]", "", (name or "").lower())
+
+    def _same_mob(self, a, b):
+        ka, kb = self._mob_key(a), self._mob_key(b)
+        return bool(ka) and (ka == kb or (min(len(ka), len(kb)) >= 4 and core._ratio(ka, kb) >= 0.8))
+
+    def _hit_hp_est(self, mob):
+        """Mobun canı: biten hedeflerdeki hasarların ortancası (en az HIT_LEARN örnek)."""
+        v = sorted(self._hit_hp.get(self._mob_key(mob)) or ())
+        return v[len(v) // 2] if len(v) >= self.HIT_LEARN else None
+
+    def _hit_line(self, text, now):
+        """Beyaz satır: 'Silan received 1035 damage' (vuruşun) ya da 'Beginning attack on Silan' (hedef)."""
+        m = self.DMG_RE.search(text or "")
+        if m:
+            mob = re.sub(r"\s+", " ", m.group(1)).strip(" .,:;'\"-_|")
+            num = re.sub(r"[.,]", "", m.group(2).translate(core._DIGIT_FIX))
+            if len(self._mob_key(mob)) < 3 or self._mob_key(mob) in ("you", "yau") or not num.isdigit():
+                return
+            h = self._hit
+            if h and h["dmg"] > 0:
+                if not self._same_mob(mob, h["mob"]):
+                    self._hit_close("hedef", now)       # başka mob vuruluyor: önceki bitti
+                else:
+                    hp = self._hit_hp_est(mob)
+                    if hp and h["dmg"] >= hp:
+                        self._hit_close("can", now)     # önceki aynı adlı mobun canı doldu: bu vuruş yeni moba
+            if not self._hit:
+                self._hit = {"mob": mob, "dmg": 0, "n": 0, "t0": now, "t": now}
+            self._hit["dmg"] += int(num)
+            self._hit["n"] += 1
+            self._hit["t"] = now
+            self._dmg_last_t = now
+            return
+        a = self.ATK_RE.search(text or "")
+        if a and self._hit and self._hit["dmg"] > 0 and not self._same_mob(a.group(1), self._hit["mob"]):
+            self._hit_close("hedef", now)               # başka moba saldırı başladı
+
+    def _hit_loot(self, now):
+        if self._hit and self._hit["dmg"] > 0:
+            self._hit_close("loot", now)
+
+    def _hit_close(self, why, now):
+        h, self._hit = self._hit, None
+        if not h or h["dmg"] <= 0:
+            return
+        if why in ("hedef", "loot"):
+            self._hit_hp[self._mob_key(h["mob"])].append(h["dmg"])     # mobun canını öğren
+        self._hit_pending.append((h["t"], h["mob"], h["dmg"], why))
+
+    def _hit_tick(self, now):
+        """Vuruş kesildiyse hedefi bitir; biten hedefler 4 sn sonra (coin satırı gelebilir) mob sayılır. Coin'li
+        moblarda mob coin satırından sayılır (değişmedi); vazgeçilen hedef (öğrenilen canın yarısından az hasar) sayılmaz."""
+        if self._hit and now - self._hit["t"] > self.HIT_GAP:
+            self._hit_close("ara", now)
+        while self._hit_pending and now - self._hit_pending[0][0] > 4.0:
+            t, mob, dmg, why = self._hit_pending.popleft()
+            if any(t - self.LOOT_COIN_WIN <= c <= t + 4.0 for c in self._coin_kill_t):
+                continue
+            hp = self._hit_hp_est(mob)
+            if why in ("hedef", "ara") and hp and dmg < 0.5 * hp:
+                continue
+            self.kills += 1
+            self.kills_hit += 1
             self.hourly_kills[int((t - self.started) // 3600)] += 1
             self.kill_times.append(t)
             self.version += 1

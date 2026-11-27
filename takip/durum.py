@@ -90,6 +90,7 @@ class DurumBolumu(object):
                 # 4.2
                 "kills": self.kills, "mob": self.mobs.most_common(1)[0][0] if self.mobs else "",
                 "kills_drop": self.kills_drop,                         # 4.8: eşyadan tahmin edilen mob
+                "kills_hit": self.kills_hit,                           # 4.8: vuruşlardan sayılan mob
                 "kills_hour": self._kills_recent(),
                 "last_gain": self.last_gain_t, "self": dict(self.self_st), "weight": self.weight,
                 "pots": dict(self.pots), "pots_t": self.pots_t,
@@ -185,6 +186,7 @@ class DurumBolumu(object):
                                                                          "mem_veto")},
             "coin_satiri": self.coin_lines,
             "droptan_tahmini_mob": self.kills_drop,               # 4.8: coin gelmeyen moblar (eşyadan)
+            "vurustan_mob": self.kills_hit,                       # 4.8: coin gelmeyen moblar (vuruşlardan)
             "kesik_coin_satiri": self.coin_cut,                    # 4.8
             "ocr": dict(core.OCR_STATS),                           # 4.8: tesseract / önbellek
             "baslangic": datetime.datetime.fromtimestamp(s["started"]).isoformat(timespec="seconds"),

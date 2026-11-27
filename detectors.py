@@ -390,7 +390,9 @@ class LineReader(object):
                 if i < idx:
                     self.stats["late"] += 1                   # önceki karede soluk kalmış satır
                 dec["new_blue"].append(i)
-            elif i < idx or not want(False):
+            elif done[i] or not want(False):
+                # 4.8: beyaz satır da yalnız okunmamışsa (eskiden yalnız hizalamanın 'yeni' saydığı satırlar okunuyordu:
+                # kutunun altındaki boş ızgara satırları yüzünden yeni beyaz satırların çoğu - ör. hasar - atlanıyordu)
                 continue
             text = self._cached(sigs[i])
             # 4.2 hız: mavi satırlardan sadece 'HP/SP Recovered' gibi sayılmayan satırlar önbellekten gelir;

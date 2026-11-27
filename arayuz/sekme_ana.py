@@ -267,9 +267,14 @@ class AnaEkranSekmesi(object):
         act = max(1, s.get("active_sec", 0))
         k = s.get("kills", 0)
         kd = s.get("kills_drop") or 0                   # 4.8: coin gelmeyen moblar eşyadan tahmin
+        kh = s.get("kills_hit") or 0                    # 4.8: coin gelmeyen moblar vuruşlardan
         sub = "" if self.chip_kill.sub is not None else None
-        if kd:
-            sub = "coin gelmiyor · drop'lardan tahmin" if kd >= k else "drop'lardan tahmin: %d" % kd
+        parts = []
+        for n, word in ((kh, "vuruşlardan"), (kd, "drop'lardan tahmin")):
+            if n:
+                parts.append(word if n >= k else "%s: %d" % (word, n))
+        if parts:
+            sub = ("coin gelmiyor · " if kh + kd >= k else "") + " · ".join(parts)
         if k:
             self.chip_kill.set("%d%s%s" % (k, "  ·  ~%d/sa" % round(k * 3600.0 / act) if act >= 300 else "",
                                            "  ·  %s" % s["mob"] if s.get("mob") else ""), GREEN, sub=sub)

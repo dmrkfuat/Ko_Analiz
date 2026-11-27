@@ -30,7 +30,7 @@ class DevamBolumu(object):
                 "v": self.STATE_VER, "saved": now, "main": main,
                 "started": self.started, "active": self.active_seconds(now),
                 "coins": self.coins, "coin_lines": self.coin_lines, "coin_cut": self.coin_cut, "coin_bad": self.coin_bad,
-                "kills": self.kills, "kills_drop": self.kills_drop,
+                "kills": self.kills, "kills_drop": self.kills_drop, "kills_hit": self.kills_hit,
                 "hourly_coin": {str(k): int(v) for k, v in self.hourly_coin.items()},
                 "hourly_kills": {str(k): int(v) for k, v in self.hourly_kills.items()},
                 "items": items,
@@ -68,7 +68,7 @@ class DevamBolumu(object):
             self.started = float(st["started"])
             self.paused_total = max(0.0, (now - self.started) - float(st.get("active") or 0))
             self.ended = None
-            for k in ("coins", "coin_lines", "coin_cut", "coin_bad", "kills", "kills_drop", "coins_shared"):
+            for k in ("coins", "coin_lines", "coin_cut", "coin_bad", "kills", "kills_drop", "kills_hit", "coins_shared"):
                 setattr(self, k, int(st.get(k) or 0))
             self.hourly_coin = collections.Counter({int(k): int(v) for k, v in (st.get("hourly_coin") or {}).items()})
             self.hourly_kills = collections.Counter({int(k): int(v) for k, v in (st.get("hourly_kills") or {}).items()})
