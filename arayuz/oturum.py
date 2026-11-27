@@ -156,7 +156,9 @@ class OturumBolumu(object):
     def _resume_state(self, quiet):
         """Sürdürülecek durum: (tracker durumu, app durumu, açıklama) ya da (None, None, None).
         1) devam.json (bu sürümün güncellemesi: birebir); 2) güncellemeden hemen sonra geçmişteki son takip
-        (önceki sürüm güncellemede takibi bitirip geçmişe / rapora yazar: toplamlar birebir, zamanlar yaklaşık)."""
+        (önceki sürüm güncellemede takibi bitirip geçmişe / rapora yazar: toplamlar birebir, zamanlar yaklaşık).
+        Yalnız güncellemeden sonraki ilk Başlat'ta: 'Durdur ve Rapor'dan sonra Başlat her zaman yeni takip açar."""
+        after_update, self._after_update = self._after_update, False
         d = self._load_resume()
         if d:
             st = d["tracker"]
@@ -174,9 +176,12 @@ class OturumBolumu(object):
                 return None, None, None             # kendiliğinden başlatmada eski kayıt sorulmadan sürdürülmez
             self._drop_resume()
             return st, d.get("app") or {}, "güncellemeden önceki takip"
-        if self._after_update:
-            self._after_update = False
+        if after_update:
             parts = tracker.session_parts(self.history.sessions, within=900)
+            # yalnız bu program açılmadan önce biten takip (önceki sürüm güncellemede bitirip yazdı); bu programda
+            # 'Durdur ve Rapor' ile biten takip sürdürülmez
+            boot = getattr(self, "_boot_t", time.time())
+            parts = [p for p in parts if (p.get("end") or 0) <= boot]
             if parts:
                 text = ""
                 rep = parts[0].get("report") or ""

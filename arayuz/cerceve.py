@@ -85,6 +85,7 @@ class Cerceve(object):
             self.after(600, lambda: self.toggle_mini(True, save=False))     # 4.8: son kapanışta açıktıysa
         # 4.8: güncellemede takip sürüyorduysa (--devam) ilk Başlat'ta önceki sürümün bitirdiği takip sürdürülür
         self._after_update = bool(updated and resume)
+        self._boot_t = time.time()               # 4.8: bu programdan önce biten takip (geçmişten devam için)
         if updated:
             self.add_event("Güncellendi: KO Takip v%s" % core.VERSION, "info")
             self.set_banner("Güncellendi: KO Takip v%s%s" % (
