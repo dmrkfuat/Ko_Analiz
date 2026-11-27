@@ -173,6 +173,9 @@ class Tracker(SatirBolumu, PartiBolumu, SlotBolumu, TurBolumu, PotBolumu, DevamB
             self.pots = collections.OrderedDict()             # pot adı -> son okunan adet
             self.pots_t = None                                 # potların en son görüldüğü an
             self._pot_cand = {}                                # pot adı -> (aday değer, art arda okunma sayısı)
+            # 4.8: kabul edilen adetlerin kısa geçmişi ve son artış (okuma hatası geri dönünce harcama düzeltilir)
+            self._pot_trail = collections.defaultdict(lambda: collections.deque(maxlen=64))
+            self._pot_rise = {}                                # pot adı -> (zaman, artıştan önceki adet)
             # 4.3: bitiş tahmini için geçmiş [(zaman, değer)]
             self.pot_hist = collections.defaultdict(lambda: collections.deque(maxlen=2000))
             self.inv_hist = collections.deque(maxlen=2000)

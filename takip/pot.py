@@ -62,14 +62,16 @@ class PotBolumu(object):
           art arda aynı değer gelmeyebilir (4.3 düzeltmesi: eskiden sayı eski değerde takılı kalıyordu);
         - artış (pot alımı) ve diğer değişimler art arda 2 kez aynı okunmalı;
         - büyük sıçrama (yarısından aza düşme ya da 3 katından fazla artma, ör. 81 -> 8) art arda 3 kez.
+        4.8: adet POT_UNDO_WIN içinde eski düzeyine dönerse aradaki değişim okuma hatasıdır (imleç / araç ipucu
+        rakamın üstündeyken '30' -> '20'): harcama geri alınır ya da hiç sayılmaz (_pot_down / _pot_up).
         Dönüş: şu an kabul edilmiş değer (henüz yoksa None)."""
         cur = self.pots.get(name)
         if v == cur:
             self._pot_cand.pop(name, None)
             return cur
+        now = time.time()
         if cur is not None and cur * 0.85 - 2 <= v < cur:
-            self._pot_spent(name, cur - v)
-            self.pots[name] = v
+            self._pot_down(name, cur, v, now)
             self._pot_cand.pop(name, None)
             return v
         cv, cnt = self._pot_cand.get(name, (None, 0))
@@ -78,13 +80,71 @@ class PotBolumu(object):
         jump = cur is not None and (v < cur * 0.5 or v > max(cur, 1) * 3)
         if cnt >= (3 if jump else 2):
             if cur is not None and v > cur:
-                self.pot_hist[name].clear()              # pot alındı: tüketim hızı yeniden ölçülsün
+                self._pot_up(name, cur, v, now)
             elif cur is not None and v < cur and not jump:
-                self._pot_spent(name, cur - v)           # 4.6: büyük sıçrama (bankaya koyma, okuma hatası) sayılmaz
-            self.pots[name] = v
+                self._pot_down(name, cur, v, now)
+            else:
+                self._pot_set(name, v, now)          # 4.6: büyük sıçrama (bankaya koyma, okuma hatası) sayılmaz
             self._pot_cand.pop(name, None)
             return v
         return cur
+
+    POT_UNDO_WIN = 180.0        # 4.8: bu sürede eski düzeyine dönen adet değişimi okuma hatası sayılır (sn)
+
+    def _pot_set(self, name, v, now):
+        self.pots[name] = v
+        self._pot_trail[name].append((now, v))
+
+    def _pot_high(self, name, now):
+        """4.8: son POT_UNDO_WIN sn'de kabul edilen en yüksek adet (pencerenin başındaki adet dahil)."""
+        hi = None
+        for t, v in self._pot_trail.get(name, ()):
+            if now - t > self.POT_UNDO_WIN:
+                hi = v                                   # pencereden önceki son adet: pencerenin başındaki düzey
+            else:
+                hi = v if hi is None else max(hi, v)
+        return hi
+
+    def _pot_down(self, name, cur, v, now):
+        """Kabul edilen azalma = harcama. 4.8: hemen önceki artış okuma hatasıysa (adet artıştan önceki düzeyine
+        döndü, ör. 62 -> '72' -> 62) yalnız o düzeyin altına inen kısım harcamadır."""
+        spent = cur - v
+        rise = self._pot_rise.pop(name, None)
+        if rise and now - rise[0] <= self.POT_UNDO_WIN and abs(v - rise[1]) <= max(2, int(rise[1] * 0.05)):
+            spent = max(0, rise[1] - v)
+        self._pot_spent(name, spent)
+        self._pot_set(name, v, now)
+
+    def _pot_up(self, name, cur, v, now):
+        """Kabul edilen artış. Son POT_UNDO_WIN sn'deki en yüksek adeti aşmıyorsa eski düzeyine dönmüştür (okuma
+        hatası geçti: 62 -> '52' -> 62, ya da örtü kalktı): o arada sayılan harcama geri alınır, alım sayılmaz.
+        Aşıyorsa pot alımıdır (ya da yanlış okunan artış: geri inerse _pot_down harcama saymaz)."""
+        hi = self._pot_high(name, now)
+        if hi is not None and v <= hi:
+            self._pot_refund(name, v - cur, now)
+        else:
+            self.pot_hist[name].clear()                  # pot alındı: tüketim hızı yeniden ölçülsün
+            self._pot_rise[name] = (now, cur)
+        self._pot_set(name, v, now)
+
+    def _pot_refund(self, name, n, now):
+        """4.8: son POT_UNDO_WIN sn'de sayılan harcamadan en fazla n adedi geri alır (en yeniden). Dönüş: geri alınan."""
+        log, i, back = self.pot_use_log, len(self.pot_use_log) - 1, 0
+        while n > back and i >= 0 and now - log[i][0] <= self.POT_UNDO_WIN:
+            t, k, c = log[i]
+            if k == name and c > 0:
+                d = min(c, n - back)
+                back += d
+                if c - d:
+                    log[i] = (t, k, c - d)
+                else:
+                    del log[i]
+            i -= 1
+        if back:
+            self.pots_used[name] -= back
+            if self.pots_used[name] <= 0:
+                del self.pots_used[name]
+        return back
 
     def _pot_spent(self, name, n):
         if n > 0 and not self.paused:
@@ -136,7 +196,8 @@ class PotBolumu(object):
                 if name in rebase:
                     # 4.8: bir yığın uzun süre görünmedi (pencere örttü / çanta kapandı): yeni toplam harcama
                     # sayılmadan alınır; yığın yeniden görününce artış da pot alımı gibi kabul edilir
-                    self.pots[name] = v
+                    self._pot_set(name, v, now)
+                    self._pot_rise.pop(name, None)
                     self._pot_cand.pop(name, None)
                     self.pot_hist[name].clear()
                     accepted[name] = v

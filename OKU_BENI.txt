@@ -61,7 +61,12 @@ KO TAKIP v4.8.0 - kullanim
   mob. Canin yarisindan az vurup biraktigin hedef sayilmaz. Ana ekranda kartin altinda 'vuruslardan', raporda
   ve Telegram'da ' · vuruslardan'. Coin veren moblarda mob eskisi gibi coin satirindan; vurus gorunmuyorsa
   drop'lardan tahmin. Mesaj kutusundaki beyaz satirlar (hasar) artik her karede okunur.
-- RAPOR DUZENI (txt / html): partide ortak coin her uyenin kartinda tekrar yazilmaz; senin kartinin altinda bir
+- POT MASRAFI YANLIS OKUMADA SISMEZ: imlec / arac ipucu envanterdeki rakamin ustundeyken bir yigin bir an az okunursa
+  ('30' yerine '20') fark harcama sayiliyor, adet geri donunce de pot alimi sayildigi icin harcama geri alinmiyordu
+  (27.11 aksami 3 saatte 106 Genie Hammer = 13,8M masraf gorunuyordu; gercekte ~14 dk'da 1). Artik adet 3 dk icinde
+  onceki duzeyine donerse aradaki dusus harcama sayilmaz (ya da geri alinir); yanlis okunan artis geri inince de
+  harcama yazilmaz. Gercek alim (adet onceki duzeyin ustune cikar) ve gercek harcama eskisi gibi sayilir.
+- RAPOR DUZENI (txt / html):partide ortak coin her uyenin kartinda tekrar yazilmaz; senin kartinin altinda bir
   kez 'Parti coin'i' bolumunde tutara gore (or. '193K  NaughtyHunter, SilentBoss' · gec katilanlar ayri satirda).
   Uye kartinda yalniz esyalar kalir, basliktaki deger 'coin dahil' yazar; yalniz coin'i olan uyenin karti olmaz.
   Olaylar'da parti katildi / ayrildi / referans / solo bildirimleri tek satirda toplanir ('Parti degisiklikleri:
