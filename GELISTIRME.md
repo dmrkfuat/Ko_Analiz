@@ -83,10 +83,20 @@ git push
 
 | Dosya | Ne iş yapar |
 |---|---|
-| `ko_takip.py` | Arayüz, okuma döngüsü (`Worker`), Telegram komutları, zamanlayıcı |
-| `tracker.py` | Tüm uyarı mantığı ve sayaçlar (`Tracker`), `durum.json`, Test Et (`diagnose`) |
+| `ko_takip.py` | Giriş noktası: paketleri yükler, `App`'i açar. Eski adları da verir (`ko_takip.App`, `ko_takip.HISTORY_PATH` ...) |
+| `ortam.py` | Uygulama klasörü, veri dosyalarının yolları, `log_error`, `save_cfg_file` |
+| `okuma.py` | Okuma döngüsü (`Worker`) ve tek kare yakalama (`grab_game`) |
+| `arayuz/` | Ana pencere `App` (bkz. aşağıdaki tablo) |
+| `metinler.py` | Telegram ve özet metinleri: `/durum`, saatlik özet, bitiş özeti, gün / hafta özeti, "Diğer hesaplarım" blokları (Tk'siz, saf işlevler) |
+| `tracker.py` | `Tracker`: bütün durum alanları (`reset`), duraklatma, olay kaydı, zamanlayıcılar, Test Et (`diagnose`) |
+| `takip/` | `Tracker`'ın parçaları: `satirlar` (coin, drop, mob), `parti`, `slot` (konum, yakındakiler, KS), `tur` (envanter, satış), `pot` (pot, kendi can, ağırlık), `devam` (`devam.json`, geçmişten devam), `durum` (`snapshot`, `durum.json`) |
 | `detectors.py` | Mesaj kutusu satır okuyucu (`LineReader`), parti can barları, envanter, pot bulucu + rakam okuyucu |
-| `core.py` | Varsayılan ayarlar (`DEFAULT_CONFIG`), OCR yardımcıları, satır çözme (`parse_line`), raporlar |
+| `core.py` | Aşağıdaki beş dosyanın bütün adlarını verir (`core.parse_line`, `core.build_report` ...) |
+| `ayar.py` | Sürüm (`VERSION`), varsayılan ayarlar (`DEFAULT_CONFIG`), `load_config` (sınırlar), güncelleme yardımcıları |
+| `ocr.py` | Tesseract, tek / toplu OCR, mesaj kutusu satırlarını ayırma |
+| `isimler.py` | Ad karşılaştırma: `NameBook` (oyuncu adları), `ItemBook` (eşya adları) |
+| `cozumle.py` | Okunan metni çözme: satır (`parse_line`), parti tablosu, altın, kesirler, konum |
+| `rapor.py` | Biçim (`fmt_coin`) ve rapor (txt / html / csv), olay adları (`EVENT_KINDS`) |
 | `capture.py` | Oyun penceresinden görüntü alma (WGC / PrintWindow / ekran) |
 | `ko_telegram.py` | Telegram gönderim kuyruğu ve komut dinleme |
 | `itemdb.py` | Eşya listesi (`esyalar.json`) ve oturum geçmişi |
@@ -94,16 +104,38 @@ git push
 | `analiz.py` | Geçmişten slot karşılaştırması, drop şansı, gün / hafta özeti ve haftalık grafik (arayüzden bağımsız) |
 | `ko_fiyat_pr.py` | Fiyat değişikliklerini depoya PR olarak gönderme |
 | `ui.py`, `tray.py` | Görsel bileşenler, sistem tepsisi |
-| `mini.py` | Mini bilgi ekranı: `view()` anlık görüntüden yazılacakları hesaplar (Tk'siz), `MiniPanel` çerçevesiz hep üstte pencere |
+| `mini.py` | Mini bilgi ekranı: `view()` anlık görüntüden yazılacakları hesaplar (Tk'siz), `MiniOverlay` çerçevesiz hep üstte pencere |
+| `uyum.py` | Bölünen dosyaların eski adları: `ko_takip.X = ...`, `tracker.X = ...`, `core.X = ...` değişikliği X'in taşındığı dosyaya da yazılır |
+
+`arayuz/` klasörü: `App` aşağıdaki bölümlerin birleşimidir (karışım sınıfları; hepsi aynı `self`'i paylaşır, metot adları bölünmeden önceki gibi).
+
+| Dosya | Ne iş yapar |
+|---|---|
+| `cerceve.py` | `__init__`, `_build`, widget yardımcıları, olay kuyruğu (`_poll` / `_drain`), saniyelik / dakikalık zamanlayıcı, kapanış |
+| `sekme_ana.py` | Ana ekran kartları ve `_refresh` |
+| `sekme_droplar.py` | Drop'lar sekmesi, tur düğmeleri, sağ tık menüleri |
+| `sekme_esyalar.py`, `sekme_gecmis.py`, `sekme_analiz.py` | Eşyalar, Geçmiş, Analiz sekmeleri |
+| `sekme_ayarlar.py` | Ayarlar, Test Et, Bölgeleri Ayarla |
+| `oturum.py` | Başlat / durdur / duraklat, rapor ve geçmiş kaydı, takibe devam, fiyat PR'ı |
+| `telegram.py` | Telegram komutları, saatlik / gün / hafta özeti gönderimi, hatırlatmalar |
+| `pazar.py` | Pazar fiyatları, ortak eşya listesi eşitleme |
+| `guncelleme.py` | Güncelleme denetle / indir / uygula |
+| `mini_tepsi.py` | Mini ekran, sistem tepsisi, uyarı sesi |
+| `ortak.py` | Ortak renkler, bölge açıklamaları |
 
 **Yeni bir ayar eklerken:**
-1. `core.py` → `DEFAULT_CONFIG` içine varsayılan değeri ekle. Sayıysa `load_config` içine sınır (clamp) ekle.
-2. `ko_takip.py` → `_build_settings` içine arayüz satırını ekle. Sayıysa `_settings_save` içindeki sayı listesine de ekle.
+1. `ayar.py` → `DEFAULT_CONFIG` içine varsayılan değeri ekle. Sayıysa `load_config` içine sınır (clamp) ekle.
+2. `arayuz/sekme_ayarlar.py` → `_build_settings` içine arayüz satırını ekle. Sayıysa `_settings_save` içindeki sayı listesine de ekle.
 
 **Yeni bir uyarı türü eklerken:**
-1. `tracker.py` → `reset()` içindeki `state` sözlüğüne anahtarını ekle; `active_alarms()` listesine de ekle.
+1. `tracker.py` → `reset()` içindeki `state` sözlüğüne anahtarını ekle; `takip/durum.py` → `active_alarms()` listesine de ekle.
 2. Mümkünse `_low_alarm` yardımcısını kullan; ardışık okuma onayı hazır gelir.
-3. Raporda düzgün adla görünmesi için `core.py` → `EVENT_KINDS`, ekran görüntüsü dosya adı için `tracker.py` → `SHOT_SLUG`.
+3. Raporda düzgün adla görünmesi için `rapor.py` → `EVENT_KINDS`, ekran görüntüsü dosya adı için `tracker.py` → `SHOT_SLUG`.
+
+**Yeni bir bölüm (dosya) eklerken:**
+- Arayüz: `arayuz/` içine `class XBolumu(object)` taşıyan bir dosya aç. `arayuz/__init__.py`'de dosyayı `App`'in tabanlarına ve `MODULLER` listesine ekle.
+- Takipçi: `takip/` içine aynı biçimde bir dosya aç. `tracker.py`'de `Tracker`'ın tabanlarına ve `uyum.eski_adlari_yansit` listesine ekle. Yeni durum alanları yine `reset()`'e yazılır.
+- Aynı adlı metot iki bölümde olmamalı; olursa hangisinin geçerli olduğu taban sırasına bağlı kalır.
 
 ## 6. Yeni sürüm yayınlama
 
@@ -111,7 +143,7 @@ Sürümü tek bir kişi yayınlasın.
 
 1. `main` güncel ve denenmiş olsun.
 2. Ayrı bir dalda:
-   - `core.py` → `VERSION = "4.3"` (yeni sürüm numarası)
+   - `ayar.py` → `VERSION = "4.3"` (yeni sürüm numarası)
    - `OKU_BENI.txt` başına "4.3 YENİLİKLER" bölümünü yaz
 
    Bunu Değişiklik İsteğiyle `main`'e birleştir.

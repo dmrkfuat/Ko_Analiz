@@ -86,10 +86,13 @@ Pot slotunun ekran görüntüsünü (rakam dahil, yaklaşık 45×45 piksel) `pot
 
 | Dosya | İçerik |
 |---|---|
-| `ko_takip.py` | Arayüz (tkinter) ve okuma döngüsü |
-| `tracker.py` | Uyarı mantığı, sayaçlar, durum dosyası |
+| `ko_takip.py` | Giriş noktası (programı başlatır) |
+| `arayuz/` | Arayüz (tkinter): her sekme ve her iş (oturum, Telegram, güncelleme, mini ekran) ayrı dosyada |
+| `okuma.py` | Okuma döngüsü (oyun görüntüsünü alıp bölgeleri işler) |
+| `tracker.py`, `takip/` | Uyarı mantığı ve sayaçlar: satırlar, parti, slot, tur, pot, takibe devam, durum dosyası |
+| `metinler.py` | Telegram ve özet metinleri |
 | `detectors.py` | Kayan mesaj kutusu okuyucu, can barları, envanter, pot bulucu ve rakam okuyucu |
-| `core.py` | Ayarlar, OCR, satır çözme, raporlar |
+| `core.py` | Ayarlar (`ayar.py`), OCR (`ocr.py`), ad eşleştirme (`isimler.py`), satır çözme (`cozumle.py`), raporlar (`rapor.py`) |
 | `capture.py` | Oyun penceresi yakalama (WGC / PrintWindow / ekran) |
 | `ko_telegram.py` | Telegram Bot API (ek kütüphane yok) |
 | `ko_fiyat_pr.py` | Fiyat değişikliklerini depoya PR olarak gönderme (Forgejo API) |
