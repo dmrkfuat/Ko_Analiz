@@ -106,9 +106,12 @@ DEFAULT_CONFIG = {
     "dry_enabled": True,           # değerli drop normalden çok uzun süredir gelmediyse bildir
     "dry_value": 100000,           # 'değerli' sayılan fiyat (değerli işaretliler her zaman sayılır)
     "dry_mult": 3,                 # normal aralığın kaç katı geçince
-    # 4.6.4: fiyatı sabit olmayan eşyaların (Genie) coin fiyatı oyun pazarındaki ilanlardan (enucuzgb.com)
+    # 4.6.4: fiyatı sabit olmayan eşyaların (Genie) coin fiyatı oyun pazarındaki ilanlardan
+    # (4.8: Pazar Fiyat API; enucuzgb.com otomatik erişimi engelledi)
     "market_enabled": True,
     "market_server": "",           # oyun sunucusu (ör. CARNAC); boşsa pazara bakılmaz
+    "market_api": "https://test.theai.com.tr",   # 4.8: pazar fiyat servisinin adresi
+    "market_api_key": "",          # 4.8: o servisin API anahtarı (X-API-Key; bu dosya git'e gönderilmez)
     # Potlar'daki ad=pazardaki ad/paket adedi (4.6.5: pazardaki ilan paket; masrafta tane fiyatı kullanılır)
     "market_items": "Genie=Spirit of Genie/10, Genie Hammer=Genie Hammer/30",
     "market_mode": "medyan",       # 'medyan' ya da 'ortalama' (uç değerler atıldıktan sonra)

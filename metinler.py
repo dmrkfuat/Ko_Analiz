@@ -285,7 +285,7 @@ def valuable_lines(s, rates_fn, itemdb, market, limit=8):
         out.append("+%d değerli eşya bu oturumda düşmedi, geçmişte de bu mobda görülmedi" % rest)
     b = market.blocked() if market else None
     if b:
-        out.append("Not: pazar sitesi (enucuzgb) şu an otomatik erişimi engelliyor (%s); fiyatlar son başarılı "
+        out.append("Not: pazar fiyat servisi şu an cevap vermiyor (%s); fiyatlar son başarılı "
                    "çekimden. Seyrek denenir: sonraki deneme ~%s." % (
                        b.get("why", "engel"), datetime.datetime.fromtimestamp(b["next"]).strftime("%d.%m %H:%M")))
     return out

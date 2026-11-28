@@ -130,10 +130,19 @@ class AyarlarSekmesi(object):
             "harcanan pot / Genie kazancından düşülür (net kazanç), ör. 1920 MP DC=1500, 720 HP=900, Genie=..., "
             "Genie Hammer=..., Wolf=... · slottan düşen bedava pota fiyat yazma · boş = düşülmez · alım harcama sayılmaz")
         switch(s, "market_enabled", "Genie fiyatlarını pazardan al",
-               "oyun pazarındaki satış ilanlarından (enucuzgb.com, coin): aynı satıcının aynı fiyatlı ilanları teke "
+               "oyun pazarındaki satış ilanlarından (Pazar Fiyat API, coin): aynı satıcının aynı fiyatlı ilanları teke "
                "indirilir, uç değerler atılır · takip başındaki fiyat o oturum için sabitlenir · "
                "Pot fiyatları'na elle yazdığın fiyat önceliklidir")
         row(s, "Pazar sunucusu", lambda p: self._entry(p, strv("market_server"), 12), "ör. CARNAC · boş = pazara bakılmaz")
+        row(s, "Pazar servisi", lambda p: self._entry(p, strv("market_api"), 26),
+            "fiyatların alındığı servis (Pazar Fiyat API) · servis saatte bir güncellenir")
+
+        def api_key(p):
+            e = self._entry(p, strv("market_api_key"), 26)
+            e.configure(show="•")
+            return e
+        row(s, "API anahtarı", api_key, "servisin verdiği anahtar · anahtarsız pazar fiyatı alınmaz · "
+                                        "yalnız bu bilgisayarda ko_takip.json'da durur")
         row(s, "Pazar eşyaları", lambda p: self._entry(p, strv("market_items"), 26),
             "Potlar'daki ad=pazardaki ad/paket adedi, ör. Genie=Spirit of Genie/10, Genie Hammer=Genie Hammer/30 · "
             "pazardaki ilan paket fiyatıdır; tane tane harcandığı için masrafta paket fiyatı adede bölünür")
@@ -304,7 +313,7 @@ class AyarlarSekmesi(object):
                 c[k] = bool(v.get())
         for k in ("main_name", "inv_keywords", "game_title", "party_members", "own_chars", "spots", "tg_token", "tg_chat",
                   "pots_every", "stranger_known", "slots", "price_pr_token", "pots_price",
-                  "market_server", "market_items", "town_spots"):
+                  "market_server", "market_items", "town_spots", "market_api", "market_api_key"):
             c[k] = sv[k].get().strip()
         c["valuable_scope"] = sv["valuable_scope"].get()
         c["stranger_mode"] = sv["stranger_mode"].get()

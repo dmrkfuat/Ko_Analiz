@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""Pazar fiyatları (enucuzgb) ve ortak eşya listesinin (esyalar.json) depodan eşitlenmesi."""
+"""Pazar fiyatları (4.8: Pazar Fiyat API) ve ortak eşya listesinin (esyalar.json) depodan eşitlenmesi."""
 import json, os, threading, time
 
 import tkinter as tk

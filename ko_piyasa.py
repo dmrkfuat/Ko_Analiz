@@ -1,6 +1,10 @@
-"""4.6.4: Pazar fiyatları (enucuzgb.com, oturum açmadan). Genie gibi fiyatı sabit olmayan eşyaların coin fiyatı
-oyundaki pazar ilanlarından hesaplanır: aynı satıcının aynı fiyatlı ilanları teke indirilir, uç değerler (çeyrekler
-arası açıklığın 1,5 katı dışı) atılır, kalanların medyanı (ya da ortalaması) alınır. Arayüzden bağımsızdır."""
+"""4.6.4: Pazar fiyatları. Genie gibi fiyatı sabit olmayan eşyaların coin fiyatı oyundaki pazar ilanlarından
+hesaplanır: aynı satıcının aynı fiyatlı ilanları teke indirilir, uç değerler (çeyrekler arası açıklığın 1,5 katı dışı)
+atılır, kalanların medyanı (ya da ortalaması) alınır. Arayüzden bağımsızdır.
+4.8: ilanlar 'Pazar Fiyat API'sinden (önbellekli JSON, X-API-Key ile) alınır; enucuzgb.com 23.11'den beri otomatik
+erişimi engelliyordu (Cloudflare)."""
+import datetime
+import hashlib
 import json
 import os
 import re
@@ -13,9 +17,11 @@ import urllib.request
 
 import itemdb
 
-API ="https://www.enucuzgb.com/api/market/ares"
+DEFAULT_API = "https://test.theai.com.tr"       # 4.8: Pazar Fiyat API (ayardaki 'market_api' ile değiştirilebilir)
+API_PATH = "/api/v1/market"
 UA = "KO-Takip"
 MIN_N = 5                   # en az bu kadar tekil ilan yoksa fiyat verilmez (son bilinen kalır)
+TIMEOUT = 200               # servis önbellekte olmayan eşyada sıraya alır: yanıt 150 sn'ye kadar gecikebilir
 
 
 def parse_items(text):
@@ -129,42 +135,83 @@ def parse_price_cmd(arg, pots, items, packs=None):
 
 
 class Blocked(Exception):
-    """4.8: site isteği reddetti (403 / 429 / 503 ya da JSON yerine doğrulama sayfası, ör. Cloudflare)."""
+    """4.8: servis isteği reddetti ya da ulaşılamadı (401 anahtar, 403, 429 / 503 yoğunluk, JSON yerine sayfa).
+    Tur o istekte durur, sonraki denemeler seyrek. retry: servisin 'Retry-After' süresi (sn); auth: anahtar sorunu."""
+    def __init__(self, msg, retry=None, auth=False):
+        Exception.__init__(self, msg)
+        self.retry, self.auth = retry, auth
 
 
-def _http_get(url, timeout=10):
-    rq = urllib.request.Request(url, headers={"User-Agent": UA, "Accept": "application/json"})
+def key_fp(key):
+    """API anahtarının kısa izi (piyasa.json'a anahtarın kendisi yazılmaz; anahtar değişince hemen denensin diye)."""
+    key = (key or "").strip()
+    return hashlib.sha256(key.encode("utf-8")).hexdigest()[:10] if key else ""
+
+
+def _http_get(url, timeout=10, key=None):
+    h = {"User-Agent": UA, "Accept": "application/json"}
+    if key:
+        h["X-API-Key"] = key
+    rq = urllib.request.Request(url, headers=h)
     try:
         with urllib.request.urlopen(rq, timeout=timeout) as r:
             body = r.read().decode("utf-8", "replace")
     except urllib.error.HTTPError as e:
+        if e.code == 401:
+            raise Blocked("API anahtarı geçersiz ya da yok (HTTP 401)", auth=True)
         if e.code in (403, 429, 503):
-            raise Blocked("HTTP %d" % e.code)
+            try:
+                retry = int((e.headers or {}).get("Retry-After") or 0) or None
+            except (TypeError, ValueError):
+                retry = None
+            raise Blocked("HTTP %d" % e.code, retry=retry)
         raise
+    except (urllib.error.URLError, TimeoutError, ConnectionError) as e:
+        # 4.8: servis kapalı / cevap yok: turun kalan ~40 isteği de beklemesin
+        raise Blocked("servise ulaşılamadı (%s)" % str(getattr(e, "reason", e))[:60])
     try:
         return json.loads(body)
     except ValueError:
         raise Blocked("JSON yerine sayfa (doğrulama?)")
 
 
-def fetch(item, server, get=_http_get, kind="sell", match=None):
+def _iso_t(s):
+    """'2026-11-28T21:22:37.466Z' -> epoch (okunamazsa None)."""
+    try:
+        d = datetime.datetime.fromisoformat(str(s).replace("Z", "+00:00"))
+        if d.tzinfo is None:
+            d = d.replace(tzinfo=datetime.timezone.utc)
+        return d.timestamp()
+    except (TypeError, ValueError):
+        return None
+
+
+def fetch(item, server, get=_http_get, kind="sell", match=None, base=DEFAULT_API, info=None):
     """İlanlar: [(satıcı, fiyat, sunucu kanalı)] (adı 'match' (yoksa item) ile tam tutan, sunucusu 'server' ile başlayan).
-    kind='sell': satış ilanları (pazarda satılan), 'buy': alış ilanları (alıcıların verdiği fiyat)."""
-    want = (match or item).strip().lower()
-    q = urllib.parse.urlencode({"query": item, "minPrice": "", "maxPrice": "", "server": server.upper(), "grade": "",
-                                "type": kind, "priceshort": "asc", "stats": ""})
-    d = get(API + "?" + q)
-    if not isinstance(d, dict) or not d.get("success"):
+    kind='sell': satış ilanları (pazarda satılan), 'buy': alış ilanları (alıcıların verdiği fiyat).
+    4.8: Pazar Fiyat API: tam ad ('Raptor (+1)' derecesiyle) sorulur, ilanların hepsi (en çok 1000) alınır.
+    info (dict): servisin önbellek durumu ('status': HIT / MISS / STALE) ve fiyatın güncellendiği an ('t')."""
+    want = (match or item).strip()
+    q = urllib.parse.urlencode({"item": want, "server": server.upper(), "side": kind, "match": "exact", "limit": 1000})
+    d = get((base or DEFAULT_API).rstrip("/") + API_PATH + "?" + q)
+    if not isinstance(d, dict) or not isinstance(d.get("items"), list):
         raise ValueError("pazar cevabı beklenmedik: %s" % str(d)[:120])
+    if info is not None:
+        info["status"] = str((d.get("cache") or {}).get("status") or "")
+        info["t"] = _iso_t((d.get("summary") or {}).get("price_updated_at"))
+    want = want.lower()
     out = []
-    for it in d.get("items") or []:
+    for it in d["items"]:
         try:
-            name, price = str(it.get("ItemName", "")), int(it.get("ItemPrice") or 0)
-        except (TypeError, ValueError):
+            # 4.8: Pazar Fiyat API alanları (eski sitenin alan adları da okunur)
+            name = str(it.get("item_name", it.get("ItemName", "")) or "")
+            price = int(it.get("item_price", it.get("ItemPrice")) or 0)
+        except (AttributeError, TypeError, ValueError):
             continue
-        srv = str(it.get("strServerName") or "")
+        srv = str(it.get("server_name", it.get("strServerName")) or "")
+        who = str(it.get("user_name", it.get("strUserName")) or "")
         if name.strip().lower() == want and price > 0 and srv.upper().startswith(server.upper()):
-            out.append((str(it.get("strUserName") or ""), price, srv))
+            out.append((who, price, srv))
     return out
 
 
@@ -255,30 +302,43 @@ class Market(object):
             return json.loads(json.dumps(self.data))
 
     def blocked(self):
-        """4.8: site engelliyorsa {'t': son deneme, 'n': kaçıncı, 'why', 'next': sonraki deneme} yoksa None."""
+        """4.8: servis engelliyorsa {'t': son deneme, 'n': kaçıncı, 'why', 'next': sonraki deneme} yoksa None.
+        Eski sitenin (enucuzgb, Cloudflare) engel kaydı ('src' yok) yeni servis için sayılmaz."""
         with self.lock:
             b = self.data.get("_blocked")
-            if not b:
+            if not b or not b.get("src"):
                 return None
             b = dict(b)
-        b["next"] = b["t"] + self.BACKOFF_H[min(len(self.BACKOFF_H), max(1, b.get("n", 1))) - 1] * 3600
+        if b.get("retry"):                     # servis 'Retry-After' ile ne zaman denenmesini istediğini söyledi
+            b["next"] = b["t"] + max(60, int(b["retry"]))
+        else:
+            b["next"] = b["t"] + self.BACKOFF_H[min(len(self.BACKOFF_H), max(1, b.get("n", 1))) - 1] * 3600
         return b
+
+    @staticmethod
+    def _cfg_key(cfg):
+        return [cfg.get("market_server", ""), cfg.get("market_items", ""), cfg.get("market_mode", ""),
+                (cfg.get("market_api") or DEFAULT_API).strip().rstrip("/")]
 
     def due(self, cfg, now=None, items=None):
         if not cfg.get("market_enabled"):
             return False
         now = now or time.time()
-        b = self.blocked()
-        if b:                              # 4.8: engelliyken yalnız geri çekilme süresi dolunca tek deneme
-            return now >= b["next"]
         hours = max(1, int(cfg.get("market_hours", 6) or 6))
         names = {k.lower() for k, _, _ in parse_items(cfg.get("market_items", ""))}
         with self.lock:
             last = self.data.get("_t") or 0
             have = {k for k in self.data if not k.startswith("_")}
-            same = self.data.get("_cfg") == [cfg.get("market_server", ""), cfg.get("market_items", ""), cfg.get("market_mode", "")]
+            # 4.8: servis adresi de ayardır (eski kayıtta yok: yeni servise geçince hemen çekilir)
+            same = self.data.get("_cfg") == self._cfg_key(cfg)
             if items is not None and cfg.get("market_items_auto", True):
                 same = same and sorted(i.lower() for i in items) == sorted((self.data.get("_esya") or {}).keys())
+        b = self.blocked()
+        if b:
+            if b.get("auth") and b.get("key") != key_fp(cfg.get("market_api_key")):
+                return now - last >= 60        # 4.8: anahtar değişti: hemen dene
+            if same:                           # 4.8: engelliyken yalnız geri çekilme süresi dolunca tek deneme
+                return now >= b["next"]
         if not same:
             return now - last >= 60            # ayar değişti: hemen (en fazla dakikada bir)
         if not names <= have:
@@ -291,9 +351,17 @@ class Market(object):
         (en düşük satış / en yüksek alış). Dönüş: yeni veri."""
         server = (cfg.get("market_server") or "CARNAC").strip()
         mode = cfg.get("market_mode", "medyan")
+        base = (cfg.get("market_api") or DEFAULT_API).strip().rstrip("/")
+        key = (cfg.get("market_api_key") or "").strip()
         new, errs = {}, []
-        # 4.8: istekler GAP sn arayla; site engellerse (403 / doğrulama sayfası) tur hemen biter, kalanlar gönderilmez
-        st = {"n": 0, "blocked": None, "ok": 0}
+        # 4.8: istekler GAP sn arayla; servis engellerse (401 / 403 / 429 / doğrulama sayfası) ya da ulaşılamazsa
+        # tur hemen biter, kalanlar gönderilmez
+        st = {"n": 0, "blocked": None, "ok": 0, "retry": None, "auth": False}
+        real = self.get is _http_get
+        if real and not key:
+            # 4.8: Pazar Fiyat API anahtarsız cevap vermez: istek gönderilmez, son bilinen fiyatlar kalır
+            st["blocked"] = "API anahtarı yazılmadı (Ayarlar → Pazar → API anahtarı)"
+            st["auth"] = True
 
         def get(url):
             if st["blocked"]:
@@ -302,45 +370,57 @@ class Market(object):
                 time.sleep(self.gap)
             st["n"] += 1
             try:
-                d = self.get(url)
+                d = _http_get(url, timeout=TIMEOUT, key=key) if real else self.get(url)
             except Blocked as e:
                 st["blocked"] = str(e) or "engellendi"
+                st["retry"], st["auth"] = getattr(e, "retry", None), getattr(e, "auth", False)
                 raise
             st["ok"] += 1
             return d
 
+        def stamp(info, label):
+            """4.8: fiyatın serviste güncellendiği an (yoksa şimdi); servis güncelleyemediyse (STALE) not düşülür."""
+            if info.get("status") == "STALE":
+                errs.append("%s: servisteki kayıt eski (güncellenemedi)" % label)
+            return info.get("t") or time.time()
+
         for name, item, _pack in parse_items(cfg.get("market_items", "")):
             if st["blocked"]:
                 break
+            inf = {}
             try:
-                r = robust_price(fetch(item, server, get), mode)
+                r = robust_price(fetch(item, server, get, base=base, info=inf), mode)
             except Exception as e:                 # ağ / site hatası: son bilinen fiyat kalır
                 errs.append("%s: %s" % (item, str(e)[:80]))
                 continue
             if r is None:
                 errs.append("%s: pazarda yeterli ilan yok" % item)
                 continue
-            new[name.lower()] = {"name": name, "item": item, "price": r[0], "n": r[1], "out": r[2], "t": time.time()}
+            new[name.lower()] = {"name": name, "item": item, "price": r[0], "n": r[1], "out": r[2],
+                                 "t": stamp(inf, item)}
         esya = {}
         if items and cfg.get("market_items_auto", True):
             for name in items:
                 if st["blocked"]:
                     break
+                inf = {}
                 try:
-                    s_l, b_l = fetch(name, server, get, "sell"), fetch(name, server, get, "buy")
+                    s_l = fetch(name, server, get, "sell", base=base, info=inf)
+                    b_l = fetch(name, server, get, "buy", base=base)
                     var = ""
                     if not s_l and not b_l:
                         # 4.6.9: silahlar pazarda artısıyla satılıyor ('Raptor (+1)'); drop genelde +1
                         p1 = name + " (+1)"
-                        s_l = fetch(name, server, get, "sell", match=p1)
-                        b_l = fetch(name, server, get, "buy", match=p1)
+                        inf = {}
+                        s_l = fetch(name, server, get, "sell", match=p1, base=base, info=inf)
+                        b_l = fetch(name, server, get, "buy", match=p1, base=base)
                         var = "+1" if (s_l or b_l) else ""
                     r = best_prices(s_l, b_l)
                 except Exception as e:
                     errs.append("%s: %s" % (name, str(e)[:80]))
                     continue
                 esya[name.lower()] = {"name": name, "sell": r[0], "buy": r[1], "ns": r[2], "nb": r[3], "var": var,
-                                      "t": time.time()}
+                                      "t": stamp(inf, name)}
         with self.lock:
             for k, v in new.items():
                 self.data[k] = v
@@ -350,13 +430,20 @@ class Market(object):
                                                                       "nb": 0, "t": time.time()}
                                       for k, n in ((i.lower(), i) for i in items)}
             self.data["_t"] = time.time()
-            self.data["_err"] = "; ".join(errs)
+            if st["blocked"] and st["ok"]:
+                errs.append("tur yarıda kaldı: %s" % st["blocked"])
+            self.data["_err"] = "; ".join(errs) if errs or not st["blocked"] else st["blocked"]
             if st["blocked"] and not st["ok"]:
                 prev = self.data.get("_blocked") or {}
-                self.data["_blocked"] = {"t": time.time(), "n": int(prev.get("n", 0)) + 1, "why": st["blocked"]}
+                n = int(prev.get("n", 0)) + 1 if prev.get("src") else 1      # eski sitenin sayacı sürmez
+                self.data["_blocked"] = {"t": time.time(), "n": n, "why": st["blocked"], "src": base}
+                if st["retry"]:
+                    self.data["_blocked"]["retry"] = int(st["retry"])
+                if st["auth"]:
+                    self.data["_blocked"].update(auth=True, key=key_fp(key))
             elif st["ok"]:
                 self.data.pop("_blocked", None)        # site yine cevap veriyor: normal aralığa dön
-            self.data["_cfg"] = [cfg.get("market_server", ""), cfg.get("market_items", ""), cfg.get("market_mode", "")]
+            self.data["_cfg"] = self._cfg_key(cfg)
             snap = json.loads(json.dumps(self.data))
         self._save(snap)
         return snap
