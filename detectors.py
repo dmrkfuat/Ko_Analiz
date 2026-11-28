@@ -1053,22 +1053,22 @@ class NearbyReader(object):
                 runs[-1][1] = y
             else:
                 runs.append([y, y])
-        return [(a0 + b0) / 2.0 for a0, b0 in runs if 3 <= b0 - a0 + 1 <= 9]
+        # 4.8: kutunun üst / alt kenarına değen parça nokta değil (ör. alttaki sayfa çubuğunun sarı çerçevesi
+        # kutuya birkaç piksel girince 'en alttaki nokta' sanılıyor, liste hiç bulunmuyordu); o satır zaten okunamaz
+        last = c.shape[0] - 1
+        return [(a0 + b0) / 2.0 for a0, b0 in runs if 3 <= b0 - a0 + 1 <= 9 and a0 > 0 and b0 < last]
 
-    def rows(self, c):
-        """Satır merkezleri (yukarıdan aşağı)."""
-        cs = sorted(self._dots(c))
-        if not cs:
-            return []
-        out = [cs[-1]]
-        miss = 0
-        y = cs[-1] - self.PITCH
+    def _chain(self, cs, start):
+        """start noktasından yukarı PITCH aralıklı zincir: (bulunan gerçek nokta sayısı, satır merkezleri)."""
+        out, miss, hits = [start], 0, 1
+        y = start - self.PITCH
         while y > 6 and miss < 2:
             near = [v for v in cs if abs(v - y) <= 3]
             if near:
                 out.append(near[0])
                 y = near[0] - self.PITCH
                 miss = 0
+                hits += 1
             else:                                    # bir nokta okunamadıysa (ör. üstüne imleç gelmiş) atla
                 out.append(y)
                 y -= self.PITCH
@@ -1076,7 +1076,33 @@ class NearbyReader(object):
         while miss and len(out) > 1:                 # en üstteki boş adımlar satır değil
             out.pop()
             miss -= 1
-        return sorted(out)
+        return hits, sorted(out)
+
+    def rows(self, c):
+        """Satır merkezleri (yukarıdan aşağı). 4.8: en alttaki aday yerine en çok noktayı birleştiren zincir
+        (eşitlikte en alttaki): listenin altındaki tek bir renkli parça artık listeyi kaybettirmez."""
+        cs = sorted(self._dots(c))
+        best = None
+        for s in reversed(cs):
+            hits, out = self._chain(cs, s)
+            if best is None or hits > best[0]:
+                best = (hits, out)
+        return best[1] if best else []
+
+    GAP = 10            # adda harfler arası boşluk bundan küçük (KO adlarında boşluk yok)
+
+    def _name_part(self, r):
+        """4.8: kutu sağdaki sohbet alanına taşacak kadar geniş çizilince sohbet yazısı ada ekleniyordu
+        ('SamGGNauc'): adın bittiği ilk geniş boşlukta kesilir (önündeki birkaç piksellik parazit ad sayılmaz)."""
+        xs = np.flatnonzero(core.text_mask(r).any(0))
+        if len(xs) < 2:
+            return r
+        start = xs[0]
+        for g in np.flatnonzero(np.diff(xs) > self.GAP):
+            if xs[g] - start >= 12:
+                return r[:, :xs[g] + 3]
+            start = xs[g + 1]
+        return r
 
     def read(self, c):
         """Listedeki adlar (yukarıdan aşağı). Liste görünmüyorsa []."""
@@ -1087,7 +1113,7 @@ class NearbyReader(object):
             y0, y1 = int(cy - 9), int(cy + 9)
             if y0 < 0 or y1 > c.shape[0]:
                 continue
-            r = c[y0:y1, self.TEXT_X:]
+            r = self._name_part(c[y0:y1, self.TEXT_X:])
             sig = (core.text_mask(r)[:, ::2]).tobytes()
             nm = self.cache.get(sig)
             if nm is None:

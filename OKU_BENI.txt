@@ -76,6 +76,11 @@ KO TAKIP v4.8.0 - kullanim
   ozet kartlarinin ustunde renkli serit; Gecmis listesinde zarar eden oturum kirmizi, degerli drop dusen altin,
   satirlar cizgili; Gun / hafta ve Slot tablolarinda en iyi satir yesil, zarar kirmizi. Buyuk harfli basliklar
   Turkce: 'TAHMINI' yerine 'TAHMİNİ', 'SECILI' yerine 'SEÇİLİ'.
+- KARAKTER ADI VE YAKINDAKILER KUTUSU DAHA ESNEK: Test Et'te (ve takipte) karakter adi kutu alttaki can barinin
+  cercevesini de icine alinca okunamiyordu; artik yalniz 'Lv70 Ad' satiri okunur. Yakindaki oyuncular kutusunun
+  altina sayfa cubugunun (◄ 1 ►) sari cercevesi birkac piksel girince liste hic bulunmuyordu; artik kenara degen
+  parca nokta sayilmaz ve satirlar en cok noktayi birlestiren siradan bulunur. Kutu sagdaki sohbet alanina tasarsa
+  sohbet yazisi adin sonuna eklenmez.
 - GECMIS SEKMESI YENILENDI: oturum listesi tum alani kullanir; yeni sutunlar Mob, Pot (masraf) ve Net / saat (zarar
   eden oturum kirmizi). Ctrl / Shift ile birden cok oturum secilince altta toplam (sure, mob, kazanc, pot, net,
   saatte net); secim yoksa listelenenlerin toplami. Sagda 'Oturum ayrintisi': rapor acmadan mob, kazanc, pot, altin

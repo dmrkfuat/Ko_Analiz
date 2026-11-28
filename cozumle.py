@@ -4,8 +4,9 @@ kesirleri, adet, karakter satırı, konum ve slot tanımı."""
 import re, collections
 
 import cv2
+import numpy as np
 
-from ocr import ocr_many, ocr_text, prep_for_ocr
+from ocr import ocr_many, ocr_text, prep_for_ocr, text_mask
 from isimler import fuzzy_find, _clean_name, _ds, _ratio
 
 
@@ -251,9 +252,74 @@ def read_count(frame):
     return None
 
 
-HUD_RE = re.compile(r"[Ll][vV]\s*\d+\s*([A-Za-z0-9_]{3,})")
+# 4.8: 'L' sık sık '_', '|', 'I' ya da hiç okunmuyor ('_v70 Ad'); seviye 1-2 hane
+HUD_RE = re.compile(r"[Ll|I1_]?[vV]\s*\d{1,2}\s*([A-Za-z0-9_]{3,})")
+
+
+def _hud_name(text):
+    m = HUD_RE.search(text or "")
+    nm = m.group(1).strip("_") if m else ""
+    return nm if len(nm) >= 3 else None
+
+
+def _row_runs(mask):
+    """Her satırdaki en uzun kesintisiz yazı pikseli dizisi."""
+    out = np.zeros(mask.shape[0], int)
+    for y, row in enumerate(mask):
+        d = np.diff(np.concatenate(([0], row.astype(np.int8), [0])))
+        s, e = np.flatnonzero(d == 1), np.flatnonzero(d == -1)
+        if len(s):
+            out[y] = int((e - s).max())
+    return out
+
+
+def _hud_band(frame):
+    """4.8: kutudaki 'Lv70 Ad' yazısının satır aralığı (y0, y1). Kutu alttaki can barının çerçevesini de içine
+    alınca tek satır OCR hiçbir şey okumuyordu: uzun yatay çizgi olan satırlar (harflerde böyle uzun çizgi
+    yok) ayırıcı sayılır, en çok yazı pikseli olan aralık (birkaç piksel payla, çizgiye taşmadan) alınır."""
+    m = text_mask(frame)
+    H, W = m.shape
+    line = _row_runs(m) >= max(18, int(0.1 * W))
+    on = (m.sum(1) >= 3) & ~line
+    runs, s = [], None
+    for y in range(H + 1):
+        v = y < H and on[y]
+        if v and s is None:
+            s = y
+        elif not v and s is not None:
+            if y - s >= 6:
+                runs.append((s, y))
+            s = None
+    if not runs:
+        return None
+    a, b = max(runs, key=lambda r: int(m[r[0]:r[1]].sum()))
+    y0, y1 = a, b
+    while y0 > 0 and a - y0 < 3 and not line[y0 - 1]:
+        y0 -= 1
+    while y1 < H and y1 - b < 3 and not line[y1]:
+        y1 += 1
+    return y0, y1
 
 
 def read_hud(frame):
-    m = HUD_RE.search(ocr_text(prep_for_ocr(frame, 4), psm=7))
-    return m.group(1) if m else None
+    """'Lv70 Ad' satırındaki karakter adı. 4.8: yalnız yazı satırı birkaç ölçekte okunur (kutu can barının
+    çerçevesini de içerse bile), en az iki okuma aynıysa o ad; anlaşamazlarsa tüm kutu da okunur.
+    Tek okuma kirli olabilir ('NaughtyThief__', 'fLv70')."""
+    if frame is None or frame.size == 0:
+        return None
+    imgs = []
+    band = _hud_band(frame)
+    if band:
+        r = frame[band[0]:band[1]]
+        imgs += [prep_for_ocr(r, 3), prep_for_ocr(r, 4), prep_for_ocr(r, 5)]
+    imgs.append(prep_for_ocr(frame, 4))                      # eski yol: tüm kutu, tek satır
+    reads = [_hud_name(t) for t in ocr_many(imgs, psm=7)]
+    v = _agree(reads)
+    if v:
+        return v
+    reads += [_hud_name(t) for t in ocr_many([prep_for_ocr(frame, 3), prep_for_ocr(frame, 4)], psm=6)]
+    v = _agree(reads)
+    if v:
+        return v
+    names = {r for r in reads if r}
+    return names.pop() if len(names) == 1 else None
