@@ -232,13 +232,15 @@ class Tracker(SatirBolumu, PartiBolumu, SlotBolumu, TurBolumu, PotBolumu, DevamB
                         "align_fail": 0, "board": -1, "stage": "-", "errors": 0, "warn": "", "source": "-",
                         "chat": 0}
 
-    def pause(self):
+    def pause(self, quiet=False):
         with self.lock:
             if not self.paused:
                 self.paused, self._pause_t = True, time.time()
-                self.log("bilgi", "Takip duraklatıldı")
+                if not quiet:
+                    self.log("bilgi", "Takip duraklatıldı")
 
-    def resume(self):
+    def resume(self, quiet=False):
+        """quiet: olaylara 'Takip devam ediyor' yazılmaz (4.8: takip bitirilirken / güncellemede devam etmiyor)."""
         with self.lock:
             if self.paused:
                 d = time.time() - (self._pause_t or time.time())
@@ -261,7 +263,8 @@ class Tracker(SatirBolumu, PartiBolumu, SlotBolumu, TurBolumu, PotBolumu, DevamB
                 self.party_hist.clear()
                 self.pending.clear()
                 self._inv_full_n = 0
-                self.log("bilgi", "Takip devam ediyor")
+                if not quiet:
+                    self.log("bilgi", "Takip devam ediyor")
 
     def active_seconds(self, now=None):
         now = now or self.ended or time.time()
@@ -442,7 +445,7 @@ class Tracker(SatirBolumu, PartiBolumu, SlotBolumu, TurBolumu, PotBolumu, DevamB
     def finish(self):
         with self.lock:
             if self.paused:
-                self.resume()
+                self.resume(quiet=True)          # takip bitiyor, devam etmiyor
             self.ended = time.time()
             self._flush_pending(float("inf"))
 

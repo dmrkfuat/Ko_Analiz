@@ -81,13 +81,17 @@ class OturumBolumu(object):
         except Exception:
             log_error("takibe devam", traceback.format_exc())
         self.worker.start()
+        paused = self.worker.tracker.paused              # 4.8: güncellemeden önce duraklatılmış takip
         self.btn_start.config(state="disabled")
         self.btn_stop.config(state="normal")
-        self.btn_pause.config(state="normal", text="❚❚  Duraklat")
+        self.btn_pause.config(state="normal", text="▶  Devam" if paused else "❚❚  Duraklat")
         self.btn_tur.config(state="normal")
         self._running_text = None
-        self._pill("● ÇALIŞIYOR", GREEN, "#10281d")
-        self.set_banner("Takip çalışıyor…")
+        if paused:                                       # şerit: 'Duraklatıldı … Devam ile sürdür' (ilk yenilemede)
+            self._pill("❚❚ DURAKLATILDI", AMBER, "#2a2112")
+        else:
+            self._pill("● ÇALIŞIYOR", GREEN, "#10281d")
+            self.set_banner("Takip çalışıyor…")
         self.add_event("Takip başladı%s (%s)" % (" · " + self.cfg["spot"] if self.cfg["spot"] else "",
                                                 "oyun penceresi bulundu" if found else "oyun penceresi bulunamadı, ekrandan okunacak"), "info")
         return True
@@ -122,10 +126,13 @@ class OturumBolumu(object):
         self._end_session(tr, show, ask)
 
     # ------------------------------------------------- 4.8: takibe devam (güncelleme)
-    def _save_resume(self, tr, reason="guncelleme"):
-        """Süren takibi devam.json'a yazar (yeni süreç _apply_resume ile kaldığı yerden sürdürür). True = yazıldı."""
+    def _save_resume(self, tr, reason="guncelleme", paused=False):
+        """Süren takibi devam.json'a yazar (yeni süreç _apply_resume ile kaldığı yerden sürdürür). True = yazıldı.
+        paused: takip duraklatılmıştı (yeni süreç de duraklatılmış yükler)."""
         try:
-            data = {"surum": core.VERSION, "neden": reason, "tracker": tr.export_state(),
+            st = tr.export_state()
+            st["paused"] = bool(paused)
+            data = {"surum": core.VERSION, "neden": reason, "tracker": st,
                     "app": {"sum_base": self._sum_base, "started_at": self.started_at}}
             tmp = RESUME_PATH + ".tmp"
             with open(tmp, "w", encoding="utf-8") as f:
@@ -203,6 +210,9 @@ class OturumBolumu(object):
             if ends:
                 st["approx_until"] = max(ends)
         tr.import_state(st)
+        paused = bool(st.get("paused"))
+        if paused:
+            tr.pause(quiet=True)                             # 4.8: güncellemeden önce duraklatılmıştı
         fixed = getattr(tr, "_pot_fixed", None)
         if fixed:                                            # 4.8: eski kuralla sayılmış yanlış okumalar çıkarıldı
             tr.log("pot", "Pot masrafı düzeltildi: yanlış okumadan sayılan %s harcamadan çıkarıldı" % ", ".join(
@@ -218,8 +228,11 @@ class OturumBolumu(object):
             self._refill_live(tr)                            # 4.8: ana ekrandaki olay akışı da kaldığı yerden
         except Exception:
             log_error("olay akışını doldurma", traceback.format_exc())
-        msg = "Takip kaldığı yerden sürüyor (%s): süre %s · coin %s · tahmini kazancın %s" % (
+        msg = "Takip kaldığı yerden %s (%s): süre %s · coin %s · tahmini kazancın %s" % (
+            "yüklendi, DURAKLATILMIŞ" if paused else "sürüyor",
             what, core._hms(s.get("active_sec", 0)), core.fmt_coin(s["coins"]), core.fmt_coin(s["value_me"]))
+        if paused:
+            msg += " — devam için '▶ Devam' ya da Telegram'dan /devam"
         self.add_event(msg, "info")
         if self.tg.ready():
             self.tg.notify("♻️ " + msg, "info", kind="devam")

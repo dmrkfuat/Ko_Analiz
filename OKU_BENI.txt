@@ -81,6 +81,10 @@ KO TAKIP v4.8.0 - kullanim
   altina sayfa cubugunun (◄ 1 ►) sari cercevesi birkac piksel girince liste hic bulunmuyordu; artik kenara degen
   parca nokta sayilmaz ve satirlar en cok noktayi birlestiren siradan bulunur. Kutu sagdaki sohbet alanina tasarsa
   sohbet yazisi adin sonuna eklenmez.
+- GUNCELLEMEDE DURAKLATMA KORUNUR: takip duraklatilmisken 'Guncelle ve yeniden baslat'a basilirsa yeni surum takibi
+  kaldigi yerden DURAKLATILMIS olarak yukler (onceden devam eder halde aciliyor, sure saymaya basliyordu). Dugme
+  '▶ Devam', Olaylar'da 'Takip kaldigi yerden yuklendi, DURAKLATILMIS'; devam icin '▶ Devam' ya da Telegram'dan
+  /devam. Duraklatilmis takip durdurulurken ya da guncellenirken olaylara artik 'Takip devam ediyor' yazilmaz.
 - GECMIS SEKMESI YENILENDI: oturum listesi tum alani kullanir; yeni sutunlar Mob, Pot (masraf) ve Net / saat (zarar
   eden oturum kirmizi). Ctrl / Shift ile birden cok oturum secilince altta toplam (sure, mob, kazanc, pot, net,
   saatte net); secim yoksa listelenenlerin toplami. Sagda 'Oturum ayrintisi': rapor acmadan mob, kazanc, pot, altin

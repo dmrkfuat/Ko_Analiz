@@ -150,10 +150,12 @@ class GuncellemeBolumu(object):
             except Exception:
                 pass
             if self.worker:
+                # 4.8: duraklatılmış takip yeni sürümde de duraklatılmış sürer (bitirme duraklatmayı kaldırır: önce bak)
+                was_paused = bool(self.worker.tracker.paused)
                 tr = self._finish_worker()
                 # 4.8: takip bitirilmez (rapor / geçmiş / 'Takip bitti' yok): yeni sürüm kaldığı yerden sürdürür.
                 # Kaydedilemezse eskisi gibi bitirilir (veri kaybolmasın).
-                if tr and not self._save_resume(tr):
+                if tr and not self._save_resume(tr, paused=was_paused):
                     self._end_session(tr, show=False)
             import tempfile
             ps1 = os.path.join(tempfile.gettempdir(), "ko_takip_guncelle_%d.ps1" % os.getpid())
