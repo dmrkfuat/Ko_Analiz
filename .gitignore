@@ -2,6 +2,8 @@
 # Ayarlar: Telegram bot token'ı ve sohbet numarası burada (ilk açılışta uygulama kendisi oluşturur)
 ko_takip.json
 ko_takip.json.tmp
+# 4.8: Pazar Fiyat API anahtarı (PAZAR_API_KEY=...)
+.env
 # Oturum geçmişi, canlı durum, teşhis: karakter/parti adları ve bilgisayar yolları içerir
 gecmis.json
 gecmis.json.tmp

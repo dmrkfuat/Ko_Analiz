@@ -141,8 +141,8 @@ class AyarlarSekmesi(object):
             e = self._entry(p, strv("market_api_key"), 26)
             e.configure(show="•")
             return e
-        row(s, "API anahtarı", api_key, "servisin verdiği anahtar · anahtarsız pazar fiyatı alınmaz · "
-                                        "yalnız bu bilgisayarda ko_takip.json'da durur")
+        row(s, "API anahtarı", api_key, "boş = programın klasöründeki .env dosyasındaki PAZAR_API_KEY · başka bir "
+                                        "anahtar yazarsan o kullanılır (yalnız bu bilgisayarda ko_takip.json'da durur)")
         row(s, "Pazar eşyaları", lambda p: self._entry(p, strv("market_items"), 26),
             "Potlar'daki ad=pazardaki ad/paket adedi, ör. Genie=Spirit of Genie/10, Genie Hammer=Genie Hammer/30 · "
             "pazardaki ilan paket fiyatıdır; tane tane harcandığı için masrafta paket fiyatı adede bölünür")

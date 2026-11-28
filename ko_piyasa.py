@@ -22,6 +22,35 @@ API_PATH = "/api/v1/market"
 UA = "KO-Takip"
 MIN_N = 5                   # en az bu kadar tekil ilan yoksa fiyat verilmez (son bilinen kalır)
 TIMEOUT = 200               # servis önbellekte olmayan eşyada sıraya alır: yanıt 150 sn'ye kadar gecikebilir
+ENV_NAME = "PAZAR_API_KEY"   # 4.8: anahtar programın klasöründeki .env dosyasında (git'e gönderilmez)
+
+
+def read_env(path):
+    """'.env' dosyası: AD=değer satırları ('#' açıklama, tırnaklar atılır). Yoksa / okunamazsa {}."""
+    out = {}
+    try:
+        with open(path, encoding="utf-8-sig") as f:
+            for line in f:
+                line = line.strip()
+                if not line or line.startswith("#") or "=" not in line:
+                    continue
+                k, _, v = line.partition("=")
+                k = k.strip()
+                if k.lower().startswith("export "):
+                    k = k[7:].strip()
+                out[k] = v.strip().strip('"').strip("'")
+    except OSError:
+        pass
+    return out
+
+
+def api_key(cfg, folder=None):
+    """Kullanılacak anahtar: Ayarlar'daki (yazıldıysa), yoksa PAZAR_API_KEY ortam değişkeni, yoksa programın
+    klasöründeki .env dosyasındaki PAZAR_API_KEY."""
+    k = (cfg.get("market_api_key") or "").strip() or os.environ.get(ENV_NAME, "").strip()
+    if not k and folder:
+        k = read_env(os.path.join(folder, ".env")).get(ENV_NAME, "").strip()
+    return k
 
 
 def parse_items(text):
@@ -301,6 +330,10 @@ class Market(object):
         with self.lock:
             return json.loads(json.dumps(self.data))
 
+    def api_key(self, cfg):
+        """4.8: Ayarlar'daki anahtar, yoksa PAZAR_API_KEY (ortam değişkeni ya da piyasa.json'un klasöründeki .env)."""
+        return api_key(cfg, os.path.dirname(os.path.abspath(self.path)))
+
     def blocked(self):
         """4.8: servis engelliyorsa {'t': son deneme, 'n': kaçıncı, 'why', 'next': sonraki deneme} yoksa None.
         Eski sitenin (enucuzgb, Cloudflare) engel kaydı ('src' yok) yeni servis için sayılmaz."""
@@ -335,7 +368,7 @@ class Market(object):
                 same = same and sorted(i.lower() for i in items) == sorted((self.data.get("_esya") or {}).keys())
         b = self.blocked()
         if b:
-            if b.get("auth") and b.get("key") != key_fp(cfg.get("market_api_key")):
+            if b.get("auth") and b.get("key") != key_fp(self.api_key(cfg)):
                 return now - last >= 60        # 4.8: anahtar değişti: hemen dene
             if same:                           # 4.8: engelliyken yalnız geri çekilme süresi dolunca tek deneme
                 return now >= b["next"]
@@ -352,7 +385,7 @@ class Market(object):
         server = (cfg.get("market_server") or "CARNAC").strip()
         mode = cfg.get("market_mode", "medyan")
         base = (cfg.get("market_api") or DEFAULT_API).strip().rstrip("/")
-        key = (cfg.get("market_api_key") or "").strip()
+        key = self.api_key(cfg)
         new, errs = {}, []
         # 4.8: istekler GAP sn arayla; servis engellerse (401 / 403 / 429 / doğrulama sayfası) ya da ulaşılamazsa
         # tur hemen biter, kalanlar gönderilmez
@@ -360,7 +393,7 @@ class Market(object):
         real = self.get is _http_get
         if real and not key:
             # 4.8: Pazar Fiyat API anahtarsız cevap vermez: istek gönderilmez, son bilinen fiyatlar kalır
-            st["blocked"] = "API anahtarı yazılmadı (Ayarlar → Pazar → API anahtarı)"
+            st["blocked"] = "API anahtarı yok (.env dosyasında PAZAR_API_KEY ya da Ayarlar → Pazar → API anahtarı)"
             st["auth"] = True
 
         def get(url):

@@ -111,7 +111,7 @@ DEFAULT_CONFIG = {
     "market_enabled": True,
     "market_server": "",           # oyun sunucusu (ör. CARNAC); boşsa pazara bakılmaz
     "market_api": "https://test.theai.com.tr",   # 4.8: pazar fiyat servisinin adresi
-    "market_api_key": "",          # 4.8: o servisin API anahtarı (X-API-Key; bu dosya git'e gönderilmez)
+    "market_api_key": "",          # 4.8: o servisin API anahtarı (X-API-Key); boş = .env'deki PAZAR_API_KEY
     # Potlar'daki ad=pazardaki ad/paket adedi (4.6.5: pazardaki ilan paket; masrafta tane fiyatı kullanılır)
     "market_items": "Genie=Spirit of Genie/10, Genie Hammer=Genie Hammer/30",
     "market_mode": "medyan",       # 'medyan' ya da 'ortalama' (uç değerler atıldıktan sonra)

@@ -87,8 +87,9 @@ KO TAKIP v4.8.0 - kullanim
   /devam. Duraklatilmis takip durdurulurken ya da guncellenirken olaylara artik 'Takip devam ediyor' yazilmaz.
 - PAZAR FIYATLARI YENI SERVISTEN: enucuzgb 23.11'den beri otomatik erisimi engelledigi icin pazar fiyatlari
   (Genie, Genie Hammer ve Degerli esyalar) artik 'Pazar Fiyat API'sinden alinir (https://test.theai.com.tr).
-  Ayarlar > Pazar: 'Pazar servisi' (adres) ve 'API anahtari' (servisin verdigi anahtar; anahtarsiz fiyat alinmaz,
-  yalniz bu bilgisayarda ko_takip.json'da durur). Hesap ayni: ayni saticinin ayni fiyatli ilanlari teke indirilir,
+  API anahtari programin klasorundeki '.env' dosyasinda durur (git'e gonderilmez): 'PAZAR_API_KEY=...' satiri.
+  Ayarlar > Pazar: 'Pazar servisi' (adres) ve 'API anahtari' (bos = .env'deki anahtar; baska anahtar yazarsan o
+  kullanilir, yalniz bu bilgisayarda ko_takip.json'da durur). Hesap ayni: ayni saticinin ayni fiyatli ilanlari teke indirilir,
   uc degerler atilir, medyan; degerli esyada en dusuk satis / en yuksek alis. Servis fiyatlari saatte bir
   gunceller; onbellekte olmayan esyada cevap 2-3 dk surebilir (arka planda, program donmaz). Fiyatin yanindaki
   saat servisin o fiyati guncelledigi an. Anahtar yanlissa Ayarlar'daki pazar ozetinde yazar; anahtari
