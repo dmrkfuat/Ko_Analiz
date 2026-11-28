@@ -81,6 +81,11 @@ KO TAKIP v4.8.0 - kullanim
   altina sayfa cubugunun (◄ 1 ►) sari cercevesi birkac piksel girince liste hic bulunmuyordu; artik kenara degen
   parca nokta sayilmaz ve satirlar en cok noktayi birlestiren siradan bulunur. Kutu sagdaki sohbet alanina tasarsa
   sohbet yazisi adin sonuna eklenmez.
+- SUREN TAKIP GUNCEL PAZAR FIYATIYLA: pazardan yeni fiyat her geldiginde (Baslat'ta, sonra 6 saatte bir ya da
+  Esyalar'daki 'Pazardan simdi cek') suren takibin pot masrafi ve degerli drop degeri de en son fiyatla hesaplanir.
+  Eskiden takip basindaki fiyat o oturum icin sabitlenirdi; yeni servisin ilk turu 2 dk'dan uzun surunce takip
+  eski fiyatlarla kaliyordu. Pazarda o an fiyati olmayan esyanin son bilinen fiyati kalir; Telegram'dan /fiyat ile
+  elle yazilan fiyat korunur.
 - 'MESAJ KUTUSU BOLGESI SATIRLARIN BASINI KESIYOR' YANLIS UYARISI: okuma bolgesi mesaj kutusunun solundaki oyun
   sahnesini de iceriyorsa (cimen, bina, buyu isigi) sahnedeki desen sol kenarda 'yazi' gibi gorunup bu uyariyi
   veriyordu; satirlar aslinda kesilmiyordu. Artik bolge kutunun solundaki sahneyi iceriyorsa sol kenar kendiliginden

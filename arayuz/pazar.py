@@ -35,24 +35,21 @@ class PazarBolumu(object):
 
     def _market_done(self):
         w = self.worker
-        if w and time.time() <= self._market_apply_until:
-            # 4.7.3: Başlat'ta istenen güncel veri geldi: bu takip onunla hesaplansın
-            w.tracker.market_prices = self.market.prices(self.cfg) if self.cfg.get("market_enabled") else {}
-            w.tracker.market_item_prices = self._market_items_now()
+        if w:
+            # 4.8: pazardan yeni veri her geldiğinde SÜREN takip de en son fiyatlarla hesaplanır (pot masrafı, değerli
+            # drop değeri). Eskiden takip başındaki fiyat sabitlenir, yalnız Başlat'tan sonraki 2 dk içinde gelen veri
+            # uygulanırdı; Pazar Fiyat API'sinin ilk turu ~3 dk sürünce takip eski önbellek fiyatlarıyla kalıyordu.
+            # Pazarda o an fiyatı olmayan eşyanın son bilinen fiyatı kalır; Telegram'dan elle yazılan fiyat pazar
+            # önbelleğinde durduğu için korunur.
+            if self.cfg.get("market_enabled"):
+                mp = self.market.prices(self.cfg)
+                if mp:
+                    w.tracker.market_prices = mp
+            cur = dict(w.tracker.market_item_prices or {})
+            cur.update(self._market_items_now())
+            w.tracker.market_item_prices = cur
             self._market_apply_until = 0
             self.last_version = -1
-        if w and self.cfg.get("market_enabled") and not w.tracker.market_prices:
-            w.tracker.market_prices = self.market.prices(self.cfg)     # takip pazar fiyatı yokken başladıysa
-            self.last_version = -1
-        if w:
-            # 4.7.5: takip sürerken değerli listesine yeni eşya eklendiyse onun pazar fiyatı da süren takibe girer;
-            # takipte zaten olan eşyaların fiyatı değişmez (takip başında sabitlenir)
-            cur = dict(w.tracker.market_item_prices or {})
-            new = {k: v for k, v in self._market_items_now().items() if k not in cur}
-            if new:
-                cur.update(new)
-                w.tracker.market_item_prices = cur
-                self.last_version = -1
         if self.lbl_market is not None:
             try:
                 self.lbl_market.config(text=self._market_label())

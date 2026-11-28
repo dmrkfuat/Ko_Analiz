@@ -131,7 +131,7 @@ class AyarlarSekmesi(object):
             "Genie Hammer=..., Wolf=... · slottan düşen bedava pota fiyat yazma · boş = düşülmez · alım harcama sayılmaz")
         switch(s, "market_enabled", "Genie fiyatlarını pazardan al",
                "oyun pazarındaki satış ilanlarından (Pazar Fiyat API, coin): aynı satıcının aynı fiyatlı ilanları teke "
-               "indirilir, uç değerler atılır · takip başındaki fiyat o oturum için sabitlenir · "
+               "indirilir, uç değerler atılır · süren takip de pazarın en son fiyatıyla hesaplanır · "
                "Pot fiyatları'na elle yazdığın fiyat önceliklidir")
         row(s, "Pazar sunucusu", lambda p: self._entry(p, strv("market_server"), 12), "ör. CARNAC · boş = pazara bakılmaz")
         row(s, "Pazar servisi", lambda p: self._entry(p, strv("market_api"), 26),
@@ -157,7 +157,7 @@ class AyarlarSekmesi(object):
             return self.lbl_market
         switch(s, "market_items_auto", "Değerli eşyaların fiyatı da pazardan",
                "'Değerli' işaretli eşyalar için pazardaki en düşük satış ve en yüksek alış ilanı alınır; pazarda yoksa "
-               "listedeki fiyat kalır · takip başındaki fiyat o oturum için sabitlenir")
+               "listedeki fiyat kalır · süren takip de en son fiyatla hesaplanır")
         self.sv["market_item_mode"] = tk.StringVar(value=c.get("market_item_mode", "satis"))
         row(s, "Drop değeri", lambda p: ui.Segmented(p, self.sv["market_item_mode"],
                                                      [("satis", "Satış", "#2f6fed"), ("alis", "Alış", "#2f6fed"),
