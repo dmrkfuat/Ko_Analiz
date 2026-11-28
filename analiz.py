@@ -8,6 +8,218 @@ import metinler
 DAYS = metinler.DAYS
 
 
+# ------------------------------------------------------------------ 4.8: Geçmiş / Analiz ortak filtre
+PERIODS = (("1", "Bugün"), ("7", "Son 7 gün"), ("30", "Son 30 gün"), ("all", "Tümü"))
+ALL_SPOTS = "Tüm spotlar"
+
+
+def period_start(period, now=None):
+    """'1' = bugün 00:00, '7' / '30' = son N gün, 'all' = 0."""
+    now = now or datetime.datetime.now().timestamp()
+    if period == "all":
+        return 0
+    if period == "1":
+        return datetime.datetime.combine(datetime.date.fromtimestamp(now), datetime.time()).timestamp()
+    return now - int(period) * 86400
+
+
+def spot_of(s):
+    return s.get("spot") or "(adsız)"
+
+
+def filter_sessions(sessions, period="all", spot=ALL_SPOTS, query="", now=None):
+    """Geçmiş ve Analiz sekmelerinin ortak filtresi: dönem, spot, eşya / mob / spot araması."""
+    lim = period_start(period, now)
+    q = (query or "").casefold()
+    out = []
+    for s in sessions:
+        if s.get("start", 0) < lim:
+            continue
+        if spot and spot != ALL_SPOTS and spot_of(s) != spot:
+            continue
+        if q and q not in (s.get("mob") or "").casefold() and q not in (s.get("spot") or "").casefold() and not any(
+                q in lab.casefold() for d in (s.get("items") or {}).values() for lab in d):
+            continue
+        out.append(s)
+    return out
+
+
+def only_party(sessions, party):
+    """Oturum kopyaları: eşyalar ve saatlik eşyalar yalnız 'Parti üyeleri' ayarındakiler + oturumun ana karakteri
+    (bozuk okunan adlar 'yvemos', 'RES' analizde görünmez). party boşsa dokunulmaz."""
+    party = {n.casefold() for n in party or ()}
+    if not party:
+        return list(sessions)
+    out = []
+    for s in sessions:
+        ok = party | {str(s.get("main", "")).casefold()}
+        s2 = dict(s)
+        s2["items"] = {k: v for k, v in (s.get("items") or {}).items() if k.casefold() in ok}
+        s2["hours"] = [dict(h, items={k: v for k, v in (h.get("items") or {}).items() if k.casefold() in ok})
+                       for h in (s.get("hours") or [])]
+        out.append(s2)
+    return out
+
+
+def who_names(sessions, party, main_name=""):
+    """Analiz 'Kişi' listesindeki diğer karakterler: ayardaki parti üyeleri (yoksa en az 3 eşyası olan, rakamsız adlar)."""
+    mains = {str(s.get("main", "")).casefold() for s in sessions} | {str(main_name or "").casefold()}
+    if party:
+        good = [n for n in party if n.casefold() not in mains]
+    else:
+        names = collections.Counter()
+        for s in sessions:
+            for k, d in (s.get("items") or {}).items():
+                names[k] += sum(d.values())
+        good = [n for n, c in names.items() if c >= 3 and not any(ch.isdigit() for ch in n)]
+    return sorted(good, key=str.casefold)
+
+
+# ------------------------------------------------------------------ 4.8: Geçmiş sekmesi satırı ve ayrıntısı
+EVENT_SHORT = (("dead", "ölüm"), ("dc", "DC"), ("can", "can"), ("degerli", "değerli"))
+
+
+def session_row(s):
+    """Geçmiş tablosu satırı: raporun yazdığı değerler (kazanç = senin tahmini kazancın, pot = masraf)."""
+    dur = max(1, s.get("duration", 1))
+    val = s.get("value_main", s.get("value_total", 0)) or 0
+    pot = s.get("pot_cost", 0) or 0
+    c = s.get("counts") or {}
+    return {"dur": dur, "coins": s.get("coins", 0) or 0, "value": val, "pot": pot, "net": val - pot,
+            "net_h": (val - pot) * 3600.0 / dur, "kills": s.get("kills", 0) or 0,
+            "events": ", ".join("%d %s" % (c[k], v) for k, v in EVENT_SHORT if c.get(k))}
+
+
+def rows_total(rows):
+    """Seçili / listelenen satırların toplamı."""
+    t = {"n": len(rows), "dur": 0, "coins": 0, "value": 0, "pot": 0, "net": 0, "kills": 0}
+    for r in rows:
+        for k in ("dur", "coins", "value", "pot", "net", "kills"):
+            t[k] += r[k]
+    t["net_h"] = t["net"] * 3600.0 / t["dur"] if t["dur"] else 0
+    return t
+
+
+def session_detail(s, price_fn, top=6):
+    """Geçmiş sekmesindeki ayrıntı paneli: [(satır, etiket)] (etiket: 'h' başlık, 'm' soluk, '' düz, 'g' altın)."""
+    r = session_row(s)
+    a = datetime.datetime.fromtimestamp(s.get("start", 0))
+    b = datetime.datetime.fromtimestamp(s.get("end") or s.get("start", 0) + r["dur"])
+    L = [("%s" % (s.get("spot") or "(adsız spot)"), "h"),
+         ("%s – %s · %s" % (a.strftime("%d.%m %H:%M"), b.strftime("%H:%M" if a.date() == b.date() else "%d.%m %H:%M"),
+                            core._hms(r["dur"])), "m"), ("", "")]
+    hrs = r["dur"] / 3600.0
+    if r["kills"]:
+        L.append(("Mob: %s%s · saatte ~%d" % (core.fmt_int(r["kills"]), " · %s" % s["mob"] if s.get("mob") else "",
+                                              round(r["kills"] / hrs)), ""))
+    L.append(("Kazancın: %s (coin %s) · saatte ~%s" % (core.fmt_coin(r["value"]), core.fmt_coin(r["coins"]),
+                                                    core.fmt_coin(r["value"] / hrs)), ""))
+    if r["pot"]:
+        L.append(("Pot: −%s → net %s (saatte ~%s)" % (core.fmt_coin(r["pot"]), core.fmt_coin(r["net"]),
+                                                      core.fmt_coin(r["net_h"])), ""))
+    if s.get("gold_net") is not None:
+        L.append(("Altın net: %s%s" % ("+" if s["gold_net"] >= 0 else "−", core.fmt_coin(abs(s["gold_net"]))), "m"))
+    items = s.get("items") or {}
+    if items:
+        L += [("", ""), ("Drop'lar", "h")]
+        whos = []
+        for who, d in items.items():
+            n = sum(d.values())
+            v = sum(c * (price_fn(l, s) or 0) for l, c in d.items())
+            if n:
+                whos.append((v, n, who))
+        for v, n, who in sorted(whos, key=lambda x: (x[2] != s.get("main"), -x[0], x[2].casefold())):
+            L.append(("%-16s %3d eşya%s" % (who, n, "  ~%s" % core.fmt_coin(v) if v else ""), ""))
+        best = collections.OrderedDict()
+        for who, d in items.items():
+            for l, c in d.items():
+                p = price_fn(l, s) or 0
+                if p:
+                    e = best.setdefault(l, [0, p, []])
+                    e[0] += c
+                    e[2].append(who)
+        best = sorted(best.items(), key=lambda x: -x[1][0] * x[1][1])[:top]
+        if best:
+            L += [("", ""), ("En değerli droplar", "h")]
+            for l, (c, p, whos_) in best:
+                L.append(("%s ×%d  ~%s  (%s)" % (l, c, core.fmt_coin(c * p), ", ".join(sorted(set(whos_), key=str.casefold))),
+                          "g"))
+    used = [(k, n) for k, n in (s.get("pots_used") or {}).items() if n]
+    if used:
+        pr = {k.lower(): v for k, v in (s.get("pot_prices") or {}).items()}
+        L += [("", ""), ("Potlar", "h")]
+        L += [("%s ×%d%s" % (k, n, "  −%s" % core.fmt_coin(n * pr[k.lower()]) if pr.get(k.lower()) else ""), "")
+              for k, n in sorted(used, key=lambda x: -x[1] * pr.get(x[0].lower(), 0))]
+    c = s.get("counts") or {}
+    ev = [("%d %s" % (c[k], v)) for k, v in core.EVENT_KINDS.items() if c.get(k)]
+    L += [("", ""), ("Olaylar: " + (", ".join(ev) if ev else "uyarı yok"), "m")]
+    return L
+
+
+# ------------------------------------------------------------------ 4.8: Analiz sekmesi özeti ve gün / hafta
+def overview(sessions, who, price_fn, last=20):
+    """Analiz özeti: toplamlar, oturum başına kazanç / saat (son 'last'), en çok kazandıran eşyalar, günün saati."""
+    d = {"n": len(sessions), "sec": 0, "coins": 0, "value": 0, "pot": 0, "items": {}, "per_ses": [],
+         "hod": [[0.0, 0.0] for _ in range(24)], "with_hours": 0}
+    for s in sorted(sessions, key=lambda x: x.get("start", 0)):
+        coin, val, _n, pot = session_value(s, who, price_fn)
+        for g in items_for(s, who)[0]:
+            for label, c in g.items():
+                p = price_fn(label, s)
+                if p is None:
+                    continue
+                it = d["items"].setdefault(label, [0, 0])
+                it[0] += c
+                it[1] += c * p
+        dur = max(60, s.get("duration", 0))
+        d["sec"] += dur
+        d["coins"] += coin
+        d["value"] += coin + val
+        d["pot"] += pot
+        d["per_ses"].append((s.get("start", 0), (coin + val) * 3600.0 / dur))
+        hours = s.get("hours") or []
+        if hours:
+            d["with_hours"] += 1
+            _g, coin_ok = items_for(s, who)
+            span = max(1.0, s.get("end", s["start"]) - s["start"])
+            for i, h in enumerate(hours):
+                cover = max(0.05, min(1.0, (span - i * 3600) / 3600.0))
+                hv = h.get("coin", 0) if coin_ok else 0
+                for k, dd in (h.get("items") or {}).items():
+                    if _hour_matches(k, who, s):
+                        for label, c in dd.items():
+                            p = price_fn(label, s)
+                            if p:
+                                hv += c * p
+                hh = datetime.datetime.fromtimestamp(s["start"] + i * 3600).hour
+                d["hod"][hh][0] += hv
+                d["hod"][hh][1] += cover
+    d["per_ses"] = d["per_ses"][-last:]
+    d["net"] = d["value"] - d["pot"]
+    return d
+
+
+def period_rows(sessions, who, price_fn, kind="day"):
+    """Gün ya da hafta (pazartesi–pazar) başına toplamlar, yeniden eskiye; yalnız oturum olan dönemler."""
+    keys = collections.OrderedDict()
+    for s in sessions:
+        day = datetime.date.fromtimestamp(s.get("start", 0))
+        k = day if kind == "day" else day - datetime.timedelta(days=day.weekday())
+        keys[k] = True
+    out = []
+    for k in sorted(keys, reverse=True):
+        t0, t1 = day_bounds(k) if kind == "day" else week_bounds(k)
+        d = period_summary(sessions, t0, t1, who, price_fn)
+        if kind == "day":
+            label = "%s %s" % (k.strftime("%d.%m"), DAYS[k.weekday()])
+        else:
+            label = "%s – %s" % (k.strftime("%d.%m"), (k + datetime.timedelta(days=6)).strftime("%d.%m"))
+        hrs = d["sec"] / 3600.0
+        out.append({"label": label, "start": t0, "n": d["n"], "sec": d["sec"], "kills": d["kills"], "value": d["value"],
+                    "pot": d["pot"], "net": d["net"], "net_h": d["net"] / hrs if hrs else 0})
+    return out
+
+
 def items_for(s, who):
     """Seçilen kişi için oturumdaki eşya sözlükleri ve coin'in sayılıp sayılmayacağı.
     who: 'Ben' | 'Tüm parti' | karakter adı."""

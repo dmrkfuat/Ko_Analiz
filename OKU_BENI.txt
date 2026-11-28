@@ -61,7 +61,16 @@ KO TAKIP v4.8.0 - kullanim
   mob. Canin yarisindan az vurup biraktigin hedef sayilmaz. Ana ekranda kartin altinda 'vuruslardan', raporda
   ve Telegram'da ' · vuruslardan'. Coin veren moblarda mob eskisi gibi coin satirindan; vurus gorunmuyorsa
   drop'lardan tahmin. Mesaj kutusundaki beyaz satirlar (hasar) artik her karede okunur.
-- POT MASRAFI YANLIS OKUMADA SISMEZ: imlec / arac ipucu envanterdeki rakamin ustundeyken bir yigin bir an az okunursa
+- GECMIS SEKMESI YENILENDI: oturum listesi tum alani kullanir; yeni sutunlar Mob, Pot (masraf) ve Net / saat (zarar
+  eden oturum kirmizi). Ctrl / Shift ile birden cok oturum secilince altta toplam (sure, mob, kazanc, pot, net,
+  saatte net); secim yoksa listelenenlerin toplami. Sagda 'Oturum ayrintisi': rapor acmadan mob, kazanc, pot, altin
+  net, kim kac esya aldi, en degerli droplar (kimden), harcanan potlar, olaylar. Donemde 'Bugun' de var. Spot adini
+  degistir / Sil secili oturumlarin hepsine uygulanir. Spot karsilastirmasi Analiz'deki Slot karsilastirmasinda.
+- ANALIZ SEKMESI: 'Spotlara gore kazanc / saat' grafigi kalkti (Slot karsilastirmasiyla ayniydi); 'En cok kazandiran
+  esyalar' tam genislikte. Yeni 'Gun / hafta' tablosu: gunluk ya da haftalik (pzt-paz) oturum, sure, mob, kazanc,
+  pot, net, net / saat (yeniden eskiye). Donemde 'Bugun' de var. Hesaplar analiz.py'de (iki sekme ayni filtreyi
+  kullanir).
+- POT MASRAFI YANLIS OKUMADA SISMEZ:imlec / arac ipucu envanterdeki rakamin ustundeyken bir yigin bir an az okunursa
   ('30' yerine '20') fark harcama sayiliyor, adet geri donunce de pot alimi sayildigi icin harcama geri alinmiyordu
   (27.11 aksami 3 saatte 106 Genie Hammer = 13,8M masraf gorunuyordu; gercekte ~14 dk'da 1). Artik adet 3 dk icinde
   onceki duzeyine donerse aradaki dusus harcama sayilmaz (ya da geri alinir); yanlis okunan artis geri inince de

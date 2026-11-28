@@ -1,133 +1,140 @@
 # -*- coding: utf-8 -*-
-"""Geçmiş sekmesi: kayıtlı takipler (gecmis.json), raporu açma, spot adını değiştirme, silme."""
-import datetime, os, time
+"""Geçmiş sekmesi: kayıtlı takipler (gecmis.json) — filtre, oturum listesi (mob, pot, net / saat), seçilenlerin
+toplamı, rapor açmadan oturum ayrıntısı, raporu açma, spot adını değiştirme, silme.
+Hesaplar analiz.py'de (session_row, rows_total, session_detail, filter_sessions); spot karşılaştırması Analiz'de."""
+import datetime, os
 
 import tkinter as tk
 from tkinter import messagebox, simpledialog, ttk
 
+import analiz
 import core
-import itemdb
 import ui
-from arayuz.ortak import BG, PANEL, MUTED, GOLD, GREEN
+from arayuz.ortak import BG, FG, PANEL, MUTED, GOLD, GREEN, BLUE
 from ortam import REPORT_DIR, open_path
 
 
 class GecmisSekmesi(object):
     """App'in Geçmiş sekmesi metotları."""
 
-    # --- Geçmiş
+    HIST_COLS = (("tarih", "Tarih", 110), ("spot", "Spot", 160), ("sure", "Süre", 80), ("mob", "Mob", 70),
+                 ("coin", "Coin", 85), ("kazanc", "Kazanç", 90), ("pot", "Pot", 80), ("neth", "Net / saat", 95),
+                 ("olay", "Olaylar", 140))
+
     def _build_history(self):
         f = self._tab("Geçmiş")
-        grid = tk.Frame(f, bg=BG)
-        grid.pack(fill="both", expand=True, padx=16, pady=(12, 12))
-        grid.grid_columnconfigure(0, weight=1)
-        grid.grid_rowconfigure(0, weight=1, uniform="gec")          # 4.8: yarı yarıya
-        grid.grid_rowconfigure(1, weight=1, uniform="gec")
-        c2 = ui.Card(grid, "Spot karşılaştırması", subtitle="hangi spot daha kazançlı (ortalamalar · adı olmayan spotlar "
-                                                           "sayılmaz · aşağıdaki filtrelere uyar)", accent=GOLD)
-        c2.grid(row=0, column=0, sticky="nsew", pady=(0, 10))
-        c = ui.Card(grid, "Oturumlar", subtitle="çift tıkla → raporu aç", accent=GREEN)
-        c.grid(row=1, column=0, sticky="nsew")
-        # 4.8: filtreler
-        hf = tk.Frame(c.body, bg=PANEL)
-        hf.pack(fill="x", pady=(0, 6))
+        hf = tk.Frame(f, bg=BG)                                        # filtreler
+        hf.pack(fill="x", padx=16, pady=(12, 8))
         self.hist_period = tk.StringVar(value="all")
-        seg = ui.Segmented(hf, self.hist_period, [("1", "Bugün", "#2f6fed"), ("7", "Son 7 gün", "#2f6fed"),
-                                                  ("30", "Son 30 gün", "#2f6fed"), ("all", "Tümü", "#2f6fed")])
+        seg = ui.Segmented(hf, self.hist_period, [(k, t, "#2f6fed") for k, t in analiz.PERIODS])
+        seg.configure(bg=BG)
         seg.pack(side="left")
-        tk.Label(hf, text="Spot", bg=PANEL, fg=MUTED, font=ui.font(10)).pack(side="left", padx=(14, 6))
-        self.hist_spot = tk.StringVar(value="Tüm spotlar")
+        tk.Label(hf, text="Spot", bg=BG, fg=MUTED, font=ui.font(10)).pack(side="left", padx=(14, 6))
+        self.hist_spot = tk.StringVar(value=analiz.ALL_SPOTS)
         self.cmb_hist_spot = ttk.Combobox(hf, textvariable=self.hist_spot, width=20, state="readonly")
         self.cmb_hist_spot.pack(side="left")
         self.cmb_hist_spot.bind("<<ComboboxSelected>>", lambda e: self._fill_history())
         self.hist_search = ui.SearchBox(hf, "Eşya / mob ara…", lambda t: self._fill_history(), width=14)
         self.hist_search.pack(side="left", padx=(10, 0), fill="y")
-        self.lbl_hist_n = tk.Label(hf, text="", bg=PANEL, fg=MUTED, font=ui.font(9))
+        self.lbl_hist_n = tk.Label(hf, text="", bg=BG, fg=MUTED, font=ui.font(9))
         self.lbl_hist_n.pack(side="right")
         self.hist_period.trace_add("write", lambda *a: self._fill_history())
-        tf, self.hist_tree = self._tree(
-            c.body, ("tarih", "spot", "sure", "coin", "kazanc", "saatlik", "olay"),
-            ("Tarih", "Spot", "Süre", "Coin", "Kazanç", "Kazanç / saat", "Olaylar"), (120, 200, 90, 100, 110, 120, 200),
-            height=8, stretch_col="olay")
-        tf.pack(fill="both", expand=True)
-        self.hist_tree.configure(height=4)
+
+        body = tk.Frame(f, bg=BG)
+        body.pack(fill="both", expand=True, padx=16, pady=(0, 12))
+        body.grid_columnconfigure(0, weight=3)
+        body.grid_columnconfigure(1, weight=2, minsize=330)
+        body.grid_rowconfigure(0, weight=1)
+        c = ui.Card(body, "Oturumlar", subtitle="tıkla → ayrıntı · çift tıkla → rapor · ctrl / shift ile birden çok seç "
+                                                "→ toplam", accent=GREEN)
+        c.grid(row=0, column=0, sticky="nsew", padx=(0, 10))
+        tf, self.hist_tree = self._tree(c.body, [k for k, _h, _w in self.HIST_COLS], [h for _k, h, _w in self.HIST_COLS],
+                                        [w for _k, _h, w in self.HIST_COLS], height=8, stretch_col="olay")
+        self.hist_tree.configure(selectmode="extended")
+        self.hist_tree.tag_configure("loss", foreground="#f87171")
         self.hist_tree.bind("<Double-Button-1>", lambda e: self._hist_open())
+        self.hist_tree.bind("<<TreeviewSelect>>", lambda e: self._hist_selected())
         bf = tk.Frame(c.body, bg=PANEL)
-        bf.pack(side="bottom", fill="x", pady=(8, 0), before=tf)       # 4.8: tablo uzasa da düğmeler görünsün
+        bf.pack(side="bottom", fill="x", pady=(8, 0))                 # tablo uzasa da düğmeler görünsün
+        self.lbl_hist_sum = tk.Label(c.body, text="", bg=PANEL, fg=GOLD, font=ui.font(10, "bold"), anchor="w",
+                                     justify="left")
+        self.lbl_hist_sum.pack(side="bottom", fill="x", pady=(8, 0))
+        tf.pack(fill="both", expand=True)
         ui.Btn(bf, "Raporu aç", self._hist_open, kind="green").pack(side="left")
         ui.Btn(bf, "Spot adını değiştir", self._hist_rename).pack(side="left", padx=6)
         ui.Btn(bf, "Sil", self._hist_delete).pack(side="left")
-        tf2, self.spot_tree = self._tree(
-            c2.body, ("spot", "n", "sure", "saatlik", "coin", "olum"),
-            ("Spot", "Oturum", "Toplam süre", "Kazanç / saat", "Coin / saat", "Ölüm"), (220, 80, 120, 130, 130, 80),
-            height=4, stretch_col="spot")
-        tf2.pack(fill="both", expand=True)
-        self._fill_history()
 
-    # --- Analiz
-    def _scroll_page(self, title):
-        outer = self._tab(title)
-        cv = tk.Canvas(outer, bg=BG, highlightthickness=0)
-        sb = ttk.Scrollbar(outer, orient="vertical", command=cv.yview)
-        inner = tk.Frame(cv, bg=BG)
-        inner.bind("<Configure>", lambda e: cv.configure(scrollregion=cv.bbox("all")))
-        win = cv.create_window((0, 0), window=inner, anchor="nw")
-        cv.bind("<Configure>", lambda e: cv.itemconfigure(win, width=e.width))
-        cv.configure(yscrollcommand=sb.set)
+        d = ui.Card(body, "Oturum ayrıntısı", subtitle="seçili oturum · rapor açmadan", accent=BLUE)
+        d.grid(row=0, column=1, sticky="nsew")
+        self.hist_detail = tk.Text(d.body, bg=PANEL, fg=FG, font=ui.font(10), relief="flat", wrap="word",
+                                   highlightthickness=0, borderwidth=0, cursor="arrow", height=10)
+        sb = ttk.Scrollbar(d.body, orient="vertical", command=self.hist_detail.yview)
+        self.hist_detail.configure(yscrollcommand=sb.set)
         sb.pack(side="right", fill="y")
-        cv.pack(side="left", fill="both", expand=True)
-        self._wheel[title] = cv
-        return inner
+        self.hist_detail.pack(side="left", fill="both", expand=True)
+        self.hist_detail.tag_configure("h", font=ui.font(11, "bold"), foreground=FG)
+        self.hist_detail.tag_configure("m", foreground=MUTED)
+        self.hist_detail.tag_configure("g", foreground=GOLD)
+        self._fill_history()
 
     # ------------------------------------------------------------ geçmiş
     def _hist_filtered(self):
-        """4.8: Geçmiş sekmesindeki filtreler (dönem, spot, eşya / mob araması)."""
-        per = self.hist_period.get() if hasattr(self, "hist_period") else "all"
-        if per == "all":
-            lim = 0
-        elif per == "1":
-            lim = datetime.datetime.combine(datetime.date.today(), datetime.time()).timestamp()
-        else:
-            lim = time.time() - int(per) * 86400
-        spot = self.hist_spot.get() if hasattr(self, "hist_spot") else "Tüm spotlar"
-        q = self.hist_search.get().casefold() if hasattr(self, "hist_search") else ""
-        out = []
-        for s in self.history.sessions:
-            if s.get("start", 0) < lim:
-                continue
-            if spot != "Tüm spotlar" and (s.get("spot") or "(adsız)") != spot:
-                continue
-            if q and q not in (s.get("mob") or "").casefold() and q not in (s.get("spot") or "").casefold() and not any(
-                    q in lab.casefold() for d in (s.get("items") or {}).values() for lab in d):
-                continue
-            out.append(s)
-        return out
+        """Geçmiş sekmesindeki filtreler (dönem, spot, eşya / mob araması) — analiz.filter_sessions."""
+        return analiz.filter_sessions(
+            self.history.sessions, self.hist_period.get() if hasattr(self, "hist_period") else "all",
+            self.hist_spot.get() if hasattr(self, "hist_spot") else analiz.ALL_SPOTS,
+            self.hist_search.get() if hasattr(self, "hist_search") else "")
 
     def _fill_history(self):
+        sel = set(self.hist_tree.selection())
         self.hist_tree.delete(*self.hist_tree.get_children())
         ses = self._hist_filtered()
-        if hasattr(self, "cmb_hist_spot"):
-            sp = sorted({s.get("spot") or "(adsız)" for s in self.history.sessions}, key=str.casefold)
-            self.cmb_hist_spot.configure(values=["Tüm spotlar"] + sp)
-            self.lbl_hist_n.config(text="%d / %d oturum" % (len(ses), len(self.history.sessions)))
+        sp = sorted({analiz.spot_of(s) for s in self.history.sessions}, key=str.casefold)
+        self.cmb_hist_spot.configure(values=[analiz.ALL_SPOTS] + sp)
+        self.lbl_hist_n.config(text="%d / %d oturum" % (len(ses), len(self.history.sessions)))
+        self._hist_rows = {}
         for s in reversed(ses):
-            dur = max(1, s.get("duration", 1))
-            c = s.get("counts", {})
-            ev = ", ".join("%d %s" % (c[k], v) for k, v in (("dead", "ölüm"), ("dc", "DC"), ("can", "can"), ("degerli", "değerli")) if c.get(k))
-            self.hist_tree.insert("", "end", iid=s["id"], values=(
+            r = analiz.session_row(s)
+            self._hist_rows[s["id"]] = r
+            self.hist_tree.insert("", "end", iid=s["id"], tags=("loss",) if r["net"] < 0 else (), values=(
                 datetime.datetime.fromtimestamp(s["start"]).strftime("%d.%m %H:%M"), s.get("spot") or "—",
-                core._hms(dur), core.fmt_coin(s.get("coins", 0)), core.fmt_coin(s.get("value_main", s.get("value_total", 0))),
-                core.fmt_coin(s.get("value_main", s.get("value_total", 0)) * 3600.0 / dur), ev or "—"))
-        self.spot_tree.delete(*self.spot_tree.get_children())
-        for spot, a in itemdb.spot_stats(ses).items():
-            if spot == "(adsız)":
-                continue                                  # 4.8: adı belli olmayan spot karşılaştırmada yok
-            sec = max(1, a["sec"])
-            self.spot_tree.insert("", "end", values=(spot, a["n"], core._hms(sec), core.fmt_coin(a["value"] * 3600.0 / sec),
-                                                     core.fmt_coin(a["coins"] * 3600.0 / sec), a["dead"]))
+                core._hms(r["dur"]), core.fmt_int(r["kills"]) if r["kills"] else "—", core.fmt_coin(r["coins"]),
+                core.fmt_coin(r["value"]), "−" + core.fmt_coin(r["pot"]) if r["pot"] else "—",
+                core.fmt_coin(r["net_h"]), r["events"] or "—"))
+        keep = [i for i in sel if self.hist_tree.exists(i)]
+        if keep:
+            self.hist_tree.selection_set(keep)
+        self._hist_selected()
         self.cmb_spot.configure(values=self._spot_values())
         if hasattr(self, "an_k") and self.nb.current() == "Analiz":
             self._fill_analysis()
+
+    def _hist_selected(self):
+        """Seçim değişti: ayrıntı paneli (ilk seçili) ve toplam (seçililer; seçim yoksa listelenenler)."""
+        sel = list(self.hist_tree.selection())
+        rows = getattr(self, "_hist_rows", {})
+        pick = [rows[i] for i in sel if i in rows] or list(rows.values())
+        t = analiz.rows_total(pick)
+        if t["n"]:
+            self.lbl_hist_sum.config(text="%s %d oturum · %s · %s mob · kazanç %s%s · net %s (saatte ~%s)" % (
+                "Seçili" if sel else "Listelenen", t["n"], core._hms(t["dur"]), core.fmt_int(t["kills"]),
+                core.fmt_coin(t["value"]), " · pot −%s" % core.fmt_coin(t["pot"]) if t["pot"] else "",
+                core.fmt_coin(t["net"]), core.fmt_coin(t["net_h"])))
+        else:
+            self.lbl_hist_sum.config(text="")
+        foc = self.hist_tree.focus()
+        s = self.history.get(foc if foc in sel else sel[0]) if sel else None       # son tıklanan
+        tx = self.hist_detail
+        tx.configure(state="normal")
+        tx.delete("1.0", "end")
+        if s:
+            for line, tag in analiz.session_detail(s, self._an_price):
+                tx.insert("end", line + "\n", tag or ())
+            if s.get("report"):
+                tx.insert("end", "\nRapor: %s (çift tıkla)" % os.path.basename(s["report"]), "m")
+        else:
+            tx.insert("end", "Bir oturum seç: drop'lar, en değerli eşyalar, potlar ve olaylar burada görünür.", "m")
+        tx.configure(state="disabled")
 
     def _hist_sel(self):
         sel = self.hist_tree.selection()
@@ -164,11 +171,16 @@ class GecmisSekmesi(object):
             return
         name = simpledialog.askstring("KO Takip", "Spot adı:", initialvalue=s.get("spot", ""), parent=self)
         if name is not None:
-            self.history.rename(s["id"], name)
+            for i in self.hist_tree.selection():                       # birden çok seçiliyse hepsine
+                self.history.rename(i, name)
             self._fill_history()
 
     def _hist_delete(self):
-        s = self._hist_sel()
-        if s and messagebox.askyesno("KO Takip", "Bu oturum geçmişten silinsin mi? (rapor dosyaları kalır)"):
-            self.history.delete(s["id"])
+        sel = list(self.hist_tree.selection())
+        if not sel:
+            return
+        what = "Bu oturum" if len(sel) == 1 else "Seçili %d oturum" % len(sel)
+        if messagebox.askyesno("KO Takip", "%s geçmişten silinsin mi? (rapor dosyaları kalır)" % what):
+            for i in sel:
+                self.history.delete(i)
             self._fill_history()
