@@ -81,6 +81,13 @@ KO TAKIP v4.8.0 - kullanim
   altina sayfa cubugunun (◄ 1 ►) sari cercevesi birkac piksel girince liste hic bulunmuyordu; artik kenara degen
   parca nokta sayilmaz ve satirlar en cok noktayi birlestiren siradan bulunur. Kutu sagdaki sohbet alanina tasarsa
   sohbet yazisi adin sonuna eklenmez.
+- 'MESAJ KUTUSU BOLGESI SATIRLARIN BASINI KESIYOR' YANLIS UYARISI: okuma bolgesi mesaj kutusunun solundaki oyun
+  sahnesini de iceriyorsa (cimen, bina, buyu isigi) sahnedeki desen sol kenarda 'yazi' gibi gorunup bu uyariyi
+  veriyordu; satirlar aslinda kesilmiyordu. Artik bolge kutunun solundaki sahneyi iceriyorsa sol kenar kendiliginden
+  kutunun icine (yazidan onceki bos seride) cekilir, uyari verilmez; Olaylar'a 'Mesaj kutusu bolgesi kutunun
+  solundaki oyun sahnesini de iceriyordu: sol kenar kutuya cekildi' yazilir ve yeni bolge kaydedilir. Sahne
+  kameraya gore degistikce okunmus satirlarin taninmasini da bozabiliyordu. Bolge gercekten yaziyi kesiyorsa
+  eskisi gibi sola genisletilir ya da uyarilir.
 - GUNCELLEMEDE DURAKLATMA KORUNUR: takip duraklatilmisken 'Guncelle ve yeniden baslat'a basilirsa yeni surum takibi
   kaldigi yerden DURAKLATILMIS olarak yukler (onceden devam eder halde aciliyor, sure saymaya basliyordu). Dugme
   '▶ Devam', Olaylar'da 'Takip kaldigi yerden yuklendi, DURAKLATILMIS'; devam icin '▶ Devam' ya da Telegram'dan

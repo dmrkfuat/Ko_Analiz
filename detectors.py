@@ -743,6 +743,37 @@ def find_text_left(frame, box, search=200, max_gap=7):
     return nx if 3 <= x0 - nx <= search else None
 
 
+def find_box_left(frame, box, dark=30, step=25):
+    """4.8: okuma bölgesi mesaj kutusunun SOLUNDAKİ oyun sahnesini de içeriyorsa bölgenin yeni sol kenarı (tam karede x;
+    kutunun içinde, yazıdan önceki boş şeritte) ya da None. KO'nun mesaj kutusunun zemini koyu ve düzdür (sütun
+    ortancası ~5), sahne açık / desenlidir (~60). Sahnedeki desen ve sahne-kutu sınırı sol kenarda 'yazı' gibi görünüp
+    'satırların başı kesik' yanlış uyarısını veriyor, okunmuş satır imzalarını da kameraya göre değiştiriyordu.
+    Sahne de koyuysa (zindan, gece) fark yoktur: None (bölgeye dokunulmaz)."""
+    H, W = frame.shape[:2]
+    b = core.clamp_box(box, W, H, min_h=6)
+    if b is None:
+        return None
+    x0, y0, x1, y1 = b
+    if x1 - x0 < 120:
+        return None
+    reg = frame[y0:y1, x0:x1]
+    med = np.median(reg[::3].max(axis=2), axis=0)
+    n = len(med)
+    for c in range(2, min(n - 60, 320)):
+        if med[c] > dark or med[c - 1] <= dark:
+            continue
+        right = med[c:c + 40]
+        if (med[max(0, c - 8):c].mean() - right.mean() >= step and np.percentile(right, 90) <= dark
+                and (med[:c] > dark).mean() >= 0.7):
+            # kenar: kutunun hemen içindeki boş şerit (sınır çizgisi / gölgesi ve yazı dışarıda kalsın)
+            m = core.text_mask(reg[:, c:c + 12]).sum(axis=0)
+            best = min(range(2, 8), key=lambda i: (int(m[i:i + 2].sum()), i))
+            if m[best:best + 3].max() > 0.05 * (y1 - y0):
+                return None                     # yazı kutunun kenarına yapışık: dokunma
+            return x0 + c + best
+    return None
+
+
 # ------------------------------------------------------------------ 4.2: potlar
 # Oyunun slot rakam yazı tipi (5x7 piksel). Envanterdeki gerçek sayılardan çıkarıldı (323, 155, 8, 352, 64, 68, 194, 7, 6014, 40).
 DIGIT_FONT = {

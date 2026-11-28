@@ -54,6 +54,7 @@ class Worker(threading.Thread):
         self._side_frame = None
         self._side = None
         self._cut_n, self._cut_t, self._cut_warned = 0, 0.0, 0.0      # 4.8: mesaj kutusu bölgesi kesiyor mu
+        self._scene_t = 0.0             # 4.8: bölge kutunun solundaki sahneyi içeriyor mu (son bakış)
         self._reg_new = None            # 4.8: takip sürerken yeniden çizilen bölgeler (döngü kendi sırasında uygular)
 
     def regions_changed(self, keys):
@@ -80,20 +81,47 @@ class Worker(threading.Thread):
                  ("pos", 5.0, "spot_auto"), ("pots", 6.7, "pots_enabled"), ("hud", 10.0, None))
 
     LOG_CUT_FRAMES = 6          # 4.8: art arda bu kadar karede satırlar sol kenara değerse bölge kesiyor sayılır
+    LOG_SCENE_SEC = 20          # 4.8: bölge kutunun solundaki sahneyi içeriyor mu, bu aralıkla bakılır
+
+    def _log_scene_trim(self, frame):
+        """4.8: okuma bölgesi mesaj kutusunun solundaki oyun sahnesini de içeriyorsa sol kenar kutunun içine çekilir.
+        Sahne (çimen, yapı, büyü ışığı) sol kenarda 'yazı' gibi görünüp 'satırların başı kesik' yanlış uyarısını
+        veriyordu (kullanıcının bölgesi kutunun 65 px solundan başlıyordu). True = düzeltildi."""
+        box = list(self.cfg["regions"].get("log") or [])
+        nx = detectors.find_box_left(frame, box) if len(box) == 4 else None
+        if nx is None or nx <= box[0]:
+            return False
+        tr = self.tracker
+        old = box[0]
+        box[0] = nx
+        self.cfg["regions"]["log"] = box
+        tr.log_reader.reset()
+        tr.regions_dirty = True
+        self._cut_n = 0
+        tr.log("okuma", "Mesaj kutusu bölgesi kutunun solundaki oyun sahnesini de içeriyordu: sol kenar kutuya çekildi "
+                        "(%d → %d)" % (old, nx), "notice")
+        return True
 
     def _log_cut_check(self, frame):
         """4.8: oyunda mesaj kutusu genişleyince / kayınca okuma bölgesi satırların başını keser: 'Picked up X Coins'
         tanınmaz (coin / mob durur), kesik adlar ('rcher', 'herif') partiye yeni üye diye eklenir. 23.11 gecesi böyle
-        oldu. Yazının gerçek sol kenarı bulunabiliyorsa bölge kendiliğinden düzeltilir; bulunamazsa uyarılır."""
+        oldu. Yazının gerçek sol kenarı bulunabiliyorsa bölge kendiliğinden düzeltilir; bulunamazsa uyarılır.
+        Bölge kutunun solundaki sahneyi içeriyorsa (yanlış alarm) önce bölge kutuya çekilir."""
         tr = self.tracker
+        now = time.time()
+        if now - self._scene_t >= self.LOG_SCENE_SEC:
+            self._scene_t = now
+            if self._log_scene_trim(frame):
+                return
         if tr.log_reader.stats.get("left_cut", 0) < 0.5:
             self._cut_n = 0
             return
         self._cut_n += 1
-        now = time.time()
         if self._cut_n < self.LOG_CUT_FRAMES or now - self._cut_t < 30:
             return
         self._cut_t = now
+        if self._log_scene_trim(frame):
+            return
         box = list(self.cfg["regions"].get("log") or [])
         nx = detectors.find_text_left(frame, box) if len(box) == 4 else None
         if nx is not None:
