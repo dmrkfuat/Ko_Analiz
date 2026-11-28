@@ -126,13 +126,13 @@ class Cerceve(object):
         t = ttk.Treeview(f, columns=cols[1:] if tree_col else cols, show="tree headings" if tree_col else "headings",
                          height=height)
         for c, h, w in zip(cols, heads, widths):
-            t.heading(c, text=h.upper(), anchor="w")
+            t.heading(c, text=ui.upper(h), anchor="w")
             t.column(c, width=w, minwidth=40, anchor="w", stretch=(c == stretch_col))
         sb = ttk.Scrollbar(f, orient="vertical", command=t.yview)
         t.configure(yscrollcommand=sb.set)
         sb.pack(side="right", fill="y")
         t.pack(side="left", fill="both", expand=True)
-        t.tag_configure("odd", background="#181d25")
+        t.tag_configure("odd", background="#1a2029")
         return f, t
 
     # ------------------------------------------------------------- arayüz

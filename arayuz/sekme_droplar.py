@@ -192,11 +192,11 @@ class DroplarSekmesi(object):
         """Başlıktaki ok: ▼ = tıkla, hepsini kapat; ▶ = tıkla, hepsini aç. Sıralama düğmeleri / sütun okları."""
         t = self.tree
         t.heading("#0", text=("▼  " if self._tree_any_open() else "▶  ") +
-                  ("Eşya / Karakter" if self._tree_view == "item" else "Karakter / Drop").upper())
+                  ui.upper("Eşya / Karakter" if self._tree_view == "item" else "Karakter / Drop"))
         key, asc = self._drop_sort()
         arrow = " ▲" if asc else " ▼"
         for k, h in (("adet", "Adet"), ("birim", "Birim değer")):
-            t.heading(k, text=h.upper() + (arrow if k == key else ""))
+            t.heading(k, text=ui.upper(h) + (arrow if k == key else ""))
             self.sort_btns[k].config(text=h + (arrow if k == key else ""), bg="#2f6fed" if k == key else ui.PANEL2,
                                      fg="white" if k == key else FG)
         self.chip_dcoin.set(active=bool(self.cfg.get("drop_coin", True)))

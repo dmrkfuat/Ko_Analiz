@@ -41,6 +41,19 @@ def font(size=10, weight="normal", num=False):
     return (FNUM if num else F, size, weight)
 
 
+def upper(s):
+    """Türkçe büyük harf: i → İ, ı → I (str.upper() 'Tahmini'yi 'TAHMINI' yapar)."""
+    return s.replace("i", "İ").replace("ı", "I").upper()
+
+
+def mix(a, b, f):
+    """İki rengin karışımı: f=0 → a, f=1 → b (ör. kartın soluk vurgu rengi)."""
+    a, b = a.lstrip("#"), b.lstrip("#")
+    ca = [int(a[i:i + 2], 16) for i in (0, 2, 4)]
+    cb = [int(b[i:i + 2], 16) for i in (0, 2, 4)]
+    return "#%02x%02x%02x" % tuple(int(x + (y - x) * f) for x, y in zip(ca, cb))
+
+
 def lighten(hexcol, f=0.12):
     h = hexcol.lstrip("#")
     r, g, b = int(h[0:2], 16), int(h[2:4], 16), int(h[4:6], 16)
@@ -123,7 +136,7 @@ class Card(tk.Frame):
                 self.right = tk.Label(head, text=right, bg=PANEL2, fg=GREEN, font=font(9, "bold"), padx=8, pady=2)
                 self.right.pack(side="right")
             if subtitle:
-                tk.Label(self, text=subtitle.upper(), bg=PANEL, fg=MUTED, font=font(8, "bold")).pack(
+                tk.Label(self, text=upper(subtitle), bg=PANEL, fg=MUTED, font=font(8, "bold")).pack(
                     anchor="w", padx=pad + (12 if accent else 0), pady=(0, 2))
         self.body = tk.Frame(self, bg=PANEL)
         self.body.pack(fill="both", expand=True, padx=pad, pady=(8 if title else pad, pad))
@@ -132,15 +145,18 @@ class Card(tk.Frame):
 class StatCard(tk.Frame):
     """Üst şeritteki küçük durum göstergesi: başlık + renkli değer + durum noktası."""
 
-    def __init__(self, parent, title):
+    def __init__(self, parent, title, accent=None):
         super().__init__(parent, bg=PANEL)
-        self.stripe = tk.Frame(self, bg=LINE, width=3)
+        # 4.8: her kartın kendi rengi: değer yokken de şerit ve başlık bu renkte (soluk) görünür
+        self.idle = mix(accent, PANEL, 0.55) if accent else LINE
+        self.stripe = tk.Frame(self, bg=self.idle, width=3)
         self.stripe.pack(side="left", fill="y")
         inner = tk.Frame(self, bg=PANEL)
         inner.pack(side="left", fill="both", expand=True, padx=(9, 7), pady=5)
         top = tk.Frame(inner, bg=PANEL)
         top.pack(fill="x")
-        tk.Label(top, text=title.upper(), bg=PANEL, fg=MUTED, font=font(8, "bold")).pack(side="left")
+        tk.Label(top, text=upper(title), bg=PANEL, fg=mix(accent, MUTED, 0.35) if accent else MUTED,
+                 font=font(8, "bold")).pack(side="left")
         self.dot = tk.Label(top, text="●", bg=PANEL, fg=DIM, font=font(8))
         self.dot.pack(side="right")
         self.value = tk.Label(inner, text="—", bg=PANEL, fg=FG, font=font(11, "bold", num=True), anchor="w",
@@ -154,7 +170,7 @@ class StatCard(tk.Frame):
     def set(self, text, color=FG, sub=None):
         self.value.config(text=text, fg=color)
         self.dot.config(fg=color if color not in (FG, MUTED) else DIM)
-        self.stripe.config(bg=color if color not in (FG, MUTED) else LINE)
+        self.stripe.config(bg=color if color not in (FG, MUTED) else self.idle)
         if sub is not None:                     # 4.2: değerin altında küçük, soluk ikinci satır
             if self.sub is None:
                 self.sub = tk.Label(self.inner, text="", bg=PANEL, fg=MUTED, font=font(9, num=True), anchor="w",
@@ -166,8 +182,8 @@ class StatCard(tk.Frame):
 class ListCard(StatCard):
     """4.2: Alt alta satırlar: soluk ad + renkli büyük sayı (ör. potlar)."""
 
-    def __init__(self, parent, title):
-        super().__init__(parent, title)
+    def __init__(self, parent, title, accent=None):
+        super().__init__(parent, title, accent)
         self.value.pack_forget()
         self.box = tk.Frame(self.inner, bg=PANEL)
         self.box.pack(fill="x")
@@ -176,7 +192,7 @@ class ListCard(StatCard):
     def set_rows(self, rows, color=FG, empty="—"):
         """rows: [(ad, değer_metni, renk)]; color: kartın şerit/nokta rengi."""
         self.dot.config(fg=color if color not in (FG, MUTED) else DIM)
-        self.stripe.config(bg=color if color not in (FG, MUTED) else LINE)
+        self.stripe.config(bg=color if color not in (FG, MUTED) else self.idle)
         rows = rows or [("", empty, MUTED)]
         while len(self.rows) < len(rows):
             r = tk.Frame(self.box, bg=PANEL)
@@ -200,10 +216,12 @@ class ListCard(StatCard):
 class BigStat(tk.Frame):
     """Özet kartı: başlık, büyük rakam, alt satır, isteğe bağlı ilerleme çubuğu."""
 
-    def __init__(self, parent, title, color=FG, bar=False):
+    def __init__(self, parent, title, color=FG, bar=False, accent=None):
         super().__init__(parent, bg=PANEL, highlightthickness=1, highlightbackground=LINE)
-        # 4.8: küçültüldü (rakam 24 -> 17 pt, kenar boşlukları azaldı)
-        self.title = tk.Label(self, text=title.upper(), bg=PANEL, fg=MUTED, font=font(8, "bold"))
+        # 4.8: küçültüldü (rakam 24 -> 17 pt, kenar boşlukları azaldı) · üstte kartın renginde ince şerit
+        acc = accent or (color if color not in (FG, MUTED) else PURPLE)
+        tk.Frame(self, bg=acc, height=3).pack(fill="x")
+        self.title = tk.Label(self, text=upper(title), bg=PANEL, fg=mix(acc, MUTED, 0.35), font=font(8, "bold"))
         self.title.pack(anchor="w", padx=10, pady=(8, 0))
         row = tk.Frame(self, bg=PANEL)
         row.pack(fill="x", padx=10)

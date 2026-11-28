@@ -18,13 +18,14 @@ class AnaEkranSekmesi(object):
 
     # --- 4.8: Ana ekran — durum kartları (2/3) + canlı olay akışı (1/3)
     # (öznitelik, başlık, satır, sütun, kaç satır) · kartlar küçük ve sabit yükseklikte, üstten dizilir
-    HOME_CARDS = [("chip_dc", "Bağlantı", 0, 0, 1), ("chip_dead", "Karakter", 0, 1, 1),
-                  ("chip_party", "Parti", 1, 0, 1), ("chip_genie", "Genie", 1, 1, 1),
-                  ("chip_value", "Tahmini kazanç", 2, 0, 1), ("chip_rate", "Tahmini / saat", 2, 1, 1),
-                  ("chip_coin", "Coin · altın net", 3, 0, 1), ("chip_kill", "Kesilen mob", 3, 1, 1),
-                  ("chip_inv", "Envanter", 4, 0, 1), ("chip_weight", "Ağırlık", 4, 1, 1),
-                  ("chip_self", "Canın · mana", 5, 0, 1), ("chip_pot", "Potlar", 5, 1, 2),
-                  ("chip_last", "Son drop", 6, 0, 1)]
+    # (öznitelik, başlık, satır, sütun, satır sayısı, kartın kendi rengi — 4.8)
+    HOME_CARDS = [("chip_dc", "Bağlantı", 0, 0, 1, ui.CYAN), ("chip_dead", "Karakter", 0, 1, 1, ui.RED),
+                  ("chip_party", "Parti", 1, 0, 1, ui.BLUE), ("chip_genie", "Genie", 1, 1, 1, ui.PURPLE),
+                  ("chip_value", "Tahmini kazanç", 2, 0, 1, ui.GREEN), ("chip_rate", "Tahmini / saat", 2, 1, 1, ui.GREEN),
+                  ("chip_coin", "Coin · altın net", 3, 0, 1, ui.GOLD), ("chip_kill", "Kesilen mob", 3, 1, 1, ui.AMBER),
+                  ("chip_inv", "Envanter", 4, 0, 1, ui.CYAN), ("chip_weight", "Ağırlık", 4, 1, 1, ui.AMBER),
+                  ("chip_self", "Canın · mana", 5, 0, 1, "#f472b6"), ("chip_pot", "Potlar", 5, 1, 2, ui.PURPLE),
+                  ("chip_last", "Son drop", 6, 0, 1, ui.GOLD)]
 
     def _build_home(self):
         f = self._tab("Ana ekran")
@@ -37,8 +38,8 @@ class AnaEkranSekmesi(object):
         grid.grid(row=0, column=0, sticky="new", padx=(0, 10))
         for c in range(2):
             grid.grid_columnconfigure(c, weight=1, uniform="hc")
-        for attr, title, r, col, rs in self.HOME_CARDS:
-            w = (ui.ListCard if attr == "chip_pot" else ui.StatCard)(grid, title)
+        for attr, title, r, col, rs, acc in self.HOME_CARDS:
+            w = (ui.ListCard if attr == "chip_pot" else ui.StatCard)(grid, title, acc)
             w.grid(row=r, column=col, rowspan=rs, sticky="nsew", padx=(0 if col == 0 else 6, 0), pady=(0 if r == 0 else 6, 0))
             setattr(self, attr, w)
         ev = ui.Card(body, "Canlı olaylar", subtitle="en yeni üstte · çift tık: ekran görüntüsü", accent=AMBER, pad=10)
@@ -331,8 +332,8 @@ class AnaEkranSekmesi(object):
 
     def _summary(self, s):
         s = self._view(s)                                              # 4.7
-        self.big_drops.title.config(text=("Bu tur drop · tur %d" % s.get("tur_n", 1) if s.get("_tur")
-                                          else "Toplam drop").upper())
+        self.big_drops.title.config(text=ui.upper("Bu tur drop · tur %d" % s.get("tur_n", 1) if s.get("_tur")
+                                                   else "Toplam drop"))
         cnt = {"valuable": 0, "normal": 0, "unknown": 0}
         mine = self._mine()
         for who, ctr in s["items"].items():
@@ -349,7 +350,7 @@ class AnaEkranSekmesi(object):
         val = s["value_me"] if mine else s["value_total"]
         coin_val = s["coins"] if mine else s.get("coins_party", s["coins"])     # 4.5: partide coin ortak
         items_val = val - coin_val
-        self.big_value.title.config(text=("Tahmini kazancın" if mine else "Partinin tahmini toplamı").upper())
+        self.big_value.title.config(text=ui.upper("Tahmini kazancın" if mine else "Partinin tahmini toplamı"))
         pot = s.get("pot_cost") or 0
         self.big_value.set(core.fmt_int(val), "coin",
                            "Coin %s  ·  eşya %s%s%s" % (core.fmt_coin(coin_val), core.fmt_coin(items_val),

@@ -54,6 +54,23 @@ class Worker(threading.Thread):
         self._side_frame = None
         self._side = None
         self._cut_n, self._cut_t, self._cut_warned = 0, 0.0, 0.0      # 4.8: mesaj kutusu bölgesi kesiyor mu
+        self._reg_new = None            # 4.8: takip sürerken yeniden çizilen bölgeler (döngü kendi sırasında uygular)
+
+    def regions_changed(self, keys):
+        """4.8: 'Bölgeleri Ayarla' takip sürerken yapıldı. Yeni kutular cfg['regions']'tan zaten okunur; mesaj /
+        sohbet kutusu değiştiyse satır okuyucularının eski satır geçmişi döngünün kendi iş parçacığında silinir."""
+        self._reg_new = set(keys)
+
+    def _apply_regions(self):
+        new, self._reg_new = self._reg_new, None
+        if not new:
+            return
+        tr = self.tracker
+        if "log" in new:
+            tr.log_reader.reset()
+            self._cut_n = 0
+        if "chat" in new:
+            tr.chat_reader.reset()
 
     # 4.6.8: yavaş (OCR'lı) işler ayrı iş parçacığında: log kutusu her karede okunsun. Eskiden hepsi aynı döngüdeydi;
     # altın / uyarı / parti tablosu / can / ağırlık aynı tura denk gelince log 2-5 sn okunmuyor, savaşta kutu akıp
@@ -161,6 +178,7 @@ class Worker(threading.Thread):
                 had_err = False
                 frame = None
                 try:
+                    self._apply_regions()
                     frame, warn = cap.grab()
                     tr.dbg["source"] = cap.source
                     tr.dbg["capture"] = "WGC: %s · PrintWindow: %s" % (cap.diag["wgc"], cap.diag["printwindow"])

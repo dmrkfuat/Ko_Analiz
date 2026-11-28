@@ -2,7 +2,7 @@
 """Geçmiş sekmesi: kayıtlı takipler (gecmis.json) — filtre, oturum listesi (mob, pot, net / saat), seçilenlerin
 toplamı, rapor açmadan oturum ayrıntısı, raporu açma, spot adını değiştirme, silme.
 Hesaplar analiz.py'de (session_row, rows_total, session_detail, filter_sessions); spot karşılaştırması Analiz'de."""
-import datetime, os
+import datetime, os, time
 
 import tkinter as tk
 from tkinter import messagebox, simpledialog, ttk
@@ -10,7 +10,7 @@ from tkinter import messagebox, simpledialog, ttk
 import analiz
 import core
 import ui
-from arayuz.ortak import BG, FG, PANEL, MUTED, GOLD, GREEN, BLUE
+from arayuz.ortak import BG, FG, PANEL, MUTED, GOLD, GREEN, BLUE, PURPLE, AMBER
 from ortam import REPORT_DIR, open_path
 
 
@@ -52,6 +52,7 @@ class GecmisSekmesi(object):
                                         [w for _k, _h, w in self.HIST_COLS], height=8, stretch_col="olay")
         self.hist_tree.configure(selectmode="extended")
         self.hist_tree.tag_configure("loss", foreground="#f87171")
+        self.hist_tree.tag_configure("rare", foreground=GOLD)          # 4.8: değerli drop düşen oturum
         self.hist_tree.bind("<Double-Button-1>", lambda e: self._hist_open())
         self.hist_tree.bind("<<TreeviewSelect>>", lambda e: self._hist_selected())
         bf = tk.Frame(c.body, bg=PANEL)
@@ -67,14 +68,13 @@ class GecmisSekmesi(object):
         d = ui.Card(body, "Oturum ayrıntısı", subtitle="seçili oturum · rapor açmadan", accent=BLUE)
         d.grid(row=0, column=1, sticky="nsew")
         self.hist_detail = tk.Text(d.body, bg=PANEL, fg=FG, font=ui.font(10), relief="flat", wrap="word",
-                                   highlightthickness=0, borderwidth=0, cursor="arrow", height=10)
+                                   highlightthickness=0, borderwidth=0, cursor="arrow", height=10, spacing1=1,
+                                   spacing3=1)
         sb = ttk.Scrollbar(d.body, orient="vertical", command=self.hist_detail.yview)
         self.hist_detail.configure(yscrollcommand=sb.set)
         sb.pack(side="right", fill="y")
         self.hist_detail.pack(side="left", fill="both", expand=True)
-        self.hist_detail.tag_configure("h", font=ui.font(11, "bold"), foreground=FG)
-        self.hist_detail.tag_configure("m", foreground=MUTED)
-        self.hist_detail.tag_configure("g", foreground=GOLD)
+        self._detail_tags(self.hist_detail)
         self._fill_history()
 
     # ------------------------------------------------------------ geçmiş
@@ -93,10 +93,12 @@ class GecmisSekmesi(object):
         self.cmb_hist_spot.configure(values=[analiz.ALL_SPOTS] + sp)
         self.lbl_hist_n.config(text="%d / %d oturum" % (len(ses), len(self.history.sessions)))
         self._hist_rows = {}
-        for s in reversed(ses):
+        for i, s in enumerate(reversed(ses)):
             r = analiz.session_row(s)
             self._hist_rows[s["id"]] = r
-            self.hist_tree.insert("", "end", iid=s["id"], tags=("loss",) if r["net"] < 0 else (), values=(
+            tags = (("odd",) if i % 2 else ()) + (("loss",) if r["net"] < 0 else
+                                                  ("rare",) if (s.get("counts") or {}).get("degerli") else ())
+            self.hist_tree.insert("", "end", iid=s["id"], tags=tags, values=(
                 datetime.datetime.fromtimestamp(s["start"]).strftime("%d.%m %H:%M"), s.get("spot") or "—",
                 core._hms(r["dur"]), core.fmt_int(r["kills"]) if r["kills"] else "—", core.fmt_coin(r["coins"]),
                 core.fmt_coin(r["value"]), "−" + core.fmt_coin(r["pot"]) if r["pot"] else "—",
@@ -116,10 +118,10 @@ class GecmisSekmesi(object):
         pick = [rows[i] for i in sel if i in rows] or list(rows.values())
         t = analiz.rows_total(pick)
         if t["n"]:
-            self.lbl_hist_sum.config(text="%s %d oturum · %s · %s mob · kazanç %s%s · net %s (saatte ~%s)" % (
+            self.lbl_hist_sum.config(text="%s %d oturum · %s · %s mob · kazanç %s%s · net %s (saatte %s)" % (
                 "Seçili" if sel else "Listelenen", t["n"], core._hms(t["dur"]), core.fmt_int(t["kills"]),
                 core.fmt_coin(t["value"]), " · pot −%s" % core.fmt_coin(t["pot"]) if t["pot"] else "",
-                core.fmt_coin(t["net"]), core.fmt_coin(t["net_h"])))
+                analiz.signed(t["net"]), analiz.signed(t["net_h"])), fg=GREEN if t["net"] >= 0 else ui.RED)
         else:
             self.lbl_hist_sum.config(text="")
         foc = self.hist_tree.focus()
@@ -128,13 +130,62 @@ class GecmisSekmesi(object):
         tx.configure(state="normal")
         tx.delete("1.0", "end")
         if s:
-            for line, tag in analiz.session_detail(s, self._an_price):
-                tx.insert("end", line + "\n", tag or ())
+            for kind, segs in analiz.session_detail(s, self._cur_price):
+                for text, tag in segs:
+                    tx.insert("end", text, (tag, "L_" + kind) if tag else ("L_" + kind,))
+                tx.insert("end", "\n", ("L_" + kind,))
             if s.get("report"):
                 tx.insert("end", "\nRapor: %s (çift tıkla)" % os.path.basename(s["report"]), "m")
         else:
             tx.insert("end", "Bir oturum seç: drop'lar, en değerli eşyalar, potlar ve olaylar burada görünür.", "m")
         tx.configure(state="disabled")
+
+    @staticmethod
+    def _detail_tags(tx):
+        """Ayrıntı panelinin renkleri ve sütunları (analiz.session_detail etiketleri)."""
+        tx.tag_configure("title", font=ui.font(14, "bold"), foreground=FG, spacing3=2)
+        tx.tag_configure("sub", foreground=MUTED)
+        for k, col in (("b", BLUE), ("g", GREEN), ("gold", GOLD), ("r", ui.RED), ("a", AMBER), ("p", PURPLE)):
+            tx.tag_configure("sec_" + k, foreground=col, font=ui.font(9, "bold"), spacing1=6, spacing3=3)
+        tx.tag_configure("k", foreground=MUTED)
+        tx.tag_configure("v", foreground=FG, font=ui.font(10, "bold", num=True))
+        tx.tag_configure("me", foreground=BLUE, font=ui.font(10, "bold"))
+        tx.tag_configure("pos", foreground=GREEN, font=ui.font(10, "bold", num=True))
+        tx.tag_configure("neg", foreground="#f87171", font=ui.font(10, "bold", num=True))
+        tx.tag_configure("gold", foreground=GOLD, font=ui.font(10, "bold", num=True))
+        tx.tag_configure("cyan", foreground=ui.CYAN)
+        tx.tag_configure("amber", foreground=AMBER, font=ui.font(10, "bold"))
+        tx.tag_configure("m", foreground=MUTED)
+        tx.tag_configure("L_kv", tabs=(96,), lmargin1=4, lmargin2=4)
+        tx.tag_configure("L_tbl", tabs=(250, "right", 340, "right"), lmargin1=4, lmargin2=4)
+        tx.tag_configure("L_sub", lmargin1=20, lmargin2=20, font=ui.font(9), spacing3=4)
+        tx.tag_configure("L_txt", lmargin1=4, lmargin2=4)
+        for k in ("sec_b", "sec_g", "sec_gold", "sec_r", "sec_a", "sec_p", "title"):
+            tx.tag_raise(k)
+
+    def _cur_price(self, label, s):
+        """4.8: ayrıntı panelinde BUGÜNKÜ birim fiyat: değerli eşyada pazarın son fiyatı, yoksa Eşyalar listesindeki
+        fiyat; ikisi de yoksa oturumun kendi kaydı. Değersiz → None, kazanca dahil değil → 0."""
+        if self.itemdb.junk(label):
+            return None
+        if self.itemdb.noearn(label):
+            return 0
+        m = self._cur_market()
+        p = m.get(label.lower()) if m else None
+        return p or self.itemdb.price(label) or analiz.item_then_price(label, s)
+
+    def _cur_market(self):
+        """Pazarın son değerli eşya fiyatları {küçük ad: fiyat}; birkaç saniyelik önbellek (her satırda okunmasın)."""
+        now = time.time()
+        c = getattr(self, "_cur_market_c", None)
+        if c and now - c[0] < 5:
+            return c[1]
+        try:
+            d = {k.lower(): v for k, v in (self._market_items_now() or {}).items()}
+        except Exception:
+            d = {}
+        self._cur_market_c = (now, d)
+        return d
 
     def _hist_sel(self):
         sel = self.hist_tree.selection()

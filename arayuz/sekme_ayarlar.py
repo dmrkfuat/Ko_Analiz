@@ -407,19 +407,58 @@ class AyarlarSekmesi(object):
 
     # ------------------------------------------------------ kalibrasyon
     def calibrate(self):
-        if self.worker:
-            messagebox.showinfo("KO Takip", "Önce takibi durdur.")
-            return
+        """4.8: takip sürerken de çalışır. Oyun penceresinden okunuyorsa takip sürer (çizim ekranı okumayı etkilemez);
+        ekrandan okunuyorsa çizim ekranı oyunun üstünü kapatacağı için o sırada takip duraklatılır, bitince sürer."""
+        w = self.worker
+        self._cal_paused = False
+        if w and not w.tracker.paused and getattr(w.cap, "source", "") != "pencere":
+            w.tracker.pause()
+            self._cal_paused = True
         self.withdraw()
         self.after(600, self._calibrate_go)
 
+    def _calibrate_end(self):
+        """Çizim ekranı kapandı (kaydedildi ya da iptal): yalnız bu yüzden duraklatılan takip sürer."""
+        w = self.worker
+        if getattr(self, "_cal_paused", False) and w and w.tracker.paused:
+            w.tracker.resume()
+        self._cal_paused = False
+
+    def _calibrate_shot(self):
+        """Çizim için kare: takip oyun penceresinden okuyorsa onun son karesi (ikinci yakalama açılmaz), yoksa yeni kare.
+        (kare, uyarı, pencere_bulundu_mu)"""
+        w = self.worker
+        cap = getattr(w, "cap", None) if w else None
+        fr = getattr(w, "last_frame", None) if w else None
+        if fr is not None and cap is not None and cap.source == "pencere":
+            return fr.copy(), "", cap.hwnd is not None
+        shot, warn, _src, found = grab_game(self.cfg)
+        return shot, warn, found
+
+    def _calibrate_save(self, regions, space):
+        """Çizilen bölgeleri kaydeder. 4.8: takip sürüyorsa yeni kutular bir sonraki karede okunur (işçi cfg'yi
+        paylaşır); değişen mesaj / sohbet kutusunun eski satır geçmişi silinir. Değişen bölgelerin anahtarları döner."""
+        old = self.cfg["regions"]
+        changed = [kk for kk, v in regions.items() if list(v) != list(old.get(kk) or [])]
+        self.cfg["regions"] = regions
+        self.cfg["regions_space"] = space
+        save_cfg_file(self.cfg)
+        if self.worker:
+            self.worker.regions_changed(changed)
+            if changed:
+                self.add_event("Bölgeler takip sürerken güncellendi: %s"
+                               % ", ".join(core.REGION_NAMES.get(kk, kk) for kk in changed), "info")
+        self._calibrate_end()
+        return changed
+
     def _calibrate_go(self):
         try:
-            shot, warn, src, found = grab_game(self.cfg)
+            shot, warn, found = self._calibrate_shot()
         except Exception as e:
             shot, warn, found = None, str(e), False
         if shot is None:
             self.deiconify()
+            self._calibrate_end()
             messagebox.showerror("KO Takip", "Görüntü alınamadı: %s" % warn)
             return
         space = "client" if found else "screen"
@@ -465,11 +504,9 @@ class AyarlarSekmesi(object):
             draw_current()
 
         def finish():
-            self.cfg["regions"] = regions
-            self.cfg["regions_space"] = space
-            save_cfg_file(self.cfg)
             top.destroy()
             self.deiconify()
+            self._calibrate_save(regions, space)
             if messagebox.askyesno("KO Takip", "Bölgeler kaydedildi.\n\nŞimdi 'Test Et' ile kontrol edeyim mi?"):
                 self.run_test()
 
@@ -512,6 +549,7 @@ class AyarlarSekmesi(object):
         def esc(_e):
             top.destroy()
             self.deiconify()
+            self._calibrate_end()
 
         cv.bind("<ButtonPress-1>", down)
         cv.bind("<B1-Motion>", move)
@@ -519,5 +557,6 @@ class AyarlarSekmesi(object):
         cv.bind("<Button-3>", keep)
         top.bind("<Return>", keep)
         top.bind("<Escape>", esc)
+        top.protocol("WM_DELETE_WINDOW", lambda: esc(None))           # alt+f4 de iptal sayılır
         top.focus_force()
         show_step()

@@ -92,6 +92,7 @@ class AnalizSekmesi(object):
                                       ("Dönem", "Oturum", "Süre", "Mob", "Kazanç", "Pot", "Net", "Net / saat"),
                                       (150, 70, 90, 80, 100, 90, 100, 100), height=7, stretch_col="donem")
         self.an_days.tag_configure("loss", foreground="#f87171")
+        self.an_days.tag_configure("best", foreground=GREEN)              # 4.8: listedeki en iyi net / saat
         fr.pack(fill="x")
 
         c = ui.Card(f, "Slot karşılaştırması", subtitle="seçilen dönemdeki bütün slotlar, saatlik ortalama · net = kazanç − pot "
@@ -101,6 +102,8 @@ class AnalizSekmesi(object):
                                        ("Slot", "Oturum", "Süre", "Mob/sa", "Coin/sa", "Drop/sa", "Kazanç/sa", "Pot/sa",
                                         "Net/sa", "KS/yabancı", "En iyi saat"),
                                        (170, 60, 90, 70, 90, 70, 100, 80, 100, 85, 110), height=7, stretch_col="slot")
+        self.an_slots.tag_configure("loss", foreground="#f87171")
+        self.an_slots.tag_configure("best", foreground=GREEN)             # 4.8: en kazandıran slot
         fr.pack(fill="x")
         c = ui.Card(f, "Drop şansı", subtitle="mob başına: her eşya kaç mobda bir ve ne sıklıkla düşüyor (senin kestiğin "
                                               "moblar; partide eşyalar üyelere dağılır) · pahalıdan ucuza", accent=PURPLE)
@@ -177,8 +180,11 @@ class AnalizSekmesi(object):
         """Gün / hafta (filtreye uyan oturumlar), slot karşılaştırması (dönemdeki bütün slotlar), drop şansı."""
         t = self.an_days
         t.delete(*t.get_children())
-        for i, r in enumerate(analiz.period_rows(ses, who, self._an_price, self.an_bucket.get())):
-            tags = (("odd",) if i % 2 else ()) + (("loss",) if r["net"] < 0 else ())
+        rows = analiz.period_rows(ses, who, self._an_price, self.an_bucket.get())
+        top = max((r["net_h"] for r in rows), default=0)
+        for i, r in enumerate(rows):
+            tags = (("odd",) if i % 2 else ()) + (("loss",) if r["net"] < 0 else
+                                                  ("best",) if len(rows) > 1 and top > 0 and r["net_h"] == top else ())
             t.insert("", "end", tags=tags, values=(
                 r["label"], r["n"], core._hms(r["sec"]), core.fmt_int(r["kills"]) if r["kills"] else "—",
                 core.fmt_coin(r["value"]), "−" + core.fmt_coin(r["pot"]) if r["pot"] else "—", core.fmt_coin(r["net"]),
@@ -187,7 +193,8 @@ class AnalizSekmesi(object):
         t.delete(*t.get_children())
         for i, r in enumerate(analiz.slot_table(self._an_sessions(spot=False), who, self._an_price)):
             b = r["best_hour"]
-            t.insert("", "end", tags=("odd",) if i % 2 else (), values=(
+            t.insert("", "end", tags=(("odd",) if i % 2 else ()) + (("loss",) if r["net_h"] < 0 else
+                                                                   ("best",) if i == 0 and r["net_h"] > 0 else ()), values=(
                 r["slot"], r["sessions"], core._hms(r["sec"]), "%d" % round(r["kills_h"]), core.fmt_coin(r["coin_h"]),
                 "%.1f" % r["drops_h"], core.fmt_coin(r["value_h"]), ("−" + core.fmt_coin(r["pot_h"])) if r["pot_h"] else "—",
                 core.fmt_coin(r["net_h"]), ("%d (%.1f/sa)" % (r["ks"], r["ks_h"])) if r["ks"] else "—",

@@ -61,6 +61,21 @@ KO TAKIP v4.8.0 - kullanim
   mob. Canin yarisindan az vurup biraktigin hedef sayilmaz. Ana ekranda kartin altinda 'vuruslardan', raporda
   ve Telegram'da ' · vuruslardan'. Coin veren moblarda mob eskisi gibi coin satirindan; vurus gorunmuyorsa
   drop'lardan tahmin. Mesaj kutusundaki beyaz satirlar (hasar) artik her karede okunur.
+- BOLGELERI AYARLA TAKIP SURERKEN DE CALISIR: once takibi durdurmak gerekmez. Oyun penceresinden okunuyorsa takip
+  surer (cizim ekrani okumayi etkilemez, takibin son karesi kullanilir); ekrandan okunuyorsa cizim ekrani oyunun
+  ustunu kapatacagi icin o sirada takip duraklatilir, kaydedince / Esc ile cikinca kendiliginden surer. Yeni kutular
+  bir sonraki karede okunur; mesaj kutusu degistiyse eski satir gecmisi silinir. Olaylar'a 'Bolgeler takip
+  surerken guncellendi: ...' yazilir.
+- OTURUM AYRINTISI RENKLI VE GUNCEL FIYATLA: Gecmis'teki ayrinti paneli bolumlere ayrildi (Ozet, Drop'lar kisi
+  basi, En degerli droplar, Potlar, Olaylar), degerler sutunlu ve renkli (kazanc yesil, pot / zarar kirmizi, degerli
+  esyalar altin, sen mavi). Degerli esyalar BUGUNKU fiyatla hesaplanir: pazarin son fiyati, yoksa Esyalar
+  listesindeki fiyat. Altinda birim fiyat, o gunku fiyat ve yon (▲ / ▼) ve kimden dustugu yazar. 'Kazancin' da
+  bugunku fiyatla; rapordaki deger farkliysa yaninda '(raporda ...)'. Listedeki Kazanc sutunu rapordaki degerdir.
+  Potlar o gunku fiyatla (masraf o gun yapildi).
+- DAHA RENKLI ARAYUZ: ana ekrandaki her kartin kendi rengi var (deger yokken de serit ve baslik o renkte, soluk);
+  ozet kartlarinin ustunde renkli serit; Gecmis listesinde zarar eden oturum kirmizi, degerli drop dusen altin,
+  satirlar cizgili; Gun / hafta ve Slot tablolarinda en iyi satir yesil, zarar kirmizi. Buyuk harfli basliklar
+  Turkce: 'TAHMINI' yerine 'TAHMİNİ', 'SECILI' yerine 'SEÇİLİ'.
 - GECMIS SEKMESI YENILENDI: oturum listesi tum alani kullanir; yeni sutunlar Mob, Pot (masraf) ve Net / saat (zarar
   eden oturum kirmizi). Ctrl / Shift ile birden cok oturum secilince altta toplam (sure, mob, kazanc, pot, net,
   saatte net); secim yoksa listelenenlerin toplami. Sagda 'Oturum ayrintisi': rapor acmadan mob, kazanc, pot, altin

@@ -100,59 +100,123 @@ def rows_total(rows):
     return t
 
 
-def session_detail(s, price_fn, top=6):
-    """Geçmiş sekmesindeki ayrıntı paneli: [(satır, etiket)] (etiket: 'h' başlık, 'm' soluk, '' düz, 'g' altın)."""
+def signed(v):
+    """'+3M 169K' / '−354K' (eksi işareti ayrı: '~−354K' gibi çift işaret çıkmasın)."""
+    return ("+" if v >= 0 else "−") + core.fmt_coin(abs(v))
+
+
+def item_then_price(label, s):
+    """Oturumun kendi kaydındaki birim fiyat: o günkü pazar fiyatı, yoksa o günkü liste fiyatı (bilinmiyorsa 0)."""
+    return (s.get("item_market") or {}).get(label) or (s.get("prices") or {}).get(label, 0) or 0
+
+
+# olay rengi (ayrıntı panelindeki çipler): kırmızı = tehlike, sarı = uyarı, altın = değerli drop
+EVENT_TONE = {"dead": "neg", "can": "neg", "kendi_can": "neg", "oyun": "neg", "dc": "amber", "degerli": "gold"}
+
+
+def session_detail(s, price_fn, top=8):
+    """Geçmiş sekmesindeki ayrıntı paneli. price_fn(ad, oturum) BUGÜNKÜ birim fiyatı verir (None = değersiz):
+    değerli eşyalar ve kazanç bugünkü fiyatla hesaplanır, rapordaki / o günkü değer yanında yazılır.
+    Dönüş: [(düzen, [(metin, etiket), …])] — düzen: 'txt' | 'kv' (ad ⇥ değer) | 'tbl' (ad ⇥ adet ⇥ değer) |
+    'sub' (girintili alt satır). Etiketler arayüzde renge çevrilir: title, sub, sec_b/g/gold/r/a, k, v, me, pos,
+    neg, gold, cyan, amber, m."""
     r = session_row(s)
+    hrs = r["dur"] / 3600.0
     a = datetime.datetime.fromtimestamp(s.get("start", 0))
     b = datetime.datetime.fromtimestamp(s.get("end") or s.get("start", 0) + r["dur"])
-    L = [("%s" % (s.get("spot") or "(adsız spot)"), "h"),
-         ("%s – %s · %s" % (a.strftime("%d.%m %H:%M"), b.strftime("%H:%M" if a.date() == b.date() else "%d.%m %H:%M"),
-                            core._hms(r["dur"])), "m"), ("", "")]
-    hrs = r["dur"] / 3600.0
-    if r["kills"]:
-        L.append(("Mob: %s%s · saatte ~%d" % (core.fmt_int(r["kills"]), " · %s" % s["mob"] if s.get("mob") else "",
-                                              round(r["kills"] / hrs)), ""))
-    L.append(("Kazancın: %s (coin %s) · saatte ~%s" % (core.fmt_coin(r["value"]), core.fmt_coin(r["coins"]),
-                                                    core.fmt_coin(r["value"] / hrs)), ""))
-    if r["pot"]:
-        L.append(("Pot: −%s → net %s (saatte ~%s)" % (core.fmt_coin(r["pot"]), core.fmt_coin(r["net"]),
-                                                      core.fmt_coin(r["net_h"])), ""))
-    if s.get("gold_net") is not None:
-        L.append(("Altın net: %s%s" % ("+" if s["gold_net"] >= 0 else "−", core.fmt_coin(abs(s["gold_net"]))), "m"))
+    main = s.get("main")
     items = s.get("items") or {}
-    if items:
-        L += [("", ""), ("Drop'lar", "h")]
-        whos = []
-        for who, d in items.items():
-            n = sum(d.values())
-            v = sum(c * (price_fn(l, s) or 0) for l, c in d.items())
-            if n:
-                whos.append((v, n, who))
-        for v, n, who in sorted(whos, key=lambda x: (x[2] != s.get("main"), -x[0], x[2].casefold())):
-            L.append(("%-16s %3d eşya%s" % (who, n, "  ~%s" % core.fmt_coin(v) if v else ""), ""))
-        best = collections.OrderedDict()
-        for who, d in items.items():
-            for l, c in d.items():
-                p = price_fn(l, s) or 0
-                if p:
-                    e = best.setdefault(l, [0, p, []])
-                    e[0] += c
-                    e[2].append(who)
-        best = sorted(best.items(), key=lambda x: -x[1][0] * x[1][1])[:top]
-        if best:
-            L += [("", ""), ("En değerli droplar", "h")]
-            for l, (c, p, whos_) in best:
-                L.append(("%s ×%d  ~%s  (%s)" % (l, c, core.fmt_coin(c * p), ", ".join(sorted(set(whos_), key=str.casefold))),
-                          "g"))
+    L = []
+
+    def add(kind, *segs):
+        L.append((kind, [x for x in segs if x and x[0]]))
+
+    def sec(title, tone):
+        L.append(("txt", []))
+        add("txt", (title, "sec_" + tone))    # büyük harfle verilir (Python upper() Türkçe i/İ bilmez)
+
+    def tone(v):
+        return "pos" if v >= 0 else "neg"
+
+    add("txt", (s.get("spot") or "(adsız spot)", "title"))
+    add("txt", ("%s – %s" % (a.strftime("%d.%m.%Y %H:%M"), b.strftime("%H:%M" if a.date() == b.date() else "%d.%m %H:%M")),
+                "sub"), ("   ", ""), (core._hms(r["dur"]), "cyan"),
+        (("   " + s["mob"]) if s.get("mob") and s["mob"] != s.get("spot") else "", "m"))
+
+    # --- özet: kazanç bugünkü fiyatla (coin + senin eşyaların); rapordaki değer farklıysa yanında
+    coin_ok_val = (s.get("coins", 0) or 0) + sum(c * (price_fn(l, s) or 0) for l, c in (items.get(main) or {}).items())
+    val_now = coin_ok_val if items.get(main) else r["value"]
+    net = val_now - r["pot"]
+    sec("ÖZET", "b")
+    if r["kills"]:
+        add("kv", ("Mob", "k"), ("\t", ""), (core.fmt_int(r["kills"]), "v"),
+            ("   saatte ~%d" % round(r["kills"] / hrs), "m"))
+    add("kv", ("Coin", "k"), ("\t", ""), (core.fmt_coin(r["coins"]), "gold"),
+        ("   saatte ~%s" % core.fmt_coin(r["coins"] / hrs), "m"))
+    add("kv", ("Kazancın", "k"), ("\t", ""), (core.fmt_coin(val_now), "pos"),
+        ("   saatte ~%s" % core.fmt_coin(val_now / hrs), "m"),
+        ("   (raporda %s)" % core.fmt_coin(r["value"]) if abs(val_now - r["value"]) >= 1000 else "", "m"))
+    if r["pot"]:
+        add("kv", ("Pot", "k"), ("\t", ""), ("−" + core.fmt_coin(r["pot"]), "neg"))
+    add("kv", ("Net", "k"), ("\t", ""), (signed(net), tone(net)), ("   saatte %s" % signed(net / hrs), tone(net)))
+    if s.get("gold_net") is not None:
+        add("kv", ("Altın net", "k"), ("\t", ""), (signed(s["gold_net"]), tone(s["gold_net"])))
+
+    # --- kişi başı drop (bugünkü fiyatla)
+    whos = []
+    for who, d in items.items():
+        n = sum(d.values())
+        v = sum(c * (price_fn(l, s) or 0) for l, c in d.items())
+        if n:
+            whos.append((v, n, who))
+    if whos:
+        sec("DROP'LAR · KİŞİ BAŞI", "g")
+        for v, n, who in sorted(whos, key=lambda x: (x[2] != main, -x[0], x[2].casefold())):
+            add("tbl", (who + ("  (sen)" if who == main else ""), "me" if who == main else "v"), ("\t", ""),
+                ("%d eşya" % n, "m"), ("\t", ""), ("~" + core.fmt_coin(v) if v else "—", "gold" if v else "m"))
+
+    # --- en değerli droplar: bugünkü birim fiyat; o günkü fiyattan farklıysa ok ile
+    best = collections.OrderedDict()
+    for who, d in items.items():
+        for l, c in d.items():
+            p = price_fn(l, s) or 0
+            if p:
+                e = best.setdefault(l, [0, p, set()])
+                e[0] += c
+                e[2].add(who)
+    best = sorted(best.items(), key=lambda x: -x[1][0] * x[1][1])[:top]
+    if best:
+        sec("EN DEĞERLİ DROPLAR · BUGÜNKÜ FİYAT", "gold")
+        for l, (c, p, whos_) in best:
+            add("tbl", (l, "gold"), ("\t", ""), ("×%d" % c, "v"), ("\t", ""), ("~" + core.fmt_coin(c * p), "gold"))
+            then = item_then_price(l, s)
+            diff = []
+            if then and abs(then - p) >= max(1000, p * 0.02):
+                diff = [("   o gün %s " % core.fmt_coin(then), "m"), ("▲" if p > then else "▼", "pos" if p > then else "neg")]
+            add("sub", ("birim %s" % core.fmt_coin(p), "m"), *(diff + [
+                ("   " + ", ".join(sorted(whos_, key=lambda x: (x != main, x.casefold()))), "cyan")]))
+
+    # --- potlar (o oturumdaki fiyatla: masraf o gün yapıldı)
     used = [(k, n) for k, n in (s.get("pots_used") or {}).items() if n]
     if used:
         pr = {k.lower(): v for k, v in (s.get("pot_prices") or {}).items()}
-        L += [("", ""), ("Potlar", "h")]
-        L += [("%s ×%d%s" % (k, n, "  −%s" % core.fmt_coin(n * pr[k.lower()]) if pr.get(k.lower()) else ""), "")
-              for k, n in sorted(used, key=lambda x: -x[1] * pr.get(x[0].lower(), 0))]
+        sec("POTLAR", "r")
+        for k, n in sorted(used, key=lambda x: -x[1] * pr.get(x[0].lower(), 0)):
+            cost = n * pr.get(k.lower(), 0)
+            add("tbl", (k, "v"), ("\t", ""), ("×%d" % n, "m"), ("\t", ""), ("−" + core.fmt_coin(cost) if cost else "—",
+                                                                         "neg" if cost else "m"))
+
+    # --- olaylar: renkli çipler
     c = s.get("counts") or {}
-    ev = [("%d %s" % (c[k], v)) for k, v in core.EVENT_KINDS.items() if c.get(k)]
-    L += [("", ""), ("Olaylar: " + (", ".join(ev) if ev else "uyarı yok"), "m")]
+    ev = [(k, v) for k, v in core.EVENT_KINDS.items() if c.get(k)]
+    sec("OLAYLAR", "a")
+    if ev:
+        segs = []
+        for i, (k, v) in enumerate(ev):
+            segs += [(" · " if i else "", "m"), ("%d %s" % (c[k], v), EVENT_TONE.get(k, "amber"))]
+        add("txt", *segs)
+    else:
+        add("txt", ("uyarı yok", "pos"))
     return L
 
 

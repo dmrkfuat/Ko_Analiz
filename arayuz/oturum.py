@@ -85,7 +85,6 @@ class OturumBolumu(object):
         self.btn_stop.config(state="normal")
         self.btn_pause.config(state="normal", text="❚❚  Duraklat")
         self.btn_tur.config(state="normal")
-        self.btn_cal.config(state="disabled")
         self._running_text = None
         self._pill("● ÇALIŞIYOR", GREEN, "#10281d")
         self.set_banner("Takip çalışıyor…")
