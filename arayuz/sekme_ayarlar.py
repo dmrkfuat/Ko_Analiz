@@ -85,6 +85,17 @@ class AyarlarSekmesi(object):
             "partideki kendi diğer karakterlerin, virgülle (ör. NaughtyHunter) · saatlik Telegram özetinde onların "
             "coin / drop / tahmini kazancı da yazılır ve hesaplarının toplamı verilir (altın ve pot yalnız bu "
             "bilgisayardaki karakterden okunur)")
+        # 4.8: ortak loot — ortak kasılan slotlarda değerli drop partideki kişilere eşit pay edilir
+        row(s, "Ortak loot slotları", lambda p: self._entry(p, strv("loot_slots"), 26),
+            "bu slotlarda (ya da spotlarda) düşen değerli eşya partideki kişilere eşit pay edilir; virgülle ayır, "
+            "* = hepsi, boş = kapalı · raporda 'Ortak değerli droplar' ve hesaplaşma, kazancın payınla hesaplanır")
+        row(s, "Ortak loot kişileri", lambda p: self._entry(p, strv("loot_people"), 26),
+            "kişiler virgülle, aynı kişinin hesapları + ile (ör. Ali+Ali2, Veli+Veli2, Can) · boş = Parti üyeleri "
+            "tek tek; sen ve Diğer hesaplarım her zaman tek kişi")
+        self.sv["loot_scope"] = tk.StringVar(value=c.get("loot_scope", "degerli"))
+        row(s, "Pay edilen", lambda p: ui.Segmented(p, self.sv["loot_scope"],
+                                                    [("degerli", "Değerli işaretliler", "#2f6fed"),
+                                                     ("hepsi", "Fiyatı olan her eşya", "#2f6fed")]))
         row(s, "Spot listesi", lambda p: self._entry(p, strv("spots"), 26),
             "üstteki Spot kutusunun seçenekleri; virgülle ayır, silmek için buradan çıkar")
         switch(s, "spot_auto", "Slotu otomatik algıla",
@@ -313,9 +324,11 @@ class AyarlarSekmesi(object):
                 c[k] = bool(v.get())
         for k in ("main_name", "inv_keywords", "game_title", "party_members", "own_chars", "spots", "tg_token", "tg_chat",
                   "pots_every", "stranger_known", "slots", "price_pr_token", "pots_price",
-                  "market_server", "market_items", "town_spots", "market_api", "market_api_key"):
+                  "market_server", "market_items", "town_spots", "market_api", "market_api_key",
+                  "loot_slots", "loot_people"):
             c[k] = sv[k].get().strip()
         c["valuable_scope"] = sv["valuable_scope"].get()
+        c["loot_scope"] = sv["loot_scope"].get()                      # 4.8
         c["stranger_mode"] = sv["stranger_mode"].get()
         c["market_mode"] = sv["market_mode"].get()
         c["market_item_mode"] = sv["market_item_mode"].get()

@@ -21,6 +21,8 @@ class PartiBolumu(object):
             self.names.merge(src, dst)
             self.drop_log = collections.deque(((t, dst_disp if w == src_disp else w, l) for t, w, l in self.drop_log),
                                               maxlen=self.drop_log.maxlen)   # 4.1.1: 5000'e düşüp geçmişi kesiyordu
+            self.party_timeline = [(t, [dst_disp if n == src_disp else n for n in names])         # 4.8
+                                   for t, names in self.party_timeline]
             self.version += 1
             self.log("bilgi", "'%s' → '%s' olarak birleştirildi" % (src_disp, dst_disp))
             return True
@@ -41,6 +43,19 @@ class PartiBolumu(object):
             n = self.names.display(("p", k))
             out[n] = out.get(n, 0) + self.coins_member.get(k, 0)
         return out
+
+    def _tl_names(self, keys):
+        """4.8: çizelge için partideki karakter adları (sen dahil)."""
+        return [self.main_display()] + [self.names.display(("p", k)) for k in keys]
+
+    def _tl_note(self, t, names):
+        """4.8: parti zaman çizelgesine yeni küme (son kayıttan farklıysa; zaman geriye gitmez)."""
+        tl = self.party_timeline
+        if tl and {n.lower() for n in tl[-1][1]} == {n.lower() for n in names}:
+            return
+        if tl:
+            t = max(t, tl[-1][0])
+        tl.append((t, list(names)))
 
     def _party_names(self, main):
         """4.8: partideki oyuncular (sen hariç): Party War Board'dan okunanlar, yoksa 'Parti üyeleri' ayarı."""
@@ -117,9 +132,18 @@ class PartiBolumu(object):
                     if len(pk) == n - 1:
                         self.party_keys = pk
                         self._party_change(pk)
+                        if self._party_seen is not None:
+                            self._tl_note(now, self._tl_names(self._party_seen))     # 4.8: ortak drop
             self.party_hist.append(n)
             self.dbg["board"] = n
+            # 4.8: parti tek kişiye ne zaman indi (solo kararı 2 dk sonra verilir; çizelgeye bu an yazılır)
+            if n >= 2:
+                self._solo_since = None
+            elif self._solo_since is None:
+                self._solo_since = now
             h = list(self.party_hist)
+            if not self.party_timeline and len(h) >= 4 and max(h[-4:]) < 2 and not self.ref:
+                self._tl_note(self.started or now, [self.main_display()])           # 4.8: takip partisiz başladı
             # OCR satır kaçırabilir ama olmayan satırı uyduramaz: son okumaların en büyüğü güvenilirdir
             self.party_now = max(h[-3:])
             self.version += 1
@@ -187,6 +211,7 @@ class PartiBolumu(object):
                 else:
                     self.log("parti", "Partisiz (solo) devam ediliyor")
                     self.ref = 0
+                    self._tl_note(self._solo_since or now, [self.main_display()])    # 4.8: ortak drop
                     self.party_hp, self._hp_low, self._hp_alarmed = [], {}, set()
                     self.state["hp"] = False
 
@@ -224,6 +249,10 @@ class PartiBolumu(object):
                 self.coins_member[k] -= d
                 if self.coins_member[k] <= 0:
                     del self.coins_member[k]
+            # 4.8: çizelgedeki yanlış küme silinir (ortak drop o arada yanlış kişilere pay edilmesin)
+            tl = self.party_timeline
+            if len(tl) >= 2 and {n.lower() for n in tl[-1][1]} == {n.lower() for n in self._tl_names(old)}:
+                tl.pop()
             # 4.8: 2 dk içinde eski hâline döndü: okuma hatası (ad gidip geliyor), bildirim yok
             self.log("parti", "Parti okuması eski hâline döndü (%s) — okuma hatası sayıldı, bildirilmedi"
                      % ", ".join(sorted(joined + left, key=str.casefold)), "info")

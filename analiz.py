@@ -146,6 +146,11 @@ def session_detail(s, price_fn, top=8):
     # --- özet: kazanç bugünkü fiyatla (coin + senin eşyaların); rapordaki değer farklıysa yanında
     coin_ok_val = (s.get("coins", 0) or 0) + sum(c * (price_fn(l, s) or 0) for l, c in (items.get(main) or {}).items())
     val_now = coin_ok_val if items.get(main) else r["value"]
+    # 4.8: ortak kasılan slotta değerli drop partideki kişilere pay edildi: kazancın payınla (o günkü değerle)
+    ort = s.get("ortak") or None
+    my_net = ((ort.get("kisiler") or {}).get(ort.get("sen")) or [0, 0, 0])[2] if ort else 0
+    if ort and items.get(main):
+        val_now += my_net
     net = val_now - r["pot"]
     sec("ÖZET", "b")
     if r["kills"]:
@@ -156,6 +161,10 @@ def session_detail(s, price_fn, top=8):
     add("kv", ("Kazancın", "k"), ("\t", ""), (core.fmt_coin(val_now), "pos"),
         ("   saatte ~%s" % core.fmt_coin(val_now / hrs), "m"),
         ("   (raporda %s)" % core.fmt_coin(r["value"]) if abs(val_now - r["value"]) >= 1000 else "", "m"))
+    if ort:
+        mk = (ort.get("kisiler") or {}).get(ort.get("sen")) or [0, 0, 0]
+        add("kv", ("Ortak drop", "k"), ("\t", ""), (signed(my_net), tone(my_net)),
+            ("   payın %s · elinde %s (kazancına dahil)" % (core.fmt_coin(mk[0]), core.fmt_coin(mk[1])), "m"))
     if r["pot"]:
         add("kv", ("Pot", "k"), ("\t", ""), ("−" + core.fmt_coin(r["pot"]), "neg"))
     add("kv", ("Net", "k"), ("\t", ""), (signed(net), tone(net)), ("   saatte %s" % signed(net / hrs), tone(net)))
@@ -195,6 +204,24 @@ def session_detail(s, price_fn, top=8):
                 diff = [("   o gün %s " % core.fmt_coin(then), "m"), ("▲" if p > then else "▼", "pos" if p > then else "neg")]
             add("sub", ("birim %s" % core.fmt_coin(p), "m"), *(diff + [
                 ("   " + ", ".join(sorted(whos_, key=lambda x: (x != main, x.casefold()))), "cyan")]))
+
+    # --- 4.8: ortak droplar: kişilere eşit pay ve hesaplaşma (o günkü değerle)
+    if ort and ort.get("drops"):
+        sen = ort.get("sen")
+        sec("ORTAK DROPLAR · PAY", "p")
+        for t, kim, esya, deger, pays, pay in ort["drops"]:
+            add("tbl", ("%s → %s" % (kim, esya), "gold"), ("\t", ""), ("%d kişi" % len(pays), "m"), ("\t", ""),
+                ("~" + core.fmt_coin(pay), "gold"))
+            add("sub", (datetime.datetime.fromtimestamp(t).strftime("%H:%M"), "m"),
+                ("   değer %s" % core.fmt_coin(deger), "m"))
+        for kisi, (pay, elinde, knet) in (ort.get("kisiler") or {}).items():
+            add("tbl", (kisi + ("  (sen)" if kisi == sen else ""), "me" if kisi == sen else "v"), ("\t", ""),
+                ("payı " + core.fmt_coin(pay), "m"), ("\t", ""),
+                ("alacak " + core.fmt_coin(knet) if knet > 0 else ("borç " + core.fmt_coin(-knet) if knet < 0 else "denk"),
+                 "pos" if knet > 0 else ("neg" if knet < 0 else "m")))
+        for a_, b_, m_ in ort.get("aktarim") or []:
+            add("sub", ("%s → %s" % (a_ + (" (sen)" if a_ == sen else ""), b_ + (" (sen)" if b_ == sen else "")), "cyan"),
+                ("   " + core.fmt_coin(m_), "gold"))
 
     # --- potlar (o oturumdaki fiyatla: masraf o gün yapıldı)
     used = [(k, n) for k, n in (s.get("pots_used") or {}).items() if n]

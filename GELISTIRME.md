@@ -101,6 +101,7 @@ git push
 | `ko_telegram.py` | Telegram gönderim kuyruğu ve komut dinleme |
 | `itemdb.py` | Eşya listesi (`esyalar.json`) ve oturum geçmişi |
 | `ko_piyasa.py` | Oyun pazarından eşya fiyatı (4.8: Pazar Fiyat API, `X-API-Key`; önceden enucuzgb.com): tekilleştirme, uç değer atma, medyan, önbellek |
+| `ortak_drop.py` | Ortak loot: ortak kasılan slotlarda değerli dropun partideki kişilere pay edilmesi, kişi başı net ve en az aktarımla hesaplaşma (takip/durum.py snapshot'ta çağırır) |
 | `analiz.py` | Geçmişten slot karşılaştırması, drop şansı, gün / hafta özeti ve haftalık grafik (arayüzden bağımsız) |
 | `ko_fiyat_pr.py` | Fiyat değişikliklerini depoya PR olarak gönderme |
 | `ui.py`, `tray.py` | Görsel bileşenler, sistem tepsisi |

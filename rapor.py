@@ -363,6 +363,8 @@ def build_report(t):
         v = "Tahmini kazancın: %s" % fmt_coin(me)
         if dur >= 300:
             v += "  (saatte ~%s)" % fmt_coin(me * 3600.0 / dur)
+        if s.get("ortak"):
+            v += " (ortak droplarda payınla)"                 # 4.8: ortak loot
         v += "   · parti toplamı: %s" % fmt_coin(s["value_total"])
         if s.get("party_size", 1) > 1:
             v += " (%d kişi, coin ortak)" % s["party_size"]
@@ -404,6 +406,9 @@ def build_report(t):
         if n == s["main"] and groups:               # 4.8: ortak coin bir kez, senin kartının altında
             lines += party_coin_lines(groups)
             lines.append("")
+    if s.get("ortak"):                               # 4.8: ortak loot payları ve hesaplaşma
+        lines += s["ortak"]["lines"]
+        lines.append("")
     ev, summary = _event_summary(s)
     often, rare = rate_rows(s)
     if often or rare:
@@ -471,6 +476,10 @@ def build_html(t, base_dir=None):
             parts.append("<div class='card'><h2>Parti coin'i</h2><table>%s</table><div class='note'>%s</div></div>" % (
                 "".join("<tr><td class='n'>%s</td><td>%s</td></tr>" % (fmt_coin(c), e(", ".join(names)))
                         for c, names in groups), e(PARTY_COIN_NOTE[0].upper() + PARTY_COIN_NOTE[1:] + ".")))
+    if s.get("ortak"):                               # 4.8: ortak loot payları ve hesaplaşma
+        L = s["ortak"]["lines"]
+        parts.append("<div class='card'><h2>Ortak değerli droplar</h2><pre style='margin:0;font-size:13px'>%s</pre>"
+                     "</div>" % e("\n".join(x[3:] if x.startswith("   ") else x for x in L[1:])))
     parts.append("</div>")
     ev, summary = _event_summary(s)
     items = []

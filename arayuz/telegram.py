@@ -194,6 +194,15 @@ class TelegramBolumu(object):
             if not w:
                 return "Takip çalışmıyor."
             return "💎 Değerli eşyalar · canlı\n" + "\n".join(self._valuable_lines(w.tracker.snapshot()))
+        if cmd in ("/ortak", "/pay", "/hesap"):                           # 4.8: ortak loot
+            if not w:
+                return "Takip çalışmıyor."
+            if not (self.cfg.get("loot_slots") or "").strip():
+                return "Ortak loot kapalı: Ayarlar > Karakter ve parti > 'Ortak loot slotları'na slot adlarını yaz."
+            o = w.tracker.snapshot().get("ortak")
+            if not o:
+                return "🤝 Bu oturumda ortak kasılan slotta pay edilecek değerli drop yok."
+            return "🤝 " + "\n".join(x[3:] if x.startswith("   ") else x for x in o["lines"])
         if cmd in ("/tur", "/yenitur"):                                  # 4.7
             if not w:
                 return "Takip çalışmıyor."

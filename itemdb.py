@@ -259,7 +259,7 @@ def session_from_slot(s, g, hours, report_base):
         "spot": g["name"], "start": g["start"], "end": g["end"], "duration": max(1, int(g["sec"])),
         "main": s["main"], "coins": g["coins"], "gold_net": None,
         "kills": g["kills"], "mob": s.get("mob", ""),
-        "value_total": g["value_total"], "value_main": g["value_main"],
+        "value_total": g["value_total"], "value_main": g["value_main"] + _ortak_fark(s, g["start"], g["end"]),
         "items": g["items"], "counts": dict(counts), "report": report_base or "",
         "hours": hours, "prices": {k: v for k, v in (s.get("prices") or {}).items()},
         "slot_pos": [g.get("zone"), g.get("x"), g.get("y")],
@@ -267,7 +267,24 @@ def session_from_slot(s, g, hours, report_base):
         "pots_used": dict(g.get("pots_used") or {}), "pot_prices": dict(s.get("pot_prices") or {}),   # 4.6.6
         "item_market": dict(s.get("item_market") or {}),                                              # 4.6.9
         "member_coins": dict(g.get("member_coins") or {}),                                            # 4.8
+        "ortak": _ortak_kayit(s, g["start"], g["end"]),                                               # 4.8
     }
+
+
+def _ortak_recs(s, t0=None, t1=None):
+    o = s.get("ortak") or {}
+    return [d for d in o.get("recs") or [] if (t0 is None or d["t"] >= t0) and (t1 is None or d["t"] < t1)]
+
+
+def _ortak_fark(s, t0, t1):
+    """4.8: ortak dropların [t0, t1) aralığında senin kazancına etkisi (slot bazlı geçmiş kaydı)."""
+    return sum(dv for t, dv in (s.get("ortak") or {}).get("fark_me") or [] if t0 <= t < t1)
+
+
+def _ortak_kayit(s, t0=None, t1=None):
+    """4.8: geçmiş kaydına ortak drop payları ve hesaplaşma (yoksa None)."""
+    import ortak_drop
+    return ortak_drop.kayit(_ortak_recs(s, t0, t1), (s.get("ortak") or {}).get("sen"))
 
 
 def merge_short_slots(segs, min_sec):
@@ -323,7 +340,8 @@ def session_from_snapshot(s, spot, report_base):
         "start": s["started"], "end": s["ended"] or time.time(), "duration": dur,
         "main": s["main"], "coins": s["coins"], "gold_net": s.get("gold_net"),
         "kills": s.get("kills", 0), "mob": s.get("mob", ""),
-        "value_total": s["value_total"], "value_main": s["value"].get(s["main"], s["coins"]),
+        # 4.8: kazancın = value_me (ortak kasılan slotlarda değerli dropların senin payınla)
+        "value_total": s["value_total"], "value_main": s.get("value_me", s["value"].get(s["main"], s["coins"])),
         "items": {n: dict(c) for n, c in s["items"].items()},
         "counts": dict(counts), "report": report_base or "",
         "hours": s.get("hours") or [],
@@ -333,4 +351,5 @@ def session_from_snapshot(s, spot, report_base):
         "item_market": dict(s.get("item_market") or {}),
         # 4.8: parti üyelerinin coin payı (katıldığından beri) — gün / hafta özetinde 'Diğer hesaplarım' için
         "member_coins": {n: c for n, c in (s.get("coins_member") or {}).items() if c},
+        "ortak": _ortak_kayit(s),                                                                     # 4.8
     }

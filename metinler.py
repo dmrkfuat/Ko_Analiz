@@ -185,6 +185,13 @@ def session_text(cfg, s):
     L.append("Drop: senin %d · parti %d" % (drops_total(s, True), drops_total(s)))
     if rows:
         L += own_lines(rows, s["value_me"], s.get("pot_cost") or 0)
+    o = s.get("ortak")
+    if o and o.get("n"):                              # 4.8: ortak loot hesaplaşması
+        import ortak_drop
+        me = (o.get("kisiler") or {}).get(o.get("sen")) or {}
+        L.append("🤝 Ortak değerli drop: %d · payın %s · elinde %s" % (
+            o["n"], core.fmt_coin(me.get("pay", 0)), core.fmt_coin(me.get("elinde", 0))))
+        L += ["   " + x for x in ortak_drop.aktarim_satirlari(o.get("aktarim") or [], o.get("sen"), core.fmt_coin)]
     _ev, summary = core._event_summary(s)
     L.append("Uyarılar: %s" % summary)
     return "\n".join(L)

@@ -109,6 +109,7 @@ class Tracker(SatirBolumu, PartiBolumu, SlotBolumu, TurBolumu, PotBolumu, DevamB
             self.ref_auto = self.ref == 0
             self.party_now = None
             self._low_since = None
+            self._solo_since = None              # 4.8: tablo art arda 1 kişi (ya da hiç) gösteriyor: başladığı an
             self._party_alarm = (None, 0.0)          # (son parti uyarısı (referans, okunan), zamanı)
             self._party_silent = False               # şu anki düşüş susturulmuş bir tekrar mı
             self._party_flap_logged = False
@@ -204,6 +205,10 @@ class Tracker(SatirBolumu, PartiBolumu, SlotBolumu, TurBolumu, PotBolumu, DevamB
             self._party_seen = None
             self._party_cand = (None, 0)
             self._party_last = (None, 0.0, 0)    # 4.8: son değişiklikten önceki küme, zamanı ve o anki ortak coin
+            # 4.8: parti zaman çizelgesi [(zaman, [partideki karakterler, sen dahil])]: ortak drop o an partide
+            # olanlara pay edilir (ortak_drop). Onaylı değişiklikte, solo kararında ve partiye dönünce yazılır.
+            self.party_timeline = []
+            self._ortak_c = (None, None)         # 4.8: ortak drop hesabı önbelleği (anahtar, sonuç)
             # 4.6: pot masrafı — harcanan pot adedi (alım sayılmaz) ve zamanı (slot bazlı masraf için)
             self.pots_used = collections.Counter()
             self.pot_use_log = collections.deque(maxlen=30000)    # (zaman, pot adı, adet)

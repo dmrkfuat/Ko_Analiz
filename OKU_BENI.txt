@@ -81,6 +81,20 @@ KO TAKIP v4.8.0 - kullanim
   altina sayfa cubugunun (◄ 1 ►) sari cercevesi birkac piksel girince liste hic bulunmuyordu; artik kenara degen
   parca nokta sayilmaz ve satirlar en cok noktayi birlestiren siradan bulunur. Kutu sagdaki sohbet alanina tasarsa
   sohbet yazisi adin sonuna eklenmez.
+- ORTAK LOOT (PARTIDE PAY): ortak kasilan slotlarda dusen degerli esya partideki KISILERE esit pay edilir.
+  Ayarlar > Karakter ve parti:
+    'Ortak loot slotlari'  slot / spot adlari virgulle (or. Dark Knight, Uruk Tron); * = hepsi, bos = kapali.
+    'Ortak loot kisileri'  ayni kisinin hesaplari + ile, kisiler virgulle
+                           (or. Dreas+Dreasen, SilentBoss+SilentArcher, SamGG). Sen ve 'Diger hesaplarim' her
+                           zaman tek kisi. Bos = Parti uyeleri tek tek.
+    'Pay edilen'           Degerli isaretliler (varsayilan) ya da fiyati olan her esya.
+  Drop aninda partide olan kisiler Party War Board'dan izlenir (katilan / ayrilan / solo); partiden ayrilan
+  sonraki droplara ortak olmaz, solo iken dusen pay edilmez. Deger bugunku fiyat (pazar, yoksa Esyalar).
+  Kisi basi: payi, elinde tuttugu ortak esyalarin degeri ve net (alacak / borc); hesaplasma en az aktarimla
+  (or. 'SilentBoss -> NaughtyThief 3M 353K'). Raporda 'Ortak degerli droplar' bolumu; 'Tahmini kazancin' ortak
+  slotlarda senin payinla (kartlar kimin ne aldigini gostermeye devam eder). Gecmis'teki oturum ayrintisinda
+  'Ortak droplar · pay', Telegram bitis ozetinde hesaplasma, /ortak komutu. Mini ekrandaki son 30 dk ve bu saat
+  de payinla; saatlik akis, tur ve slot karsilastirmasi simdilik esyayi alana gore.
 - SUREN TAKIP GUNCEL PAZAR FIYATIYLA: pazardan yeni fiyat her geldiginde (Baslat'ta, sonra 6 saatte bir ya da
   Esyalar'daki 'Pazardan simdi cek') suren takibin pot masrafi ve degerli drop degeri de en son fiyatla hesaplanir.
   Eskiden takip basindaki fiyat o oturum icin sabitlenirdi; yeni servisin ilk turu 2 dk'dan uzun surunce takip

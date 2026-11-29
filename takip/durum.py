@@ -3,6 +3,7 @@
 import collections, datetime, json, os, time
 
 import core
+import ortak_drop
 from takip.ortak import MAIN, trend_eta
 
 
@@ -57,6 +58,10 @@ class DurumBolumu(object):
             # tabloda adı okunamayan üyeler de coin alır: toplam = herkesin değeri + adsız üyelerin coini
             unnamed = max(0, size - 1 - len(self._party_seen or ())) if self.coins_shared else 0
             me = self.genie.get(main)
+            # 4.8: ortak kasılan slotlarda değerli drop partideki kişilere pay edilir: kazancın payınla hesaplanır
+            # (kartlar kimin ne aldığını göstermeye devam eder; 'value' dokunulmaz)
+            ort = self._ortak(prices, main)
+            d_me = sum(dv.get(main, 0) for _t, dv in ort["fark"]) if ort else 0
             return {
                 "version": self.version, "main": main, "coins": self.coins,
                 "coin_lines": self.coin_lines, "coin_bad": self.coin_bad,
@@ -65,7 +70,8 @@ class DurumBolumu(object):
                 "coin_recent": list(self.coin_log)[-40:],              # 4.8: canlı olaylarda 'Picked up X Coins'
                 "noearn": sorted(n for n, v in self.itemdb.items.items() if v.get("noearn")),
                 "value": value, "value_total": sum(value.values()) + unnamed * self.coins_shared,
-                "value_me": value.get(main, 0),
+                "value_me": value.get(main, 0) + d_me,
+                "ortak": self._ortak_out(ort, main),                  # 4.8: ortak drop payları / hesaplaşma
                 "coins_shared": self.coins_shared, "party_members": members, "party_size": size,
                 "coins_party": self.coins + sum(mcoin.values()) + self.coins_shared * unnamed,
                 "coins_member": dict(mcoin),                           # 4.8: üye başına (katıldığından beri)
@@ -80,9 +86,11 @@ class DurumBolumu(object):
                 "drops": [d for d in self.drop_log if not self.itemdb.junk(d[2])][-800:],
                 "drops_30": sum(1 for d in self.drop_log if d[0] >= time.time() - 1800 and not self.itemdb.junk(d[2])),
                 "coins_30": sum(c for t, c in self.coin_log if t >= time.time() - 1800),          # 4.7: coin hızı kartı
-                "value_30": self._value_since(time.time() - 1800, main, prices),       # 4.8: mini ekran 'son 30 dk'
+                "value_30": self._value_since(time.time() - 1800, main, prices)        # 4.8: mini ekran 'son 30 dk'
+                + self._ortak_since(ort, time.time() - 1800, main),
                 "hour_k": self._hour_block()[0],                                     # 4.8: mini ekran saatlik hedef
-                "value_hour": self._value_since(self._hour_block()[1], main, prices),
+                "value_hour": self._value_since(self._hour_block()[1], main, prices)
+                + self._ortak_since(ort, self._hour_block()[1], main),
                 "hourly": self._hourly(prices),
                 "gold_start": self.gold["start"], "gold_now": self.gold["now"],
                 "gold_net": (self.gold["now"] - self.gold["start"])
@@ -105,7 +113,7 @@ class DurumBolumu(object):
                 "tur_now": self._tur_summary(time.time(), prices),
                 "tur_pot": self.pot_cost(self.tur_start, time.time() + 1),
                 "tur_undo": bool(self._tur_undo and time.time() - self._tur_undo[2] <= 60),
-                "net_me": value.get(main, 0) - self.pot_cost(),
+                "net_me": value.get(main, 0) + d_me - self.pot_cost(),
                 # 4.4
                 "nearby": list(self.nearby), "nearby_t": self.nearby_t, "strangers": list(self.strangers),
                 "ks_rate": self.ks_rate(),
@@ -120,6 +128,48 @@ class DurumBolumu(object):
                                         self.weight[1] * int(self.cfg.get("weight_pct", 95)) / 100.0, rising=True)
                 if self.weight else None,
             }
+
+    # ------------------------------------------------- 4.8: ortak drop
+    def _ortak(self, prices, main):
+        """Ortak kasılan slotlardaki değerli dropların pay hesabı (ortak_drop.pay_et); 'Ortak loot slotları' boşsa
+        None. Drop, parti çizelgesi, slot, fiyat, Değerli işaretleri ya da ayar değişmedikçe yeniden hesaplanmaz.
+        Kilit altında çağrılır."""
+        cfg = self.cfg
+        if not (cfg.get("loot_slots") or "").strip():
+            return None
+        db = self.itemdb
+        val = frozenset(n for n, v in db.items.items() if v.get("valuable") and not v.get("noearn"))
+        key = (len(self.drop_log), self.drop_log[-1][0] if self.drop_log else 0, tuple(map(tuple, (
+            (t, tuple(n)) for t, n in self.party_timeline))), len(self.slot_segs), main, cfg.get("spot", ""),
+            cfg.get("loot_slots"), cfg.get("loot_people"), cfg.get("loot_scope"), cfg.get("party_members"),
+            cfg.get("own_chars"), hash(frozenset(prices.items())), val)
+        if self._ortak_c[0] == key:
+            return self._ortak_c[1]
+        k = ortak_drop.kural_from_cfg(dict(cfg, main_name=main))
+        r = ortak_drop.pay_et(list(self.drop_log), k, prices.get, val.__contains__, self.party_timeline,
+                              self.slot_segs, cfg.get("spot", ""))
+        r["fark"] = ortak_drop.farklar(r["ortak"], r["sen"], main)
+        self._ortak_c = (key, r)
+        return r
+
+    @staticmethod
+    def _ortak_since(ort, t0, main):
+        """t0'dan beri ortak dropların senin kazancına etkisi (mini ekran: son 30 dk, bu saat)."""
+        return sum(dv.get(main, 0) for t, dv in ort["fark"] if t >= t0) if ort else 0
+
+    @staticmethod
+    def _ortak_out(ort, main):
+        """Anlık görüntüye: rapor satırları, kişi başı paylar, hesaplaşma ve geçmiş kaydı için drop listesi."""
+        if not ort or not (ort["ortak"] or ort["fiyatsiz"]):
+            return None
+        saat = lambda t: datetime.datetime.fromtimestamp(t).strftime("%H:%M")
+        return {"n": len(ort["ortak"]), "sen": ort["sen"],
+                "lines": ortak_drop.rapor_satirlari(ort, core.fmt_coin, saat),
+                "kisiler": {p: dict(d) for p, d in ort["kisiler"].items()},
+                "aktarim": [list(a) for a in ort["aktarim"]],
+                "recs": [dict(d, paylasan=list(d["paylasan"])) for d in ort["ortak"]],
+                "fark_me": [(t, dv.get(main, 0)) for t, dv in ort["fark"]],
+                "fiyatsiz": len(ort["fiyatsiz"])}
 
     def _valuable_live(self):
         """4.8: değerli işaretli eşyaların bu oturumdaki canlı bilgisi:

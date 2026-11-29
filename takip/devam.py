@@ -46,6 +46,7 @@ class DevamBolumu(object):
                 "events": [list(e) for e in self.events],
                 "mobs": dict(self.mobs),
                 "slot_segs": [dict(g) for g in self.slot_segs], "slot": self.slot,
+                "party_timeline": [[t, list(n)] for t, n in self.party_timeline],     # 4.8: ortak drop
                 "turs": [dict(t) for t in self.turs], "tur_start": self.tur_start,
                 "carried": list(self.carried),
                 "approx_until": self.approx_until,
@@ -97,6 +98,7 @@ class DevamBolumu(object):
             self.events = [list(e) for e in st.get("events") or []]
             self.mobs = collections.Counter(st.get("mobs") or {})
             self.slot_segs = [dict(g) for g in st.get("slot_segs") or []]
+            self.party_timeline = [(float(t), list(n)) for t, n in st.get("party_timeline") or []]   # 4.8
             self.slot = st.get("slot")
             if self.slot and self.on("spot_auto"):
                 self.cfg["spot"] = self.slot
