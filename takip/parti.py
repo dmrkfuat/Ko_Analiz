@@ -18,6 +18,9 @@ class PartiBolumu(object):
                 return False
             if src in self.items:
                 self.items[dst].update(self.items.pop(src))
+            if src[0] == "p" and dst[0] == "p" and src[1] in self.coins_member:
+                # 4.8: aynı karakterin iki adı: parti coin'i (katıldığından beri) toplanmaz, büyüğü kalır
+                self.coins_member[dst[1]] = max(self.coins_member.get(dst[1], 0), self.coins_member.pop(src[1]))
             self.names.merge(src, dst)
             self.drop_log = collections.deque(((t, dst_disp if w == src_disp else w, l) for t, w, l in self.drop_log),
                                               maxlen=self.drop_log.maxlen)   # 4.1.1: 5000'e düşüp geçmişi kesiyordu
@@ -199,6 +202,8 @@ class PartiBolumu(object):
                         self._party_change(pk)
                         if self._party_seen is not None:
                             self._tl_note(now, self._tl_names(self._party_seen))     # 4.8: ortak drop
+                        if self._alt:
+                            self._apply_alt_map()                                    # 4.8: yan hesaplar
             self.party_hist.append(n)
             self.dbg["board"] = n
             # 4.8: parti tek kişiye ne zaman indi (solo kararı 2 dk sonra verilir; çizelgeye bu an yazılır)

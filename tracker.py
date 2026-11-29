@@ -104,6 +104,9 @@ class Tracker(SatirBolumu, PartiBolumu, SlotBolumu, TurBolumu, PotBolumu, DevamB
             name = (self.cfg.get("main_name") or "").strip()
             self.main_fixed = bool(name)
             self.main_key = self.names.add_main(name, fixed=True) if name else None
+            self._main_cand = None               # 4.8: sol üstte okunan başka karakter (art arda okunma)
+            self._alt = None                     # 4.8: (eski ana ad, yeni ana ad): yan hesap adı dönüşümü
+            self.cfg_dirty = False               # 4.8: karakter / yan hesap ayara yazıldı (arayüz kaydeder)
             self.party_hist = collections.deque(maxlen=8)
             self.ref = int(self.cfg.get("ref_party", 0) or 0)
             self.ref_auto = self.ref == 0
@@ -419,11 +422,14 @@ class Tracker(SatirBolumu, PartiBolumu, SlotBolumu, TurBolumu, PotBolumu, DevamB
                 self.chat_reader.reset()
                 self.party_hist.clear()
 
+    MAIN_SWITCH_READS = 2           # 4.8: sol üstte başka karakter bu kadar okumada (~10 sn arayla) aynıysa geçilir
+
     def read_main_name(self, frame):
-        if self.main_fixed:
-            return
         nm = core.read_hud(frame)
         if not nm:
+            return
+        if self.main_fixed:
+            self._main_check(nm)
             return
         with self.lock:
             first = self.main_key is None
@@ -431,6 +437,95 @@ class Tracker(SatirBolumu, PartiBolumu, SlotBolumu, TurBolumu, PotBolumu, DevamB
             self.version += 1
         if first:
             self.log("bilgi", "Karakter: %s" % self.main_display())
+
+    def _main_check(self, nm):
+        """4.8: ayarda karakter adı yazılı ama sol üstte açıkça başka bir karakter okunuyor (yan hesaba geçildi):
+        art arda okunursa ana karakter o olur. Eskiden ayardaki ad sabit kaldığı için yeni karakterin dropları
+        eski ada benzetilerek yazılıyordu."""
+        cur = self.main_display()
+        if core.same_player(nm, cur):
+            self._main_cand = None
+            return
+        c, n = self._main_cand or (None, 0)
+        n = n + 1 if c and core.same_player(c, nm) else 1
+        self._main_cand = (nm, n)
+        if n >= self.MAIN_SWITCH_READS:
+            self._main_cand = None
+            self.switch_main(nm)
+
+    def switch_main(self, new):
+        """4.8: ana karakter yeni ada geçer: birikmiş veri (coin, droplar) aynı kişide kalır, adı değişir; tabloda
+        ayrı kişi diye okunmuş yeni ad varsa sana katılır; ayardaki 'Karakter adı' güncellenir. Yeni ad eskisinin
+        önüne / arkasına ek almışsa (PressNaughtyThief = Press + NaughtyThief) aynı ek yan hesaplara da uygulanır."""
+        with self.lock:
+            old = self.main_display()
+            if self.main_key is None:
+                self.main_key = self.names.add_main(new, fixed=True)
+            else:
+                other = self.names.find(new)
+                if other and other != self.main_key and other[0] == "p":
+                    self.merge_names(new, old)
+                k = self.main_key[1]
+                self.names.party.add(new, k)
+                self.names.party.fixed[k] = new
+            self.main_fixed = True
+            self.cfg["main_name"] = new
+            self.cfg_dirty = True
+            lo, ln = old.lower(), new.lower()
+            if old != "Karakter" and len(new) - len(old) >= 2 and (ln.endswith(lo) or ln.startswith(lo)):
+                self._alt = (old, new)
+            self.version += 1
+        self.log("bilgi", "Karakter değişti: %s → %s (sol üstten okundu; ayardaki karakter adı güncellendi)"
+                 % (old, new), "notice")
+        self._apply_alt_map()
+
+    def alt_name(self, name):
+        """4.8: yan hesap adı: ana karakterin aldığı ek ('Press' + ad) bu ada da uygulanır; dönüşüm yoksa None."""
+        if not self._alt or not name:
+            return None
+        old, new = self._alt
+        if new.lower().endswith(old.lower()):
+            return new[:len(new) - len(old)] + name
+        return name + new[len(old):]
+
+    def _apply_alt_map(self):
+        """4.8: yan hesaba geçildi: tabloda 'ek + eski ad' olarak görünen karakterin bu takipteki eski adlı kayıtları
+        ona katılır (eski ad tabloda yoksa); 'Diğer hesaplarım' ve ortak loot gruplarına yan hesap adları eklenir."""
+        if not self._alt:
+            return
+        with self.lock:
+            board = {self.names.display(("p", k)) for k in self.party_keys}
+            if not board:
+                return
+            for k in list(self.names.party.spell):
+                d = self.names.display(("p", k))
+                t = self.alt_name(d)
+                if t and t in board and d not in board and ("p", k) != self.main_key:
+                    self.merge_names(d, t)
+            own = core.split_names(self.cfg.get("own_chars", ""))
+            add = []
+            for o in own:
+                t = self.alt_name(o)
+                if t in board and t not in own and t not in add:
+                    add.append(t)
+            if add:
+                self.cfg["own_chars"] = ", ".join(own + add)
+                self.cfg_dirty = True
+            groups, extra_all = [], []
+            for g in core.split_names(self.cfg.get("loot_people", "")):
+                mem = [x.strip() for x in g.split("+") if x.strip()]
+                extra = []
+                for m in mem:
+                    t = self.alt_name(m)
+                    if t in board and t not in mem and t not in extra:
+                        extra.append(t)
+                extra_all += extra
+                groups.append("+".join(mem + extra))
+            if extra_all:
+                self.cfg["loot_people"] = ", ".join(groups)
+                self.cfg_dirty = True
+            if add or extra_all:
+                self.log("bilgi", "Yan hesaplar ayara eklendi: %s" % ", ".join(add + extra_all), "info")
 
     def main_display(self):
         with self.lock:

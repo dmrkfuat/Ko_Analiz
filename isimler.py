@@ -26,6 +26,13 @@ def _clean_name(s):
     return re.sub(r"[^A-Za-z0-9_]", "", s or "")
 
 
+def longer_name(read, known):
+    """4.8: okunan ad bilinen adı içerip ondan en az 3 harf uzunsa başka karakterdir (yan hesap: 'PressDreasen' ≠
+    'Dreasen', 'PressNaughtyThief' ≠ 'NaughtyThief'). OCR bir adın önüne / arkasına koca bir parça eklemez; eskiden
+    %50 benzerlik yettiği için yan hesaplar ayardaki eski adlara bağlanıyordu."""
+    return len(read) - len(known) >= 3 and known in read
+
+
 def same_player(a, b):
     """İki okunan oyuncu adı aynı kişi mi? (OCR: 54adali54 ~ S4adalis4, Degisikherif ~ Degisikhenf)"""
     ka, kb = _nk(a), _nk(b)
@@ -33,6 +40,20 @@ def same_player(a, b):
         return False
     if ka == kb:
         return True
+    if longer_name(ka, kb) or longer_name(kb, ka):
+        return False
+    # 4.8: ortak başlangıç / son atılınca kalan farklı parçalar uzun ve birbirine benzemiyorsa başka karakter
+    # ('PressNaughtyHunter' / 'PressNaughtyThief': 'hunter' / 'thief'; ortak 'Press' eki benzerliği %80'e çıkarıyordu).
+    # OCR'ın yuttuğu / değiştirdiği 1-2 harf ('NaughtyThlef', 'Degisikhenf') bundan etkilenmez.
+    i = 0
+    while i < min(len(ka), len(kb)) and ka[i] == kb[i]:
+        i += 1
+    j = 0
+    while j < min(len(ka), len(kb)) - i and ka[-1 - j] == kb[-1 - j]:
+        j += 1
+    da, db = ka[i:len(ka) - j], kb[i:len(kb) - j]
+    if max(len(da), len(db)) >= 4 and _ratio(da, db) < 0.5:
+        return False
     n = min(len(ka), len(kb))
     if n < 5:                                   # kısa adlarda tek harf bile başka kişi demek
         return False
@@ -74,7 +95,8 @@ class Clusters(object):
             cands = [v for v, _ in self.spell[k].most_common(4)]
             if k in self.fixed:
                 cands.append(self.fixed[k])
-            best = max(_ratio(d, self.keyfn(v)) for v in cands)
+            # 4.8: okunan ad bu kişinin adını içerip çok daha uzunsa (yan hesap) bu kişi değildir
+            best = max(0.0 if longer_name(d, self.keyfn(v)) else _ratio(d, self.keyfn(v)) for v in cands)
             out.append((best, k))
         out.sort(key=lambda x: -x[0])
         return out
@@ -92,13 +114,20 @@ class Clusters(object):
         return c.most_common(1)[0][0] if c else key
 
 
-def match_manual(raw, manual, min_ratio=0.5, margin=0.1):
+def match_manual(raw, manual, min_ratio=0.6, margin=0.1):
     """4.7.1: OCR'lı adı ayarlardaki 'Parti üyeleri'nden en yakınına bağlar ('iSemGG' / 'mGG' / 'Sam6G' -> 'SamGG').
     Yeterince benzemiyorsa ya da iki aday birbirine çok yakınsa None (yeni kişi uydurulmaz)."""
     nm = _ds(_clean_name(raw or ""))
     if len(nm) < 2 or not manual:
         return None
-    sc = sorted(((_ratio(nm, _ds(m)), m) for m in manual), reverse=True)
+    # 4.8: tablodaki ad listedeki bir adı içerip çok daha uzunsa yan hesaptır ('PressDreasen' ne 'Dreasen' ne de
+    # başka bir üye): hiçbirine bağlanmaz. Gevşek eşleşme yalnız boyu yakın adlar arasında (OCR harf yutar / ekler).
+    if any(longer_name(nm, _ds(m)) for m in manual):
+        return None
+    # 4.8: en az %60 benzerlik ve en çok 2 harf boy farkı (eskiden %50: 'PressBoss' -> 'SilentBoss' oluyordu)
+    sc = sorted(((_ratio(nm, _ds(m)), m) for m in manual if abs(len(_ds(m)) - len(nm)) <= 2), reverse=True)
+    if not sc:
+        return None
     b1 = sc[0][0]
     b2 = sc[1][0] if len(sc) > 1 else 0.0
     if b1 >= 0.85 or (b1 >= min_ratio and b1 - b2 >= margin):
@@ -170,9 +199,10 @@ class NameBook(object):
             for sp in spells:
                 if best is not None and best[0] >= 1.0:
                     break
+                need = 0.9 if self._longer_of_known(sp) else 0.85        # 4.8: yan hesap adı
                 for r, k in self.party.scores(sp):
                     if k not in used:
-                        if r >= 0.85 and (best is None or r > best[0]):
+                        if r >= need and (best is None or r > best[0]):
                             best = (r, k)
                         break
             if best:
@@ -199,6 +229,15 @@ class NameBook(object):
             self.party.fixed[key] = nm
         self.trusted.add(key)
         return ("p", key)
+
+    def _longer_of_known(self, nm):
+        """4.8: okunan ad bilinen bir kişinin adını içerip ondan çok daha uzun mu (yan hesap)?"""
+        d = _nk(nm)
+        for k, c in self.party.spell.items():
+            vs = [v for v, _ in c.most_common(4)] + ([self.party.fixed[k]] if k in self.party.fixed else [])
+            if any(longer_name(d, _nk(v)) for v in vs):
+                return True
+        return False
 
     def score(self, raw):
         nm = _clean_name(raw)
@@ -228,6 +267,15 @@ class NameBook(object):
         nm = _clean_name(raw)
         if len(nm) < 3:
             return None
+        if self._longer_of_known(nm):
+            # 4.8: bilinen bir adı içeren çok daha uzun ad (yan hesap): yalnız neredeyse aynı yazımlı kişiye bağlanır
+            sc = self.party.scores(nm, [k for k in self.party.spell if k in self.trusted] if not create else None)
+            if sc and sc[0][0] >= 0.9:
+                return ("p", sc[0][1])
+            if party_only and not create:
+                return None
+            if party_only:
+                return ("p", self.party.add(nm))
         if party_only and not create and self.trusted:
             sc = self.party.scores(nm, [k for k in self.party.spell if k in self.trusted])
             if not sc:

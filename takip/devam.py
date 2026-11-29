@@ -48,6 +48,7 @@ class DevamBolumu(object):
                 "slot_segs": [dict(g) for g in self.slot_segs], "slot": self.slot,
                 "party_timeline": [[t, list(n)] for t, n in self.party_timeline],     # 4.8: ortak drop
                 "loot_marks": [list(m) for m in self.loot_marks],                     # 4.8: ortak loot kararları
+                "alt_map": list(self._alt) if self._alt else None,                    # 4.8: yan hesap dönüşümü
                 "turs": [dict(t) for t in self.turs], "tur_start": self.tur_start,
                 "carried": list(self.carried),
                 "approx_until": self.approx_until,
@@ -101,6 +102,8 @@ class DevamBolumu(object):
             self.slot_segs = [dict(g) for g in st.get("slot_segs") or []]
             self.party_timeline = [(float(t), list(n)) for t, n in st.get("party_timeline") or []]   # 4.8
             self.loot_marks = [(float(m[0]), bool(m[1]), str(m[2]), str(m[3])) for m in st.get("loot_marks") or []]
+            if st.get("alt_map"):
+                self._alt = tuple(st["alt_map"])
             self.slot = st.get("slot")
             if self.slot and self.on("spot_auto"):
                 self.cfg["spot"] = self.slot

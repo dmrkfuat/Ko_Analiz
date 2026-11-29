@@ -138,6 +138,24 @@ KO TAKIP v4.8.0 - kullanim
   saatte net); secim yoksa listelenenlerin toplami. Sagda 'Oturum ayrintisi': rapor acmadan mob, kazanc, pot, altin
   net, kim kac esya aldi, en degerli droplar (kimden), harcanan potlar, olaylar. Donemde 'Bugun' de var. Spot adini
   degistir / Sil secili oturumlarin hepsine uygulanir. Spot karsilastirmasi Analiz'deki Slot karsilastirmasinda.
+- BOLGELERI AYARLA OTOMATIK: 'Bolgeleri Ayarla'ya basinca kutular artik oyun goruntusunden kendiliginden bulunur
+  (2-4 sn): sol ustteki can / mana barlari (karakter adi, can / mana, konum), Party War Board'un mor barlari, parti
+  panelindeki can barlari, sag alttaki mesaj kutusu, sol alttaki Location listesinin renkli noktalari (yakindakiler
+  ve yanindaki sohbet kutusu), envanter izgarasinin bos slotlari (envanter, ustundeki altin ve agirlik) ve ekranin
+  ortasi. Bulunan her kutu programin kendi okuyucusuyla denenir (ad, can, konum, parti kisi sayisi, altin ...).
+  Cizim ekraninda bulunanlar yesil, bulunamayanlar (or. envanter kapali, partide degilsin) turuncu kesik cizgiyle
+  eski kutusunda; ortada her bolgenin ne okudugu yazar. Enter: kaydet. D: adim adim elle duzelt (bulunanlar hazir
+  gelir, Enter ile gec). Esc: iptal. Bulunamayan bolgenin eski kutusu korunur; eskisinden en cok 4 px farkli
+  bulunan kutu degistirilmez. En iyi sonuc icin oyunda envanter ve Party War Board acik, sol altta Location listesi
+  gorunur olsun.
+- YAN HESAPLAR, AD OKUMA DAHA DIKKATLI: partide yan hesaplara gecilince (PressDreasen, PressNaughtyHunter ...)
+  tablodaki ve drop satirlarindaki adlar ayardaki eski adlara (Dreasen, NaughtyHunter) baglaniyordu. Bilinen bir adi
+  icinde tasiyan ve ondan en az 3 harf uzun ad artik baska karakter sayilir; OCR hatalari (Samce -> SamGG, Dreasn ->
+  Dreasen) yine duzelir. Sol ustteki ad art arda iki okumada baska bir karakter cikarsa ana karakter ona gecer ve
+  ayardaki karakter adi guncellenir (Olaylar: 'Karakter degisti: ...'). Yeni ad eskisinin onune ek almissa
+  (Press + NaughtyThief) ayni ek yan hesaplara da uygulanir: bu takipteki eski adli kayitlar tablodaki yan hesaba
+  katilir, 'Diger hesaplarim'a ve 'Ayni kisinin hesaplari' gruplarina yan hesap adlari eklenir
+  (or. Dreas+Dreasen+PressDreas+PressDreasen); ortak loot kisi sayisi dogru kalir.
 - ANALIZ SEKMESI: 'Spotlara gore kazanc / saat' grafigi kalkti (Slot karsilastirmasiyla ayniydi); 'En cok kazandiran
   esyalar' tam genislikte. Yeni 'Gun / hafta' tablosu: gunluk ya da haftalik (pzt-paz) oturum, sure, mob, kazanc,
   pot, net, net / saat (yeniden eskiye). Donemde 'Bugun' de var. Hesaplar analiz.py'de (iki sekme ayni filtreyi
@@ -613,10 +631,10 @@ KURULUM
   (Windows Defender bazen yeni exe'leri ilk acilista sorabilir: "Ek bilgi > Yine de calistir".)
 
 ILK AYAR
-1) Oyun acikken "Bolgeleri Ayarla": 8 kutuyu sirayla ciz
+1) Oyun acikken "Bolgeleri Ayarla": kutular kendiliginden bulunur (envanteri ve Party War Board'u ac).
+   Enter: kaydet. Bulunamayan ya da yanlis kutu icin D: adim adim ciz
    (mesaj kutusu, Party War Board, ekran ortasi, karakter adi, sohbet kutusu, sagdaki parti paneli,
-   envanter izgarasi, envanterdeki altin).
-   Enter / sag tik: o kutuyu degistirmeden gec. Esc: iptal.
+   envanter izgarasi, envanterdeki altin ...). Enter / sag tik: o kutuyu degistirmeden gec. Esc: iptal.
 2) "Test Et": her kutunun ne okudugunu resimli gosterir (parti canlari, Genie satirlari dahil).
 3) Spot adini yaz (or. Military Camp 2) ve Baslat.
 

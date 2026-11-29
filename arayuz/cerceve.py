@@ -341,6 +341,13 @@ class Cerceve(object):
         s_undo = bool(w.tracker._tur_undo and time.time() - w.tracker._tur_undo[2] <= 60)
         if s_undo != self._tur_undo_shown:
             self._show_tur_undo(s_undo)
+        if getattr(w.tracker, "cfg_dirty", False):                 # 4.8: karakter / yan hesaplar ayara yazıldı
+            w.tracker.cfg_dirty = False
+            save_cfg_file(self.cfg)
+            for k in ("main_name", "own_chars", "loot_people"):
+                v = getattr(self, "sv", {}).get(k)
+                if v is not None:
+                    v.set(self.cfg.get(k, ""))
         if getattr(w.tracker, "regions_dirty", False):             # 4.8: mesaj kutusu bölgesi düzeltildi
             w.tracker.regions_dirty = False
             save_cfg_file(self.cfg)

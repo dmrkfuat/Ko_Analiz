@@ -7,6 +7,7 @@ from tkinter import messagebox, ttk
 
 from PIL import Image, ImageTk
 
+import bolge_bul
 import capture
 import core
 import tracker
@@ -511,10 +512,11 @@ class AyarlarSekmesi(object):
 
         cv.create_rectangle(sw // 2 - 470, 10, sw // 2 + 470, 82, fill="#000000", outline="", stipple="gray50")
         title = cv.create_text(sw // 2, 32, fill="yellow", font=("Segoe UI", 16, "bold"), text="")
-        cv.create_text(sw // 2, 64, fill="white", font=("Segoe UI", 11),
-                       text="Fareyle dikdörtgen çiz  •  Enter / sağ tık: mevcut kutuyu koru  •  Esc: iptal (değişiklik kaydedilmez)")
+        sub = cv.create_text(sw // 2, 64, fill="white", font=("Segoe UI", 11), text="")
+        manual_help = "Fareyle dikdörtgen çiz  •  Enter / sağ tık: mevcut kutuyu koru  •  Esc: iptal (değişiklik kaydedilmez)"
         regions = {kk: list(v) for kk, v in self.cfg["regions"].items()}     # iptalde eski ayarlar bozulmasın
-        state = {"i": 0, "rect": None, "x": 0, "y": 0, "cur": None}
+        # 4.8: önce otomatik bulunur ("auto"); 'D' ile adım adım elle düzeltmeye ("manual") geçilir
+        state = {"i": 0, "rect": None, "x": 0, "y": 0, "cur": None, "mode": "auto", "auto": [], "res": None}
 
         def draw_current():
             if state["cur"]:
@@ -526,7 +528,90 @@ class AyarlarSekmesi(object):
 
         def show_step():
             cv.itemconfig(title, text=REGION_STEPS[state["i"]][1])
+            cv.itemconfig(sub, text=manual_help)
             draw_current()
+
+        # ---- 4.8: otomatik bulma
+        def start_auto():
+            cv.itemconfig(title, text="Bölgeler otomatik aranıyor…")
+            cv.itemconfig(sub, text="Oyun görüntüsündeki pencereler bulunup her bölge okunarak doğrulanıyor  •  Esc: iptal")
+            box = {}
+
+            def work():
+                try:
+                    box["res"] = bolge_bul.bul(shot, self.cfg)
+                except Exception as e:                       # bulunamazsa elle çizime düşülür
+                    log_error("bolge_bul", traceback.format_exc())
+                    box["err"] = str(e) or type(e).__name__
+
+            th = threading.Thread(target=work, daemon=True)
+            th.start()
+
+            def poll():
+                if not top.winfo_exists():
+                    return
+                if th.is_alive():
+                    top.after(150, poll)
+                elif box.get("res") is None:
+                    state["mode"] = "manual"
+                    show_step()
+                    cv.itemconfig(sub, text="Otomatik bulma çalışmadı (%s) — elle çiz.  %s" % (box.get("err", "?")[:60], manual_help))
+                else:
+                    show_auto(box["res"])
+            poll()
+
+        def show_auto(res):
+            state["res"] = res
+            names = core.REGION_NAMES
+            found = [kk for kk, r in res.items() if r["bulundu"]]
+            new = bolge_bul.uygula(regions, res)
+            for kk in names:
+                c = new.get(kk)
+                if not core._valid_box(c):
+                    continue
+                ok = kk in found
+                col = "#00ff88" if ok else "#ffb347"
+                p0, p1 = to_cv(c[0], c[1]), to_cv(c[2], c[3])
+                state["auto"].append(cv.create_rectangle(*(p0 + p1), outline=col, width=2, dash=() if ok else (5, 3)))
+                state["auto"].append(cv.create_text(p0[0] + 3, p0[1] - 9, anchor="w", fill=col, font=("Segoe UI", 9, "bold"),
+                                                    text=("✓ " if ok else "eski: ") + names[kk]))
+            lines = []
+            for kk in names:
+                r = res[kk]
+                lines.append(("✓  %s — %s" % (names[kk], r["not"])) if r["bulundu"] else
+                             ("•  %s — bulunamadı: %s · eski kutu korunur" % (names[kk], r["not"])))
+            pw, ph = 900, 26 + 19 * len(lines)
+            x0, y0 = sw // 2 - pw // 2, sh // 2 - ph // 2
+            state["auto"].append(cv.create_rectangle(x0, y0, x0 + pw, y0 + ph, fill="#000000", outline="#444444",
+                                                     stipple="gray75"))
+            for i, ln in enumerate(lines):
+                state["auto"].append(cv.create_text(x0 + 14, y0 + 16 + 19 * i, anchor="w", font=("Segoe UI", 10),
+                                                    fill="#00ff88" if ln.startswith("✓") else "#ffb347", text=ln[:130]))
+            cv.itemconfig(title, text="Otomatik: %d / %d bölge bulundu" % (len(found), len(names)))
+            cv.itemconfig(sub, text="Enter: kaydet  •  D: adım adım elle düzelt (bulunanlar hazır gelir)  •  Esc: iptal")
+
+        def auto_save(_e=None):
+            regions.update(bolge_bul.uygula(regions, state["res"]))
+            n = sum(1 for r in state["res"].values() if r["bulundu"])
+            top.destroy()
+            self.deiconify()
+            changed = self._calibrate_save(regions, space)
+            self.add_event("Bölgeler otomatik ayarlandı: %d / %d bulundu, %d bölge değişti"
+                           % (n, len(core.REGION_NAMES), len(changed)), "info")
+            if messagebox.askyesno("KO Takip", "Bölgeler otomatik ayarlandı ve kaydedildi (%d / %d bulundu).\n\n"
+                                   "Şimdi 'Test Et' ile kontrol edeyim mi?" % (n, len(core.REGION_NAMES))):
+                self.run_test()
+
+        def to_manual(_e=None):
+            if state["mode"] != "auto" or state["res"] is None:
+                return
+            regions.update(bolge_bul.uygula(regions, state["res"]))
+            for it in state["auto"]:
+                cv.delete(it)
+            state["auto"] = []
+            state["mode"] = "manual"
+            state["i"] = 0
+            show_step()
 
         def finish():
             top.destroy()
@@ -543,6 +628,8 @@ class AyarlarSekmesi(object):
                 show_step()
 
         def down(e):
+            if state["mode"] != "manual":
+                return
             state["x"], state["y"] = e.x, e.y
             state["rect"] = cv.create_rectangle(e.x, e.y, e.x, e.y, outline="#00ff88", width=2)
 
@@ -569,6 +656,10 @@ class AyarlarSekmesi(object):
             next_step()
 
         def keep(_e=None):
+            if state["mode"] == "auto":
+                if state["res"] is not None and _e is not None and getattr(_e, "keysym", "") == "Return":
+                    auto_save()
+                return
             next_step()
 
         def esc(_e):
@@ -582,6 +673,8 @@ class AyarlarSekmesi(object):
         cv.bind("<Button-3>", keep)
         top.bind("<Return>", keep)
         top.bind("<Escape>", esc)
+        top.bind("<KeyPress-d>", to_manual)
+        top.bind("<KeyPress-D>", to_manual)
         top.protocol("WM_DELETE_WINDOW", lambda: esc(None))           # alt+f4 de iptal sayılır
         top.focus_force()
-        show_step()
+        start_auto()
