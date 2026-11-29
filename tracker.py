@@ -208,6 +208,8 @@ class Tracker(SatirBolumu, PartiBolumu, SlotBolumu, TurBolumu, PotBolumu, DevamB
             # 4.8: parti zaman çizelgesi [(zaman, [partideki karakterler, sen dahil])]: ortak drop o an partide
             # olanlara pay edilir (ortak_drop). Onaylı değişiklikte, solo kararında ve partiye dönünce yazılır.
             self.party_timeline = []
+            # 4.8: ortak loot kararları [(zaman, açık mı, slot bölümü anahtarı, slot adı)]: ana ekrandaki soru / aç-kapat
+            self.loot_marks = []
             self._ortak_c = (None, None)         # 4.8: ortak drop hesabı önbelleği (anahtar, sonuç)
             # 4.6: pot masrafı — harcanan pot adedi (alım sayılmaz) ve zamanı (slot bazlı masraf için)
             self.pots_used = collections.Counter()

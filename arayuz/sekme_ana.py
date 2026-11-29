@@ -42,6 +42,7 @@ class AnaEkranSekmesi(object):
             w = (ui.ListCard if attr == "chip_pot" else ui.StatCard)(grid, title, acc)
             w.grid(row=r, column=col, rowspan=rs, sticky="nsew", padx=(0 if col == 0 else 6, 0), pady=(0 if r == 0 else 6, 0))
             setattr(self, attr, w)
+        self._build_loot(grid, len(self.HOME_CARDS))
         ev = ui.Card(body, "Canlı olaylar", subtitle="en yeni üstte · çift tık: ekran görüntüsü", accent=AMBER, pad=10)
         ev.grid(row=0, column=1, sticky="nsew")
         eb = tk.Frame(ev.body, bg=PANEL)
@@ -206,9 +207,101 @@ class AnaEkranSekmesi(object):
             self._retext_nodes()
         self._mini_render(s)                                # 4.8
         self._render_valuable(s)                            # 4.8: değerli eşyalar · canlı
+        self._render_loot(s)                                # 4.8: ortak loot sorusu / durumu
         if self.tray and self.worker and self.started_at:
             self.tray.set_title("KO Takip — %s · %s" % (core._hms(s.get("active_sec", 0)),
                                                          "duraklatıldı" if s.get("paused") else (", ".join(s["active"]) or "sorun yok")))
+
+    # ------------------------------------------------- 4.8: ortak loot kartı (soru / aç-kapat)
+    def _build_loot(self, grid, row):
+        """Kartların altında, iki sütun boyunca: partideyken 'ortak loot mu?' sorusu, açıkken kişiler ve payın."""
+        lc = tk.Frame(grid, bg=PANEL)
+        lc.grid(row=row, column=0, columnspan=2, sticky="nsew", pady=(6, 0))
+        self.loot_stripe = tk.Frame(lc, bg=ui.mix(GOLD, PANEL, 0.55), width=3)
+        self.loot_stripe.pack(side="left", fill="y")
+        inner = tk.Frame(lc, bg=PANEL)
+        inner.pack(side="left", fill="both", expand=True, padx=(9, 7), pady=5)
+        top = tk.Frame(inner, bg=PANEL)
+        top.pack(fill="x")
+        tk.Label(top, text=ui.upper("Ortak loot"), bg=PANEL, fg=ui.mix(GOLD, MUTED, 0.35),
+                 font=ui.font(8, "bold")).pack(side="left")
+        bar = tk.Frame(top, bg=PANEL)
+        bar.pack(side="right")
+        self.btn_loot_yes = ui.Btn(bar, "Evet, ortak", lambda: self._loot_set(True, True), kind="green")
+        self.btn_loot_no = ui.Btn(bar, "Hayır", lambda: self._loot_set(False, True))
+        self.btn_loot_tog = ui.Btn(bar, "Kapat", self._loot_toggle)
+        self.lbl_loot = tk.Label(inner, text="—", bg=PANEL, fg=MUTED, font=ui.font(11, "bold"), anchor="w",
+                                 justify="left")
+        self.lbl_loot.pack(fill="x")
+        self.lbl_loot_sub = tk.Label(inner, text="", bg=PANEL, fg=MUTED, font=ui.font(9), anchor="w", justify="left")
+        self.lbl_loot_sub.pack(fill="x")
+        inner.bind("<Configure>", lambda e: self.lbl_loot_sub.config(wraplength=max(160, e.width - 4)))
+        self._loot_view = None
+        self._loot_asked = None
+
+    def _loot_set(self, on, whole):
+        w = self.worker
+        if w:
+            w.tracker.set_loot(on, whole=whole)
+            self.last_version = -1
+
+    def _loot_toggle(self):
+        w = self.worker
+        if w:
+            self._loot_set(not w.tracker.loot_on_at(time.time()), False)
+
+    def _render_loot(self, s):
+        lo = s.get("loot") or {}
+        o = s.get("ortak") or {}
+        sen = lo.get("sen")
+        kis = lo.get("kisiler") or []
+        names = ", ".join("%s (sen)" % k if k == sen else k for k in kis)
+        where = (" · " + lo["slot"]) if lo.get("slot") else ""
+        ozet = ""
+        if o.get("n"):                                      # bu takipte pay edilenler (kapatılsa da görünür)
+            me = (o.get("kisiler") or {}).get(sen) or {}
+            net = me.get("net", 0)
+            ozet = "  ·  ortak drop %d · payın %s%s" % (
+                o["n"], core.fmt_coin(me.get("pay", 0)),
+                " · alacak %s" % core.fmt_coin(net) if net > 0 else (" · borç %s" % core.fmt_coin(-net) if net < 0 else ""))
+        btns = []
+        if not self.worker:
+            text, sub, col = "Takip yok", "takip sürerken partideysen ana ekranda sorulur", MUTED
+        elif lo.get("ask"):
+            text = "🤝 Partide ortak loot mu kasıyorsunuz?%s" % where
+            sub = ("Evet dersen bu slotta düşen değerli eşyalar o an partideki kişilere eşit pay edilir (slotun "
+                   "başından beri düşenler dahil) · partide %d kişi: %s" % (len(kis), names))
+            col, btns = GOLD, [self.btn_loot_yes, self.btn_loot_no]
+            if self._loot_asked != (lo.get("slot"), lo.get("since")):        # yeni soru: canlı olaylara bir kez
+                self._loot_asked = (lo.get("slot"), lo.get("since"))
+                self.add_event("🤝 Ortak loot mu kasıyorsunuz?%s — ana ekrandan cevapla (Telegram: /ortak evet · "
+                               "/ortak hayır)" % where, "valuable")
+        elif lo.get("on"):
+            text = "AÇIK · %d kişiye eşit pay%s" % (len(kis), where)
+            sub = names + ozet
+            col, btns = GREEN, [self.btn_loot_tog]
+            self.btn_loot_tog.config(text="Kapat")
+        elif lo.get("karar"):
+            text, sub, col = "KAPALI · herkes kendi aldığını alır%s" % where, names + ozet, MUTED
+            if lo.get("party"):
+                btns = [self.btn_loot_tog]
+                self.btn_loot_tog.config(text="Aç")
+        elif lo.get("party"):
+            text, sub, col = "Karar yok%s" % where, names, MUTED
+            btns = [self.btn_loot_tog]
+            self.btn_loot_tog.config(text="Aç")
+        else:
+            text, sub, col = "Parti yok", "partideyken yeni slotta sorulur", MUTED
+        self.lbl_loot.config(text=text, fg=col if col != MUTED else FG)
+        self.lbl_loot_sub.config(text=sub)
+        self.loot_stripe.config(bg=col if col != MUTED else ui.mix(GOLD, PANEL, 0.55))
+        view = tuple(id(b) for b in btns)
+        if view != self._loot_view:                         # düğmeler yalnız durum değişince yeniden dizilir
+            self._loot_view = view
+            for b in (self.btn_loot_yes, self.btn_loot_no, self.btn_loot_tog):
+                b.pack_forget()
+            for b in btns:
+                b.pack(side="left", padx=(6, 0))
 
     def _refill_live(self, tr):
         """4.8: takibe devamda ana ekrandaki canlı olay akışını geri yüklenen takipten doldurur (drop'lar, coin

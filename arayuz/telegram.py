@@ -197,12 +197,24 @@ class TelegramBolumu(object):
         if cmd in ("/ortak", "/pay", "/hesap"):                           # 4.8: ortak loot
             if not w:
                 return "Takip çalışmıyor."
-            if not (self.cfg.get("loot_slots") or "").strip():
-                return "Ortak loot kapalı: Ayarlar > Karakter ve parti > 'Ortak loot slotları'na slot adlarını yaz."
-            o = w.tracker.snapshot().get("ortak")
-            if not o:
-                return "🤝 Bu oturumda ortak kasılan slotta pay edilecek değerli drop yok."
-            return "🤝 " + "\n".join(x[3:] if x.startswith("   ") else x for x in o["lines"])
+            a = arg.strip().lower()
+            if a in ("evet", "e", "aç", "ac", "açık", "acik", "on"):
+                w.tracker.set_loot(True, whole=True)                  # kilit altında; ekran bir sonraki yenilemede
+                return ("🤝 Ortak loot AÇIK (bu slotun başından beri): değerli droplar o an partideki kişilere eşit "
+                        "pay edilir. Kapatmak için /ortak hayır")
+            if a in ("hayır", "hayir", "h", "kapat", "kapalı", "kapali", "off"):
+                w.tracker.set_loot(False, whole=True)
+                return "Ortak loot KAPALI: herkes kendi aldığını alır. Açmak için /ortak evet"
+            s = w.tracker.snapshot()
+            o, lo = s.get("ortak"), s.get("loot") or {}
+            if o:
+                return "🤝 " + "\n".join(x[3:] if x.startswith("   ") else x for x in o["lines"])
+            if lo.get("ask"):
+                return "🤝 Partide ortak loot mu kasıyorsunuz?%s — /ortak evet · /ortak hayır" % (
+                    " (%s)" % lo["slot"] if lo.get("slot") else "")
+            if lo.get("on"):
+                return "🤝 Ortak loot açık; henüz pay edilecek değerli drop yok."
+            return "Ortak loot kapalı. Açmak için /ortak evet"
         if cmd in ("/tur", "/yenitur"):                                  # 4.7
             if not w:
                 return "Takip çalışmıyor."

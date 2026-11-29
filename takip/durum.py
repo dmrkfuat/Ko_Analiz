@@ -72,6 +72,7 @@ class DurumBolumu(object):
                 "value": value, "value_total": sum(value.values()) + unnamed * self.coins_shared,
                 "value_me": value.get(main, 0) + d_me,
                 "ortak": self._ortak_out(ort, main),                  # 4.8: ortak drop payları / hesaplaşma
+                "loot": self._loot_out(main),                          # 4.8: ana ekrandaki soru / aç-kapat
                 "coins_shared": self.coins_shared, "party_members": members, "party_size": size,
                 "coins_party": self.coins + sum(mcoin.values()) + self.coins_shared * unnamed,
                 "coins_member": dict(mcoin),                           # 4.8: üye başına (katıldığından beri)
@@ -135,22 +136,31 @@ class DurumBolumu(object):
         None. Drop, parti çizelgesi, slot, fiyat, Değerli işaretleri ya da ayar değişmedikçe yeniden hesaplanmaz.
         Kilit altında çağrılır."""
         cfg = self.cfg
-        if not (cfg.get("loot_slots") or "").strip():
+        # 4.8: ana ekrandaki soruya 'evet' denmediyse ve ayarda sormadan ortak slot yoksa hesap yok
+        if not (cfg.get("loot_slots") or "").strip() and not any(m[1] for m in self.loot_marks):
             return None
         db = self.itemdb
         val = frozenset(n for n, v in db.items.items() if v.get("valuable") and not v.get("noearn"))
         key = (len(self.drop_log), self.drop_log[-1][0] if self.drop_log else 0, tuple(map(tuple, (
             (t, tuple(n)) for t, n in self.party_timeline))), len(self.slot_segs), main, cfg.get("spot", ""),
             cfg.get("loot_slots"), cfg.get("loot_people"), cfg.get("loot_scope"), cfg.get("party_members"),
-            cfg.get("own_chars"), hash(frozenset(prices.items())), val)
+            cfg.get("own_chars"), hash(frozenset(prices.items())), val, tuple(self.loot_marks))
         if self._ortak_c[0] == key:
             return self._ortak_c[1]
         k = ortak_drop.kural_from_cfg(dict(cfg, main_name=main))
         r = ortak_drop.pay_et(list(self.drop_log), k, prices.get, val.__contains__, self.party_timeline,
-                              self.slot_segs, cfg.get("spot", ""))
+                              self.slot_segs, cfg.get("spot", ""), aktif=lambda t, _sl: bool(self.loot_on_at(t)))
         r["fark"] = ortak_drop.farklar(r["ortak"], r["sen"], main)
         self._ortak_c = (key, r)
         return r
+
+    def _loot_out(self, main):
+        """Ana ekran ortak loot kartı: durum, soru, o an partideki KİŞİLER (aynı kişinin hesapları tek)."""
+        st = self.loot_state()
+        k = ortak_drop.kural_from_cfg(dict(self.cfg, main_name=main))
+        st["kisiler"] = ortak_drop.kisiler(k, st["chars"])
+        st["sen"] = k.main_person
+        return st
 
     @staticmethod
     def _ortak_since(ort, t0, main):

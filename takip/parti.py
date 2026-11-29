@@ -46,7 +46,7 @@ class PartiBolumu(object):
 
     def _tl_names(self, keys):
         """4.8: çizelge için partideki karakter adları (sen dahil)."""
-        return [self.main_display()] + [self.names.display(("p", k)) for k in keys]
+        return [self.main_display()] + sorted((self.names.display(("p", k)) for k in keys), key=str.casefold)
 
     def _tl_note(self, t, names):
         """4.8: parti zaman çizelgesine yeni küme (son kayıttan farklıysa; zaman geriye gitmez)."""
@@ -56,6 +56,71 @@ class PartiBolumu(object):
         if tl:
             t = max(t, tl[-1][0])
         tl.append((t, list(names)))
+
+    # ------------------------------------------------- 4.8: ortak loot modu (ana ekrandaki soru / aç-kapat)
+    def _loot_seg_at(self, t):
+        """t anındaki slot bölümü: (anahtar, başlangıç, ad). Slot algılanmıyorsa takip başı + spot."""
+        g = None
+        for x in self.slot_segs:
+            if x.get("start", 0) <= t:
+                g = x
+            else:
+                break
+        if g is None:
+            sp = self.cfg.get("spot", "") or ""
+            st = float(self.started or 0)
+            return "%s@%d" % (sp, int(st)), st, sp
+        st = float(g.get("start", 0))
+        return "%s@%d" % (g.get("name") or "", int(st)), st, g.get("name") or ""
+
+    def loot_auto(self, slot):
+        """Ayardaki 'ortak loot slotları': sormadan ortak ('*' = hepsi)."""
+        raw = (self.cfg.get("loot_slots") or "").strip()
+        if raw == "*":
+            return True
+        return bool(slot) and slot.strip().lower() in {x.strip().lower() for x in raw.split(",") if x.strip()}
+
+    def loot_on_at(self, t):
+        """O an ortak loot açık mı (True / False) ya da karar yok (None): o slot bölümündeki son karar; yoksa bu
+        takipte aynı slot için verilen son cevap (slota geri dönülünce yeniden sorulmaz); yoksa ayardaki slotlar."""
+        key, _st, name = self._loot_seg_at(t)
+        v = None
+        for t0, on, k, _n in self.loot_marks:
+            if k == key and t0 <= t:
+                v = on
+        if v is None:
+            for t0, on, _k, n in self.loot_marks:
+                if name and n == name and t0 <= t:
+                    v = on
+        if v is None and self.loot_auto(name):
+            v = True
+        return v
+
+    def set_loot(self, on, whole=True, now=None):
+        """Ortak loot kararı (ana ekrandaki soru, aç / kapat, Telegram /ortak). whole: bu slot bölümünün başından
+        (soruya cevap: o ana kadar düşenler de), değilse şu andan. Aynı bölümde bu andan sonraki eski kararlar silinir."""
+        now = now or time.time()
+        with self.lock:
+            key, st, name = self._loot_seg_at(now)
+            t0 = st if whole else now
+            self.loot_marks = [m for m in self.loot_marks if not (m[2] == key and m[0] >= t0)]
+            self.loot_marks.append((t0, bool(on), key, name))
+            self.loot_marks.sort(key=lambda m: m[0])
+            self.version += 1
+            self.log("parti", "Ortak loot %s%s" % ("AÇIK: değerli droplar partideki kişilere pay edilir" if on
+                                                   else "KAPALI: herkes kendi aldığını alır",
+                                                   " · " + name if name else ""), "info")
+
+    def loot_state(self, now=None):
+        """Ana ekran için: {'on', 'karar', 'slot', 'since', 'ask', 'party', 'chars'}. ask: partideyken bu slot
+        için karar yok (ve 'Ortak loot sorusu' açık): ana ekranda soru."""
+        now = now or time.time()
+        _key, st, name = self._loot_seg_at(now)
+        on = self.loot_on_at(now)
+        chars = list(self.party_timeline[-1][1]) if self.party_timeline else []
+        party = self.party_known() and len(chars) >= 2
+        return {"on": bool(on), "karar": on is not None, "slot": name, "since": st, "party": party, "chars": chars,
+                "ask": bool(on is None and party and self.cfg.get("loot_ask", True))}
 
     def _party_names(self, main):
         """4.8: partideki oyuncular (sen hariç): Party War Board'dan okunanlar, yoksa 'Parti üyeleri' ayarı."""

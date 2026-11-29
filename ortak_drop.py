@@ -3,16 +3,17 @@
 
 Oyunda eşyayı kim alırsa onun envanterine girer; ortak kasılan slotta ise o eşya partideki herkesindir. Bu modül
 takibin drop kaydından (zaman, alan karakter, eşya) her ortak drop için:
-  * o an partide olan KİŞİLERİ bulur (bir kişinin birden çok hesabı tek kişidir: 'Ali+Ali2'),
+  * o an partide olan KİŞİLERİ bulur: parti tablosunun zaman çizelgesinden otomatik (katılan / ayrılan değişir);
+    bir kişinin birden çok hesabı tek kişidir ('Ali+Ali2'), listede olmayan karakter kendi başına bir kişidir,
   * eşyanın bugünkü değerini kişi sayısına böler,
   * kişi başına 'payı' ve 'elinde tuttuğu' ortak eşyaların değerini toplar,
   * en az aktarımla kim kime ne kadar coin vermeli (hesaplaşma) çıkarır.
 
 Arayüzden ve takipçiden bağımsızdır: girdiler düz veri, çıktı sözlük + rapor satırları. Takipçi (takip/durum.py)
-her anlık görüntüde çağırır; ayarlar (Ayarlar > Parti):
-  loot_slots   'Dark Knight, Uruk Tron'  ortak kasılan slot / spot adları ('*' = hepsi, boş = kapalı)
-  loot_people  'Ali+Ali2, Veli+Veli2, Can'  kişiler ve hesapları (boşsa: parti üyeleri tek tek, sen + diğer
-               hesapların tek kişi)
+her anlık görüntüde çağırır. Hangi anda ortak kasıldığına takipçi karar verir (ana ekrandaki soru, aç / kapat,
+ayardaki slotlar). Ayarlar (Ayarlar > Karakter ve parti):
+  loot_slots   'Dark Knight, Uruk Tron'  bu slotlarda sormadan ortak ('*' = hepsi)
+  loot_people  'Ali+Ali2, Veli+Veli2'    aynı kişinin hesapları (isteğe bağlı; sen + diğer hesapların her zaman tek)
   loot_scope   'degerli' (Değerli işaretliler; varsayılan) | 'hepsi' (fiyatı olan her eşya)
 """
 import collections
@@ -31,22 +32,29 @@ def _split(text):
     return [x.strip() for x in re.split(r"[,;\n]", text or "") if x.strip()]
 
 
+def _similar(a, b):
+    return difflib.SequenceMatcher(None, a, b).ratio()
+
+
 # ------------------------------------------------------------------ kural (ayarlardan)
 class Kural(object):
-    """Kimin hangi kişi olduğu, hangi slotlarda ortak kasıldığı, neyin pay edildiği."""
+    """Kimin hangi kişi olduğu, hangi slotlarda sormadan ortak kasıldığı, neyin pay edildiği. 4.8: listede olmayan
+    karakter (partiye sonradan katılan biri) kendi başına bir kişidir (auto)."""
 
-    def __init__(self, people, slots, scope="degerli", main=None):
+    def __init__(self, people, slots, scope="degerli", main=None, auto=True):
         self.people = people                    # [(kişi adı, [hesap adları])]; ilk kişi sen (main verildiyse)
         self.slots = slots                      # None = her slot; set(küçük harfli adlar)
         self.scope = scope
+        self.auto = auto
         self.main_person = people[0][0] if main and people else None
         self._char = {}
         for person, chars in people:
             for c in chars:
                 self._char[_key(c)] = person
 
-    def person_of(self, name, thr=0.85):
-        """Karakter adı -> kişi (OCR farkına karşı benzerlikle). Listede yoksa None (pay edilmez)."""
+    def person_of(self, name, present=None, thr=0.85):
+        """Karakter adı -> kişi. Önce listedeki hesaplar (OCR farkına karşı benzerlikle); yoksa (auto) o an partide
+        okunan adlardan benzeri, o da yoksa adın kendisi. Boş adda ya da auto kapalıyken listede yoksa None."""
         k = _key(name)
         if not k:
             return None
@@ -54,10 +62,17 @@ class Kural(object):
             return self._char[k]
         best, br = None, 0.0
         for ck, person in self._char.items():
-            r = difflib.SequenceMatcher(None, k, ck).ratio()
+            r = _similar(k, ck)
             if r > br:
                 best, br = person, r
-        return best if br >= thr else None
+        if br >= thr:
+            return best
+        if not self.auto:
+            return None
+        for c in present or []:                 # parti tablosundaki yazımı (drop satırında kesik / bozuk okunmuşsa)
+            if _key(c) == k or _similar(k, _key(c)) >= thr:
+                return self.person_of(c, None) if _key(c) in self._char else c.strip()
+        return name.strip()
 
     def slot_shared(self, slot):
         if self.slots is None:
@@ -66,13 +81,12 @@ class Kural(object):
 
 
 def kural_from_cfg(cfg):
-    """Ayarlardan kural. loot_people boşsa parti üyeleri tek tek kişi sayılır; sen ve 'diğer hesaplarım' tek kişi."""
+    """Ayarlardan kural. Sen ve 'diğer hesaplarım' tek kişi; loot_people'daki gruplar (aynı kişinin hesapları) tek
+    kişi; diğer herkes partide görüldükçe kendi başına kişi. loot_slots: sormadan ortak sayılan slotlar."""
     main = (cfg.get("main_name") or "").strip()
     own = _split(cfg.get("own_chars", ""))
     people, seen = [], set()
     groups = [[c.strip() for c in g.split("+") if c.strip()] for g in _split(cfg.get("loot_people", ""))]
-    if not groups:
-        groups = [[m] for m in _split(cfg.get("party_members", ""))]
     me = [main] + own if main else list(own)
     if me:
         mine = [c for c in me if c]
@@ -89,6 +103,17 @@ def kural_from_cfg(cfg):
     raw = (cfg.get("loot_slots") or "").strip()
     slots = None if raw == "*" else {s.lower() for s in _split(raw)}
     return Kural(people, slots, cfg.get("loot_scope") or "degerli", main=bool(me))
+
+
+def kisiler(kural, chars):
+    """Partideki karakterlerden kişiler (sen önce, sonra tablodaki sırayla): ['NaughtyThief', 'Dreas', ...]."""
+    out = []
+    for c in sorted(chars or [], key=str.casefold):
+        p = kural.person_of(c, chars)
+        if p and p not in out:
+            out.append(p)
+    order = [p for p, _c in kural.people]
+    return sorted(out, key=lambda p: (order.index(p) if p in order else len(order), p.casefold()))
 
 
 # ------------------------------------------------------------------ zaman çizelgeleri
@@ -173,14 +198,15 @@ def farklar(recs, main_person, main_disp):
     return out
 
 
-def pay_et(drops, kural, price_fn, is_valuable, timeline=None, slot_segs=None, spot=""):
+def pay_et(drops, kural, price_fn, is_valuable, timeline=None, slot_segs=None, spot="", aktif=None):
     """drops: [(zaman, alan karakter, eşya)]. price_fn(eşya) -> bugünkü birim değer (yoksa 0 / None).
-    is_valuable(eşya) -> Değerli işaretli mi. timeline: parti üyelerinin zaman çizelgesi (sen dahil karakterler);
-    boşsa listedeki herkes partide sayılır. Drop anındaki slot (slot bilgisi yoksa spot) 'ortak loot
-    slotları'ndaysa ortak.
+    is_valuable(eşya) -> Değerli işaretli mi. timeline: parti tablosunun zaman çizelgesi (sen dahil karakterler);
+    o an partide olanlar otomatik kişi olur. aktif(t, slot) -> o an ortak loot açık mı (takipçi: ana ekrandaki
+    soru / aç-kapat / ayardaki slotlar); verilmezse 'ortak loot slotları'.
     Dönüş: {'ortak', 'ortak_degil', 'fiyatsiz', 'kisiler', 'aktarim', 'sen'}"""
     ortak, degil, fiyatsiz = [], [], []
     order = [p for p, _c in kural.people]
+    aktif = aktif or (lambda _t, sl: kural.slot_shared(sl))
     for t, who, label in sorted(drops, key=lambda d: d[0]):
         if kural.scope != "hepsi" and not is_valuable(label):
             continue
@@ -188,25 +214,28 @@ def pay_et(drops, kural, price_fn, is_valuable, timeline=None, slot_segs=None, s
         if kural.scope == "hepsi" and v <= 0:
             continue
         slot = slot_at(slot_segs, t, spot)
-        holder = kural.person_of(who)
+        chars = present_at(timeline, t)
+        holder = kural.person_of(who, chars)
         rec = {"t": t, "slot": slot, "kim": who, "kisi": holder, "esya": label, "deger": v}
-        if not kural.slot_shared(slot):                          # o an slot bilgisi yoksa spot adı (slot_at)
-            degil.append(dict(rec, neden="slot ortak değil"))
+        if not aktif(t, slot):
+            degil.append(dict(rec, neden="ortak loot kapalı"))
             continue
         if holder is None:
             degil.append(dict(rec, neden="alan kişi listede yok"))
             continue
-        chars = present_at(timeline, t)
         if chars is None:
-            persons = list(order)                                # çizelge yok: listedeki herkes
+            persons = list(order)                                # çizelge yok: ayardaki kişiler
         else:
             persons = []
-            for c in chars:
-                p = kural.person_of(c)
+            for c in sorted(chars, key=str.casefold):
+                p = kural.person_of(c, chars)
                 if p is not None and p not in persons:
                     persons.append(p)
         if holder not in persons:
             persons.append(holder)
+        for p in sorted(persons, key=str.casefold):
+            if p not in order:
+                order.append(p)                                  # partide görülen yeni kişi (otomatik, alfabetik)
         persons.sort(key=order.index)
         if len(persons) < 2:
             degil.append(dict(rec, neden="o an partide başka kişi yok"))
@@ -215,8 +244,8 @@ def pay_et(drops, kural, price_fn, is_valuable, timeline=None, slot_segs=None, s
             fiyatsiz.append(dict(rec, paylasan=persons))
             continue
         ortak.append(dict(rec, paylasan=persons, pay=v // len(persons)))
-    kisiler, aktarim = hesap(ortak, order)
-    return {"ortak": ortak, "ortak_degil": degil, "fiyatsiz": fiyatsiz, "kisiler": kisiler, "aktarim": aktarim,
+    kisiler_, aktarim = hesap(ortak, order)
+    return {"ortak": ortak, "ortak_degil": degil, "fiyatsiz": fiyatsiz, "kisiler": kisiler_, "aktarim": aktarim,
             "sen": kural.main_person}
 
 

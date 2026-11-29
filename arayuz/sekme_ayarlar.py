@@ -85,13 +85,16 @@ class AyarlarSekmesi(object):
             "partideki kendi diğer karakterlerin, virgülle (ör. NaughtyHunter) · saatlik Telegram özetinde onların "
             "coin / drop / tahmini kazancı da yazılır ve hesaplarının toplamı verilir (altın ve pot yalnız bu "
             "bilgisayardaki karakterden okunur)")
-        # 4.8: ortak loot — ortak kasılan slotlarda değerli drop partideki kişilere eşit pay edilir
+        # 4.8: ortak loot — değerli drop o an partideki kişilere eşit pay edilir (ana ekrandaki soru)
+        switch(s, "loot_ask", "Ortak loot sorusu",
+               "partideyken yeni bir slotta (ya da takip başında) ana ekranda 'ortak loot mu kasıyorsunuz?' diye "
+               "sorar; evet derse o slotta düşen değerli eşya o an partideki kişilere eşit pay edilir (kişiler parti "
+               "tablosundan otomatik, katılan / ayrılan değiştikçe), raporda hesaplaşma · ana ekrandan aç / kapat")
         row(s, "Ortak loot slotları", lambda p: self._entry(p, strv("loot_slots"), 26),
-            "bu slotlarda (ya da spotlarda) düşen değerli eşya partideki kişilere eşit pay edilir; virgülle ayır, "
-            "* = hepsi, boş = kapalı · raporda 'Ortak değerli droplar' ve hesaplaşma, kazancın payınla hesaplanır")
-        row(s, "Ortak loot kişileri", lambda p: self._entry(p, strv("loot_people"), 26),
-            "kişiler virgülle, aynı kişinin hesapları + ile (ör. Ali+Ali2, Veli+Veli2, Can) · boş = Parti üyeleri "
-            "tek tek; sen ve Diğer hesaplarım her zaman tek kişi")
+            "bu slotlarda sormadan ortak sayılır; virgülle ayır, * = hepsi · boş = yalnız soruya göre")
+        row(s, "Aynı kişinin hesapları", lambda p: self._entry(p, strv("loot_people"), 26),
+            "isteğe bağlı: bir oyuncunun partideki birden çok karakteri + ile, kişiler virgülle (ör. Ali+Ali2, "
+            "Veli+Veli2) · tek pay alırlar · sen ve Diğer hesaplarım her zaman tek kişi · diğerleri otomatik")
         self.sv["loot_scope"] = tk.StringVar(value=c.get("loot_scope", "degerli"))
         row(s, "Pay edilen", lambda p: ui.Segmented(p, self.sv["loot_scope"],
                                                     [("degerli", "Değerli işaretliler", "#2f6fed"),

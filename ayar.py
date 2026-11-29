@@ -57,9 +57,10 @@ DEFAULT_CONFIG = {
     "hp_enabled": False,           # 4.8: parti can barları okunmaz (Parti sekmesi kaldırıldı)
     "gold_enabled": True, "party_members": "",
     "own_chars": "",               # 4.8: diğer hesaplarım (virgülle): saatlik Telegram özetinde onların kazancı da yazılır
-    # 4.8: ortak loot — bu slotlarda değerli drop partideki kişilere eşit pay edilir (ortak_drop)
-    "loot_slots": "",              # slot / spot adları virgülle ('*' = hepsi, boş = kapalı)
-    "loot_people": "",             # kişiler, aynı kişinin hesapları + ile: 'Ali+Ali2, Veli+Veli2, Can'
+    # 4.8: ortak loot — değerli drop o an partideki kişilere eşit pay edilir (ortak_drop)
+    "loot_ask": True,              # partideyken yeni slotta ana ekranda 'ortak loot mu?' diye sor
+    "loot_slots": "",              # bu slotlarda sormadan ortak ('*' = hepsi)
+    "loot_people": "",             # aynı kişinin hesapları + ile: 'Ali+Ali2, Veli+Veli2' (partidekiler otomatik)
     "loot_scope": "degerli",       # 'degerli' (Değerli işaretliler) | 'hepsi' (fiyatı olan her eşya)
     "inv_enabled": True, "inv_free": 0, "inv_cols": 7, "inv_rows": 4, "inv_msg": False,
     "inv_keywords": "inventory is full|inventory full|not enough space|cannot carry|can't carry|bag is full",
