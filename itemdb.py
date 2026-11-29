@@ -183,16 +183,28 @@ class History(object):
 
     def __init__(self, path):
         self.path = path
-        self.sessions = []
+        self.sessions = self._read()
+        self._deleted = set()            # 4.8: bu pencerede silinen kayıtlar (diskten geri gelmesin)
+
+    def _read(self):
         try:
-            with open(path, encoding="utf-8") as f:
+            with open(self.path, encoding="utf-8") as f:
                 data = json.load(f)
             if isinstance(data, list):
-                self.sessions = [s for s in data if isinstance(s, dict) and s.get("id")]
+                return [s for s in data if isinstance(s, dict) and s.get("id")]
         except (OSError, ValueError):
             pass
+        return []
 
     def save(self):
+        """4.8: dosyadaki kayıtlarla birleştirerek yazar. Aynı anda açık başka bir KO Takip penceresi (ya da
+        güncellemede kapanmamış eski sürüm) bu arada oturum eklediyse o kayıt silinmez; bu pencerenin eklediği /
+        değiştirdiği kayıt önceliklidir, bu pencerede silinen geri gelmez. 29.11'de ikinci pencerenin yazdığı 9 saatlik
+        oturum, ilk pencere kendi listesini yazınca kaybolacaktı."""
+        mine = {s["id"] for s in self.sessions}
+        extra = [s for s in self._read() if s["id"] not in mine and s["id"] not in self._deleted]
+        if extra:
+            self.sessions = sorted(self.sessions + extra, key=lambda s: s.get("start") or 0)
         _atomic_write(self.path, self.sessions)
 
     def add(self, s):
@@ -213,6 +225,7 @@ class History(object):
 
     def delete(self, sid):
         self.sessions = [s for s in self.sessions if s["id"] != sid]
+        self._deleted.add(sid)
         self.save()
 
     def spots(self):

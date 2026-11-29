@@ -74,6 +74,12 @@ __all__ = ["App", "Worker", "grab_game", "write_capture_diag", "main", "log_erro
 
 
 def main():
+    # 4.8: aynı klasörden tek pencere; güncellemeden sonra açılan sürüm eski sürümün kapanmasını bekler (2 dk),
+    # yine de kapanmazsa güncelleme yarıda kalmasın diye açılır
+    upd = "--guncellendi" in sys.argv
+    if not ortam.tek_pencere(wait=120 if upd else 0) and not upd:
+        ortam.zaten_acik()
+        return
     try:
         App(start_hidden="--tepside" in sys.argv, resume="--devam" in sys.argv,
             updated="--guncellendi" in sys.argv).mainloop()

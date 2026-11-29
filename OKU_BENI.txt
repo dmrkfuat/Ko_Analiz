@@ -81,6 +81,12 @@ KO TAKIP v4.8.0 - kullanim
   altina sayfa cubugunun (◄ 1 ►) sari cercevesi birkac piksel girince liste hic bulunmuyordu; artik kenara degen
   parca nokta sayilmaz ve satirlar en cok noktayi birlestiren siradan bulunur. Kutu sagdaki sohbet alanina tasarsa
   sohbet yazisi adin sonuna eklenmez.
+- TEK PENCERE, GECMIS KAYBOLMAZ: ayni klasorden ikinci KO Takip acilmaz; acilmaya calisilirsa acik pencere one
+  gelir (tepsideyse 'sistem tepsisindeki simgeden ac' der). 29.11 sabahi tepside acik duran pencerenin yanina
+  ikinci bir pencere acilmisti: guncelleme ikincisinden yapildi, tepsideki eski surum gece baslayan takibi 11 dk
+  daha surdurup kapanirken raporunu yazdi, yeni pencere ise ayri bir takip acti ve o raporu Gecmis'te gostermedi.
+  Guncellemeden sonra acilan surum eski surumun kapanmasini bekler (en cok 2 dk). Gecmis dosyasi artik diskteki
+  kayitlarla birlestirilerek yazilir: baska bir pencerenin ekledigi oturum silinmez.
 - ORTAK LOOT (PARTIDE PAY): ortak kasilan slotlarda dusen degerli esya partideki KISILERE esit pay edilir.
   Ayarlar > Karakter ve parti:
     'Ortak loot slotlari'  slot / spot adlari virgulle (or. Dark Knight, Uruk Tron); * = hepsi, bos = kapali.

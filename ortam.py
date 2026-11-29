@@ -73,3 +73,68 @@ def set_autostart(enabled):
         log_error("otomatik başlatma", traceback.format_exc())
         return False
 
+
+
+# ------------------------------------------------------------------ 4.8: tek pencere
+_TEK = []
+
+
+def tek_pencere(wait=0):
+    """4.8: aynı klasörden yalnız bir KO Takip açık olsun (Windows adlı kilidi; farklı klasördeki kopyalar ayrı).
+    29.11'de tepside açık duran pencerenin yanına ikinci bir pencere açıldı: güncelleme ikincisinden yapıldı, ilki
+    eski takibi 11 dk daha sürdürüp kapanırken geçmişe yazdı; ikinci pencere de ayrı takip açtı ve kendi geçmiş
+    listesini yazınca o kayıt kaybolacaktı. True = bu süreç çalışabilir; wait sn boyunca (güncellemeden sonra eski
+    sürümün kapanması) beklenir. Denetlenemezse True (eskisi gibi açılır)."""
+    if os.name != "nt":
+        return True
+    try:
+        import ctypes, hashlib, time
+        k = ctypes.WinDLL("kernel32", use_last_error=True)
+        k.CreateMutexW.restype = ctypes.c_void_p
+        k.CloseHandle.argtypes = [ctypes.c_void_p]
+        name = r"Local\KO_Takip_" + hashlib.sha1(os.path.normcase(APP_DIR).encode("utf-8")).hexdigest()[:12]
+        end = time.time() + wait
+        while True:
+            h = k.CreateMutexW(None, False, name)
+            err = ctypes.get_last_error()
+            if h and err != 183:                     # 183 = ERROR_ALREADY_EXISTS
+                _TEK.append(h)                       # süreç boyunca açık kalır
+                return True
+            if h:
+                k.CloseHandle(h)
+            if time.time() >= end:
+                return False
+            time.sleep(1)
+    except Exception:
+        log_error("tek pencere", traceback.format_exc())
+        return True
+
+
+def zaten_acik():
+    """4.8: ikinci açılışta: açık KO Takip penceresi görünüyorsa öne getirilir, değilse (tepside) söylenir."""
+    try:
+        import ctypes
+        from ctypes import wintypes
+        u = ctypes.windll.user32
+        found = []
+
+        @ctypes.WINFUNCTYPE(ctypes.c_bool, wintypes.HWND, wintypes.LPARAM)
+        def cb(h, _l):
+            n = ctypes.create_unicode_buffer(256)
+            u.GetWindowTextW(h, n, 256)
+            pid = wintypes.DWORD()
+            u.GetWindowThreadProcessId(h, ctypes.byref(pid))
+            if n.value.startswith("KO Takip v") and u.IsWindowVisible(h) and pid.value != os.getpid():
+                found.append(h)
+            return True
+        u.EnumWindows(cb, 0)
+        if found:
+            u.ShowWindow(found[0], 9)                # SW_RESTORE
+            u.SetForegroundWindow(found[0])
+        if os.environ.get("KO_TAKIP_SESSIZ"):           # deneme: uyarı kutusu açılmasın
+            return
+        u.MessageBoxW(None, "KO Takip zaten açık%s.\n\nAynı anda iki KO Takip çalışırsa takip ve geçmiş karışır; "
+                            "açık olanı kullan." % ("" if found else " (sistem tepsisindeki simgeden açabilirsin)"),
+                      "KO Takip", 0x40 | 0x40000)
+    except Exception:
+        log_error("tek pencere", traceback.format_exc())
