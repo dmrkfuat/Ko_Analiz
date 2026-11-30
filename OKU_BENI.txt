@@ -229,6 +229,26 @@ KO TAKIP v4.8.0 - kullanim
 - DUZELTME - SAATLIK GRAFIK SIFIRA BOLUYORDU: 12 saatten uzun (ya da saatler sonra raporlanan) takipte son 12
   saatin hepsi bossa grafik hata veriyor, takibin raporu ve gecmis kaydi yazilamiyordu. Grafik artik bos cizilir;
   ayrica ekran yenilemesindeki bir hata raporun / gecmis kaydinin yazilmasini engellemez.
+- DUZELTME - 'BOLGELERI AYARLA' MESAJ KUTUSUNU BULAMIYORDU: mesaj kutusu yari saydamdir, zemininin parlakligi
+  arkasindaki sahneye gore 5 ile 50 arasinda degisir. Otomatik bulucu sabit bir koyuluk esigiyle ariyordu: sahne
+  acikken (bugunku gibi) kutuyu hic bulamiyor, eski kutu yerinde kaliyordu. Artik kutunun KENAR CIZGILERI aranir
+  (kenar boyunca disarisi iceriden hep belirgin aciktir ve bu gecis upuzun duz bir cizgidir): once sol kenar,
+  sonra o cizginin basladigi yer (ust kenar, yatay cizgiyle dogrulanir); alt kenar ekranin altina sabit
+  uzakliktadir. Programin kaydettigi 148 olay goruntusunde (12 gun, farkli kutu boylari, zemin 4-112) 143'unde
+  bulundu, hepsinde icinde yazi satirlari var; bugunku karede elle cizilenle 1 piksel farkli. Kenar secilemezse
+  kutu uydurulmaz, eski kutu kalir. Icinde 3 yazi satiri gorulmeyen kutu da kabul edilmez.
+- BIRLESTIRME - ARAYUZ OLCEGI (Engin'in programindan): oyun ayarlarindaki arayuz olcegi (UI scale) her seyi
+  buyutur; eskiden bulucunun butun uzakliklari olcek 1.0 icin sabitti. Artik olcek sol ustteki can / mana
+  barlarindan kabaca, envanter slot araligindan (yoksa parti panelindeki uye araligindan) ince olculur ve butun
+  uzakliklar onunla carpilir; olculen olcek ayara yazilir (ui_scale), 'Yakindaki oyuncular' okuyucusu satir
+  araligini ona gore alir. Olcek 1.0'da kutular eskisiyle ayni. NOT: gercek olcekli oyun goruntusu elimde yok;
+  gercek kareler 0.9 / 1.1 / 1.25 / 1.5 kat buyutulup denendi (11 bolgenin 9'u 1-2 piksel icinde; tablo ve
+  parti paneli birkac piksel genis). Pot sayaci olcekli arayuzde denenmedi.
+- DUZELTME - ENVANTER IZGARASI BIR SIRA KAYABILIYORDU: envanter neredeyse doluyken izgaranin yeri bir sira /
+  sutun kayabiliyor, okuyucu kaymis izgarayi da envanter sayiyordu. Altin satiri izgaranin hemen ustunde sabit
+  yerdedir: artik altini okunan ilk aday dogru izgara kabul edilir.
+- DUZELTME - PARTI PANELI BOLGESININ ALTI 8 PIKSEL KISAYDI: uye araligi komsu barlarin en kucuk farkindan
+  aliniyordu (50 / 52 / 51'den 50); artik ilk ve son bardan olculur (51).
 - DUZELTME - PRESSDREASEN'IN DROPU PRESSDREAS'A YAZILIYORDU: 'Parti uyeleri'nde ikisi birden varken (tam karakter
   listesi) drop satirindaki 'PressDreasen' PressDreas'a baglaniyordu (adlar %91 benzer). Ilk 4+ harfi ayni olup biri
   otekinin sonuna 2+ harf eklenmis hali olan duzgun ad artik BASKA KISIDIR (PressDreasen / PressDreas, Dreasen /

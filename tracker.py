@@ -54,7 +54,7 @@ class Tracker(SatirBolumu, PartiBolumu, SlotBolumu, TurBolumu, PotBolumu, DevamB
         self.chat_reader = detectors.LineReader(crop_right=0)
         self.hp = detectors.PartyHP()
         self.inv_reader = detectors.InventoryReader()
-        self.nearby_reader = detectors.NearbyReader()      # 4.4
+        self.nearby_reader = detectors.NearbyReader(self._ui_scale())      # 4.4 (4.8: arayüz ölçeğiyle)
         self.slots_dirty = False                           # 4.4: yeni slot eklendi -> arayüz ayarı kaydetsin
         self.regions_dirty = False                         # 4.8: mesaj kutusu bölgesi kendiliğinden düzeltildi
         self.pot_reader = None                  # 4.2: ilk kullanımda yüklenir (potlar klasörü)
@@ -310,6 +310,19 @@ class Tracker(SatirBolumu, PartiBolumu, SlotBolumu, TurBolumu, PotBolumu, DevamB
 
     def on(self, key, default=True):
         return bool(self.cfg.get(key, default))
+
+    def _ui_scale(self):
+        """4.8: oyunun arayüz ölçeği (ayar 'ui_scale'; otomatik bölge bulucu ölçer). Geçersizse 1.0."""
+        try:
+            k = float(self.cfg.get("ui_scale") or 1.0)
+        except (TypeError, ValueError):
+            k = 1.0
+        return k if 0.7 <= k <= 1.9 else 1.0
+
+    def set_ui_scale(self, k):
+        """Takip sürerken ölçek değişti (bölgeler yeniden bulundu): ölçeğe bağlı okuyucu yeniden kurulur."""
+        self.cfg["ui_scale"] = k
+        self.nearby_reader = detectors.NearbyReader(self._ui_scale())
 
     def log(self, kind, text, level="info"):
         with self.lock:
@@ -664,7 +677,11 @@ def diagnose(frame, regions, cfg=None):
             lines.append("Konum: %s %d, %d" % p if p else
                          "Konum okunamadı (kutu sol üstteki 'El Morad 406, 1685' satırını kapsamalı).")
         elif k == "nearby":
-            names = detectors.NearbyReader().read(crop)
+            try:
+                sc = float((cfg or {}).get("ui_scale") or 1.0)
+            except (TypeError, ValueError):
+                sc = 1.0
+            names = detectors.NearbyReader(sc).read(crop)
             if not names:
                 lines.append("Liste bulunamadı (sol alttaki 'Location' sekmesi açık olmalı; kutu soldaki renkli "
                              "noktaları ve adları kapsamalı).")

@@ -637,7 +637,10 @@ class AyarlarSekmesi(object):
             for i, ln in enumerate(lines):
                 state["auto"].append(cv.create_text(x0 + 14, y0 + 16 + 19 * i, anchor="w", font=("Segoe UI", 10),
                                                     fill="#00ff88" if ln.startswith("✓") else "#ffb347", text=ln[:130]))
-            cv.itemconfig(title, text="Otomatik: %d / %d bölge bulundu" % (len(found), len(names)))
+            sc = bolge_bul.son_olcek
+            state["scale"] = sc
+            cv.itemconfig(title, text="Otomatik: %d / %d bölge bulundu%s" % (
+                len(found), len(names), "" if sc == 1.0 else "  ·  arayüz ölçeği %.2f" % sc))
             cv.itemconfig(sub, text="Enter: kaydet  •  D: adım adım elle düzelt (bulunanlar hazır gelir)  •  Esc: iptal")
 
         def auto_save(_e=None):
@@ -645,9 +648,18 @@ class AyarlarSekmesi(object):
             n = sum(1 for r in state["res"].values() if r["bulundu"])
             top.destroy()
             self.deiconify()
+            sc = float(state.get("scale") or 1.0)
+            sc_old = float(self.cfg.get("ui_scale") or 1.0)
+            self.cfg["ui_scale"] = sc                       # 4.8: ölçülen arayüz ölçeği (bölgelerle birlikte kaydedilir)
             changed = self._calibrate_save(regions, space)
-            self.add_event("Bölgeler otomatik ayarlandı: %d / %d bulundu, %d bölge değişti"
-                           % (n, len(core.REGION_NAMES), len(changed)), "info")
+            if sc != sc_old:
+                if not changed:
+                    save_cfg_file(self.cfg)
+                if self.worker:
+                    self.worker.tracker.set_ui_scale(sc)
+            self.add_event("Bölgeler otomatik ayarlandı: %d / %d bulundu, %d bölge değişti%s"
+                           % (n, len(core.REGION_NAMES), len(changed), "" if sc == 1.0 else " · arayüz ölçeği %.2f" % sc),
+                           "info")
             if messagebox.askyesno("KO Takip", "Bölgeler otomatik ayarlandı ve kaydedildi (%d / %d bulundu).\n\n"
                                    "Şimdi 'Test Et' ile kontrol edeyim mi?" % (n, len(core.REGION_NAMES))):
                 self.run_test()

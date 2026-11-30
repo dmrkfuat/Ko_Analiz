@@ -1155,8 +1155,17 @@ class NearbyReader(object):
     DOT_W = 22          # nokta sütununun genişliği (bölgenin solundan)
     TEXT_X = 37         # isim yazısının başladığı yer (bölgenin solundan; soldaki rozet/simge dışarıda kalır)
 
-    def __init__(self):
+    def __init__(self, scale=1.0):
+        """scale: oyunun arayüz ölçeği (4.8 birleştirme). 1.0'da ölçüler aynen; değilse satır aralığı ve yerleşim
+        ölçekle büyür (otomatik bölge bulucu ölçer, ayarda 'ui_scale')."""
         self.cache = collections.OrderedDict()      # satır imzası -> okunan ad
+        k = float(scale or 1.0)
+        if abs(k - 1.0) > 1e-6:
+            self.PITCH = self.PITCH * k
+            self.DOT_W = int(round(self.DOT_W * k))
+            self.TEXT_X = int(round(self.TEXT_X * k))
+            self.GAP = int(round(self.GAP * k))
+        self._k = k
 
     def _dots(self, c):
         a = c[:, :self.DOT_W].astype(np.int16)
@@ -1172,7 +1181,8 @@ class NearbyReader(object):
         # 4.8: kutunun üst / alt kenarına değen parça nokta değil (ör. alttaki sayfa çubuğunun sarı çerçevesi
         # kutuya birkaç piksel girince 'en alttaki nokta' sanılıyor, liste hiç bulunmuyordu); o satır zaten okunamaz
         last = c.shape[0] - 1
-        return [(a0 + b0) / 2.0 for a0, b0 in runs if 3 <= b0 - a0 + 1 <= 9 and a0 > 0 and b0 < last]
+        hi = 9 if self._k == 1.0 else int(round(9 * self._k)) + 1
+        return [(a0 + b0) / 2.0 for a0, b0 in runs if 3 <= b0 - a0 + 1 <= hi and a0 > 0 and b0 < last]
 
     def _chain(self, cs, start):
         """start noktasından yukarı PITCH aralıklı zincir: (bulunan gerçek nokta sayısı, satır merkezleri)."""
@@ -1226,7 +1236,8 @@ class NearbyReader(object):
             return []
         names = []
         for cy in self.rows(c):
-            y0, y1 = int(cy - 9), int(cy + 9)
+            half = 9 if self._k == 1.0 else int(round(9 * self._k))
+            y0, y1 = int(cy - half), int(cy + half)
             if y0 < 0 or y1 > c.shape[0]:
                 continue
             r = self._name_part(c[y0:y1, self.TEXT_X:])

@@ -68,6 +68,7 @@ DEFAULT_CONFIG = {
     "item_ask": True,              # 4.8: listede olmayan eşya / fiyatsız değerli drop için ana ekranda ve Telegram'da sor
     "line_journal": True,          # 4.8: okunan satır günlüğü (Raporlar/satir_gunlugu.txt)
     "region_check": True,          # 4.8: Başlat'ta bölgeleri dene, okunamayanı otomatik bul ve düzelt
+    "ui_scale": 1.0,               # 4.8: oyunun arayüz ölçeği (otomatik bölge bulucu ölçer; yakındakiler okuyucusu kullanır)
     "inv_enabled": True, "inv_free": 0, "inv_cols": 7, "inv_rows": 4, "inv_msg": False,
     "inv_keywords": "inventory is full|inventory full|not enough space|cannot carry|can't carry|bag is full",
     "valuable_enabled": True, "valuable_scope": "all",
