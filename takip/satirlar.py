@@ -1,11 +1,20 @@
 # -*- coding: utf-8 -*-
 """Mesaj kutusu ve sohbet satırları: coin ('Picked up N Coins'), drop ('<ad> got X'), kesilen mob sayımı (coin
 vermeyen mobda eşyalardan tahmin), tanınmayan adlar, altın, Genie mesajları ve ölüm / kopma kutusu."""
-import collections, re, time
+import collections, os, re, time
 
 import core
 import detectors
 from takip.ortak import MAIN
+
+_JR_HINT = re.compile(r"\bgot\b|icked|btain", re.I)       # 4.8: okunamayan drop / coin satırı da günlüğe
+_ITEM_RE = re.compile(r"^[A-Z][A-Za-z']+(?: (?:[A-Za-z'][A-Za-z']*|\(\+?\d+\)|\+\d+))*$")
+
+
+def looks_item(label):
+    """4.8: tanınmayan ad gerçek bir eşya adına benziyor mu ('Priest Impact' evet, 'P1est lmp#' hayır): yalnız
+    bunlar 'değerli mi?' diye sorulur, OCR artığı sorulmaz."""
+    return bool(_ITEM_RE.match(label or "")) and len(re.sub(r"[^A-Za-z]", "", label)) >= 5
 
 
 class SatirBolumu(object):
@@ -103,7 +112,107 @@ class SatirBolumu(object):
             self.log("envanter", "Envanter: yeniden eşya alınabiliyor")
         if ik[0] == "v" and self.itemdb.valuable(label) and self.on("valuable_enabled") \
                 and (self.cfg.get("valuable_scope") != "me" or is_me):
-            self.log("degerli", "DEĞERLİ DROP: %s → %s" % (who, label), "valuable")
+            msg = "DEĞERLİ DROP: %s → %s" % (who, label)
+            if not self._prices().get(label) and self.on("item_ask", True):
+                # 4.8: fiyatı yok (pazarda ilan yok, listede 0): ortak loot payı ve kazanç hesaplanamaz
+                msg += " · fiyatı yok: /fiyat %s 5m ya da ana ekrandan yaz" % label
+                self._item_q("price", label, who)
+            self.log("degerli", msg, "valuable")
+        elif ik[0] == "u" and self.on("item_ask", True) and looks_item(label) and self._item_q("new", label, who):
+            # 4.8: listede olmayan eşya (30.11: Priest Impact): değerli mi diye sorulur
+            self.log("esya", "🆕 Yeni eşya düştü: %s → %s (listede yok). Değerli mi? Ana ekrandan cevapla · Telegram: "
+                             "/degerli %s 5m · /normal %s · /degersiz %s" % (who, label, label, label, label), "notice")
+
+    # ---------------------------------------------- 4.8: okunan satır günlüğü
+    JOURNAL_MAX = 1500000          # dosya bu boyutu geçince '_eski' olur
+
+    def _jr(self, text, sonuc):
+        """Okunan satır günlüğü: ne okundu, neye bağlandı (Drop'lar > Okunan satırlar, Telegram /satirlar,
+        Raporlar/satir_gunlugu.txt). 30.11: düşen eşya yakalandı mı, neye yazıldı görülemiyordu."""
+        e = "%s  %s  →  %s" % (time.strftime("%d.%m %H:%M:%S"), re.sub(r"\s+", " ", text or "").strip(), sonuc)
+        self.line_log.append(e)
+        self._line_new.append(e)
+
+    def journal_path(self):
+        return os.path.join(core.APP_DIR, "Raporlar", "satir_gunlugu.txt")
+
+    def flush_journal(self):
+        """Yeni günlük satırlarını dosyaya ekler (okuma döngüsünden; kilit dışında yazılır)."""
+        with self.lock:
+            new, self._line_new = self._line_new, []
+        if not new or not self.on("line_journal", True):
+            return
+        p = self.journal_path()
+        try:
+            os.makedirs(os.path.dirname(p), exist_ok=True)
+            if os.path.exists(p) and os.path.getsize(p) > self.JOURNAL_MAX:
+                os.replace(p, p[:-4] + "_eski.txt")
+            with open(p, "a", encoding="utf-8") as f:
+                f.write("\n".join(new) + "\n")
+        except OSError:
+            pass
+
+    def journal_lines(self, q="", n=300):
+        """Son n günlük satırı (q verilirse içinde q geçenler), eskiden yeniye."""
+        with self.lock:
+            L = list(self.line_log)
+        if q:
+            q = q.casefold()
+            L = [x for x in L if q in x.casefold()]
+        return L[-n:]
+
+    def journal_preload(self):
+        """Güncellemeden sonra: önceki sürümün dosyaya yazdığı son satırlar belleğe (pencere / Telegram görsün)."""
+        p = self.journal_path()
+        try:
+            with open(p, encoding="utf-8") as f:
+                tail = f.read()[-400000:].splitlines()[-self.line_log.maxlen:]
+        except OSError:
+            return
+        with self.lock:
+            old = list(self.line_log)
+            self.line_log.clear()
+            self.line_log.extend([x for x in tail if x.strip()] + old)
+
+    # ---------------------------------------------- 4.8: eşya soruları, satış fiyatı
+    ITEM_Q_MAX = 5
+
+    def _item_q(self, kind, label, who):
+        """Ana ekranda / Telegram'da sorulacak eşya sorusu: oturumda eşya başına bir kez. Kilit altında çağrılır."""
+        key = (kind, label.casefold())
+        if key in self._item_q_seen:
+            return False
+        self._item_q_seen.add(key)
+        qs = [q for q in self.item_questions if q["name"].casefold() != label.casefold()]
+        self.item_questions = (qs + [{"kind": kind, "name": label, "who": who, "t": time.time()}])[-self.ITEM_Q_MAX:]
+        self.version += 1
+        return True
+
+    def answer_item_q(self, name):
+        """Soru cevaplandı (ya da 'Sonra'): karttan kalkar, bu oturumda yeniden sorulmaz."""
+        with self.lock:
+            n = len(self.item_questions)
+            self.item_questions = [q for q in self.item_questions if q["name"].casefold() != (name or "").casefold()]
+            self.version += 1
+            return len(self.item_questions) != n
+
+    def set_sale(self, label, price):
+        """Gerçek satış fiyatı (tanesi): bu takipte kazanç, ortak loot payı ve rapor bu fiyatla. price None/0: kaldır."""
+        with self.lock:
+            label = re.sub(r"\s+", " ", label or "").strip()
+            if not label:
+                return False
+            if price:
+                self.sale_prices[label] = int(price)
+                self.log("bilgi", "Satış fiyatı: %s tanesi %s (bu takipte kazanç bu fiyatla)"
+                         % (label, core.fmt_coin(int(price))), "info")
+            elif self.sale_prices.pop(label, None) is None:
+                return False
+            else:
+                self.log("bilgi", "Satış fiyatı kaldırıldı: %s" % label, "info")
+            self._ortak_c = (None, None)
+            self.version += 1
+            return True
 
     def fix_drop(self, who, label, target, n=1):
         """4.8: Drop'lar'da 'Yanlış okundu: aslında…': kişinin 'label' olarak sayılmış son n dropu 'target'
@@ -149,6 +258,8 @@ class SatirBolumu(object):
         with self.lock:
             p = core.parse_line(text, self.names.score)
             if not p:
+                if _JR_HINT.search(text or ""):
+                    self._jr(text, "okunamadı (satır biçimi tanınmadı)")
                 return
             kind = p[0]
             if kind in ("coin", "coin_bad"):
@@ -172,8 +283,10 @@ class SatirBolumu(object):
                 if len(p) > 2:
                     self.coin_cut += 1                   # 4.8: satır başı kesik okundu (mesaj kutusu kaymış)
                 self.version += 1
+                self._jr(text, "coin +%s%s" % (core.fmt_int(p[1]), " (satır başı kesik)" if len(p) > 2 else ""))
             elif kind == "coin_bad":
                 self.coin_bad += 1
+                self._jr(text, "coin satırı (miktar okunamadı)")
             elif kind == "pickup":
                 self._hit_loot(time.time())             # 4.8: loot geldi: vurulan mob öldü
                 ik = self.itemsb.resolve(p[1])
@@ -182,19 +295,28 @@ class SatirBolumu(object):
                     for i, (t, gk) in enumerate(self.recent_got):   # 'got' satırı önce gelmiş: zaten sayıldı
                         if gk == ik and now - t <= self.PICKUP_WINDOW:
                             del self.recent_got[i]
+                            self._jr(text, "kendi aldığın: %s ('got' satırıyla zaten sayıldı)" % self.itemsb.display(ik))
                             return
                     self.pending.append((now, ik))
+                    self._jr(text, "kendi aldığın: %s%s" % (self.itemsb.display(ik), " ('got' satırı beklenir)"
+                                                             if self.party_known() else ""))
             elif kind == "item":
                 pk = self.party_known()
                 nk = self.names.resolve(p[1], party_only=pk, create=not pk)
                 ik = self.itemsb.resolve(p[2])
                 if ik is None:
+                    self._jr(text, "eşya adı okunamadı")
                     return
                 if nk is None:
                     nk = self._unknown_member(p[1], ik)
                     if nk is None:
+                        self._jr(text, "sayılmadı: '%s' partide tanınmadı (aynı ad 2. kez görülünce sayılır)" % p[1])
                         return
                 self._add_item(nk, ik)
+                who = self.main_display() if nk in (MAIN, self.main_key) else self.names.display(nk)
+                label = self.itemsb.display(ik)
+                self._jr(text, "%s → %s%s" % (who, label, " (listede yok)" if ik[0] == "u" else (
+                    " ★ değerli" if self.itemdb.valuable(label) else (" (değersiz)" if self.itemdb.junk(label) else ""))))
                 for i, (_t, pk) in enumerate(self.pending):     # aynı eşyanın 'Picked up' satırı
                     if pk == ik:
                         del self.pending[i]

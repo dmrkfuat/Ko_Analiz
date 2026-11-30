@@ -62,6 +62,12 @@ DEFAULT_CONFIG = {
     "loot_slots": "",              # bu slotlarda sormadan ortak ('*' = hepsi)
     "loot_people": "",             # aynı kişinin hesapları + ile: 'Ali+Ali2, Veli+Veli2' (partidekiler otomatik)
     "loot_scope": "degerli",       # 'degerli' (Değerli işaretliler) | 'hepsi' (fiyatı olan her eşya)
+    # 4.8: hesap setleri {ana karakter: {own_chars, loot_people, party_members}}: karakter değişince eskisinin
+    # ayarı saklanır, yenisinin seti varsa yüklenir (ana hesaplar / Press hesapları gibi)
+    "hesap_setleri": {},
+    "item_ask": True,              # 4.8: listede olmayan eşya / fiyatsız değerli drop için ana ekranda ve Telegram'da sor
+    "line_journal": True,          # 4.8: okunan satır günlüğü (Raporlar/satir_gunlugu.txt)
+    "region_check": True,          # 4.8: Başlat'ta bölgeleri dene, okunamayanı otomatik bul ve düzelt
     "inv_enabled": True, "inv_free": 0, "inv_cols": 7, "inv_rows": 4, "inv_msg": False,
     "inv_keywords": "inventory is full|inventory full|not enough space|cannot carry|can't carry|bag is full",
     "valuable_enabled": True, "valuable_scope": "all",
@@ -281,6 +287,26 @@ ITEM_VOCAB = [
 WHITELIST = None
 
 
+SET_KEYS = ("own_chars", "loot_people", "party_members")
+
+
+def hesap_seti(cfg, old, new):
+    """4.8: hesap setleri. Ana karakter old'dan new'e geçince old'un 'Diğer hesaplarım', 'Aynı kişinin hesapları' ve
+    'Parti üyeleri' ayarı onun setine saklanır; new'in seti varsa bu üç ayar ondan yüklenir (True döner). Böylece
+    ana hesaplarla yan hesaplar arasında gidip gelince gruplar birikmez, her setin kendi grupları kalır."""
+    sets = cfg.get("hesap_setleri")
+    if not isinstance(sets, dict):
+        sets = cfg["hesap_setleri"] = {}
+    if old and old != new:
+        sets[old] = {k: str(cfg.get(k, "") or "") for k in SET_KEYS}
+    s = sets.get(new)
+    if not s or old == new:
+        return False
+    for k in SET_KEYS:
+        cfg[k] = s.get(k, "")
+    return True
+
+
 def _valid_box(v):
     return (isinstance(v, (list, tuple)) and len(v) == 4
             and all(isinstance(x, (int, float)) and not isinstance(x, bool) for x in v)
@@ -318,6 +344,8 @@ def load_config(path):
     if cfg["regions_space"] not in ("client", "screen"):
         cfg["regions_space"] = "screen"
     cfg["fps"] = max(1, min(6, cfg["fps"]))
+    cfg["hesap_setleri"] = {str(k): {kk: str(v.get(kk, "") or "") for kk in SET_KEYS}
+                            for k, v in (cfg.get("hesap_setleri") or {}).items() if k and isinstance(v, dict)}
     cfg["genie_minutes"] = max(1, min(120, cfg["genie_minutes"]))
     cfg["inv_free"] = max(0, min(20, cfg["inv_free"]))
     cfg["inv_cols"] = max(1, min(12, cfg["inv_cols"]))

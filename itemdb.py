@@ -365,4 +365,5 @@ def session_from_snapshot(s, spot, report_base):
         # 4.8: parti üyelerinin coin payı (katıldığından beri) — gün / hafta özetinde 'Diğer hesaplarım' için
         "member_coins": {n: c for n, c in (s.get("coins_member") or {}).items() if c},
         "ortak": _ortak_kayit(s),                                                                     # 4.8
+        "satis": dict(s.get("satis") or {}),                          # 4.8: gerçek satış fiyatları (tanesi)
     }

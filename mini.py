@@ -81,7 +81,7 @@ def view(s, ctx):
     if a and not a.get("acked"):
         if (a.get("kind") == "valuable" and "vurgu" not in hide and ctx.get("running") and s is not None
                 and now - a.get("t", 0) <= FLASH_SEC):
-            out["big"] = "💎 " + a["text"].replace("DEĞERLİ DROP: ", "")      # ilk saniyeler: büyük, yanıp sönen
+            out["big"] = "💎 " + a["text"].replace("DEĞERLİ DROP: ", "").split(" · ")[0]   # ilk saniyeler: büyük, yanıp sönen
             out["big_hi"] = int(now) % 2 == 0
         elif a.get("kind") == "valuable":
             out["alert"], out["alert_kind"] = "💎 %s %s" % (a["time"], a["text"]), "valuable"

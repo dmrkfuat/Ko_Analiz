@@ -187,9 +187,116 @@ class TelegramBolumu(object):
             v.set(self.cfg.get("pots_price", ""))
         self.last_version = -1
 
+    # ---- 4.8: eşya sorusu cevabı, satış fiyatı, drop düzeltme, satır günlüğü
+    def _name_price(self, arg):
+        """'Priest Impact 5m' -> ('Priest Impact', 5000000); fiyat yoksa ('Priest Impact', None)."""
+        t = arg.strip().split()
+        if len(t) >= 2 and re.search(r"\d", t[-1]):
+            try:
+                return " ".join(t[:-1]), itemdb.parse_price(t[-1])
+            except ValueError:
+                pass
+        return arg.strip(), None
+
+    def _canon_item(self, name, extra=()):
+        """Yazılan adın listedeki (ya da sorudaki / dropdaki) yazımı; yoksa yazıldığı gibi."""
+        cf = name.casefold()
+        for n in list(self.itemdb.items) + list(extra):
+            if n.casefold() == cf:
+                return n
+        return name
+
+    def _tg_item_kind(self, cmd, arg):
+        kind = {"/normal": "normal", "/degersiz": "junk", "/değersiz": "junk"}.get(cmd, "valuable")
+        name, price = self._name_price(arg)
+        if not name:
+            return "Kullanım: /degerli Priest Impact 5m (fiyat isteğe bağlı) · /normal Ad · /degersiz Ad"
+        w = self.worker
+        qs = [q["name"] for q in (w.tracker.snapshot().get("esya_soru") or [])] if w else []
+        name = self._canon_item(name, qs)
+        self.q.put(("ui", lambda: self._item_answer(name, kind, price), None))
+        return "✅ %s: %s%s" % (name, {"valuable": "değerli", "normal": "normal eşya", "junk": "değersiz"}[kind],
+                                (" · tanesi %s" % core.fmt_coin(price)) if price and kind != "junk" else "")
+
+    def _tg_sale(self, arg):
+        w = self.worker
+        if not w:
+            return "Takip çalışmıyor."
+        s = w.tracker.snapshot()
+        labels = {l for c in s["items"].values() for l in c}
+        a = arg.strip()
+        if not a:
+            sp = s.get("satis") or {}
+            return ("💰 Satış fiyatları (bu takip): " + ", ".join("%s %s" % (k, core.fmt_coin(v)) for k, v in sp.items())
+                    if sp else "Bu takipte satış fiyatı girilmedi.") + "\nYaz: /satis Priest Impact 12m · kaldır: /satis Ad sil"
+        if a.lower().endswith(" sil"):
+            name = self._canon_item(a[:-4].strip(), labels)
+            return ("🗑 %s: satış fiyatı kaldırıldı." % name) if w.tracker.set_sale(name, None) else \
+                "%s için satış fiyatı yok." % name
+        name, price = self._name_price(a)
+        if not price:
+            return "Kullanım: /satis Priest Impact 12m"
+        name = self._canon_item(name, labels)
+        w.tracker.set_sale(name, price)
+        self.last_version = -1
+        return "✅ Satış fiyatı: %s tanesi %s — bu takipte kazanç, ortak loot payı ve rapor bu fiyatla" % (
+            name, core.fmt_coin(price))
+
+    def _tg_fix(self, arg):
+        import difflib
+        w = self.worker
+        if not w:
+            return "Takip çalışmıyor."
+        m = re.match(r"^\s*(\S+)\s+(.+?)\s*>\s*(.+?)(?:\s+[xX*](\d+))?\s*$", arg or "")
+        if not m:
+            return "Kullanım: /duzelt NaughtyHunter Priest Mace > Priest Impact (birden çoksa sonuna x2)"
+        who_in, frm, to, n = m.group(1), m.group(2), m.group(3), int(m.group(4) or 1)
+        s = w.tracker.snapshot()
+        people = [p for p, c in s["items"].items() if c]
+        cf = who_in.casefold()
+        who = next((p for p in people if p.casefold() == cf), None)
+        if who is None:
+            cand = [p for p in people if p.casefold().startswith(cf)]
+            who = cand[0] if len(cand) == 1 else None
+        if who is None:
+            return "Kişi bulunamadı: %s (droplardakiler: %s)" % (who_in, ", ".join(people) or "—")
+        mine = list(s["items"][who])
+        frm_c = next((l for l in mine if l.casefold() == frm.casefold()), None) or \
+            (difflib.get_close_matches(frm, mine, 1, 0.6) or [None])[0]
+        if frm_c is None:
+            return "%s'in dropları arasında '%s' yok (%s)" % (who, frm, ", ".join(mine[:12]))
+        to_c = self._canon_item(to)
+        moved = w.tracker.fix_drop(who, frm_c, to_c, n)
+        self.last_version = -1
+        return ("✅ Düzeltildi: %s %d × %s → %s" % (who, moved, frm_c, to_c)) if moved else "Düzeltilemedi."
+
+    def _tg_journal(self, arg):
+        w = self.worker
+        q = arg.strip()
+        if w:
+            L = w.tracker.journal_lines(q, 15)
+        else:
+            try:
+                with open(os.path.join(REPORT_DIR, "satir_gunlugu.txt"), encoding="utf-8") as f:
+                    L = [x for x in f.read()[-200000:].splitlines() if x.strip() and (not q or q.casefold() in x.casefold())]
+            except OSError:
+                L = []
+            L = L[-15:]
+        if not L:
+            return "Okunan satır yok%s." % (" ('%s' geçen)" % q if q else "")
+        return "📜 Okunan satırlar%s (son %d):\n%s" % (" · '%s'" % q if q else "", len(L), "\n".join(L))[:3900]
+
     def _tg_command(self, cmd, arg=""):
         """Telegram komutları (arka plan iş parçacığından): arayüzü değiştirenler ana iş parçacığına aktarılır."""
         w = self.worker
+        if cmd in ("/degerli", "/değerli", "/normal", "/degersiz", "/değersiz") and arg.strip():   # 4.8
+            return self._tg_item_kind(cmd, arg)
+        if cmd in ("/satis", "/satış", "/sattim", "/sattım"):                                          # 4.8
+            return self._tg_sale(arg)
+        if cmd in ("/duzelt", "/düzelt"):                                                              # 4.8
+            return self._tg_fix(arg)
+        if cmd in ("/satirlar", "/satırlar", "/gunluk", "/günlük"):                                    # 4.8
+            return self._tg_journal(arg)
         if cmd in ("/degerli", "/değerli"):                               # 4.8
             if not w:
                 return "Takip çalışmıyor."

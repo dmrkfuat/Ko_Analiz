@@ -1,7 +1,7 @@
 # -*- coding: utf-8 -*-
 """Drop'lar sekmesi: kişi / eşya ağacı, Bu tur / Oturum görünümü, sıralama, açık / kapalı satırlar, tur düğmeleri,
 sağ tık menüleri (üye ekle, birleştir, eşyayı listeye ekle) ve tanınmayan satırlar."""
-import collections, datetime, time
+import collections, datetime, os, time
 
 import tkinter as tk
 from tkinter import messagebox, ttk
@@ -10,7 +10,7 @@ import core
 import itemdb
 import ui
 from arayuz.ortak import BG, FG, PANEL, MUTED, GOLD, GREEN, AMBER, BLUE, _ago_txt
-from ortam import save_cfg_file
+from ortam import REPORT_DIR, save_cfg_file
 
 
 class DroplarSekmesi(object):
@@ -148,6 +148,7 @@ class DroplarSekmesi(object):
         self.btn_drop_junk = ui.Btn(bar, "Değersiz yap", lambda: self._drop_action("junk"))
         self.btn_drop_add.pack(side="right", padx=(6, 10), pady=6)
         self.btn_drop_junk.pack(side="right", pady=6)
+        ui.Btn(bar, "📜 Okunan satırlar", self._journal_window).pack(side="right", padx=(0, 12), pady=6)    # 4.8
         for b in (self.btn_drop_add, self.btn_drop_junk):
             b.config(state="disabled")
 
@@ -421,10 +422,12 @@ class DroplarSekmesi(object):
             m.add_command(label="Yalnız bunu açık bırak",
                           command=lambda k=self._tree_names.get(iid): self._tree_set_all(False, keep=k))
         who = self._row_who(t, iid)
+        m.add_separator()
         if who:                                                                    # 4.8: drop düzeltme
-            m.add_separator()
             m.add_command(label="Yanlış okundu: aslında…",
                           command=lambda w=who, l=self._tree_rows[iid]: self._fix_drop_dialog(w, l))
+        m.add_command(label="Satıldı: satış fiyatı gir…",                         # 4.8: gerçek satış fiyatı
+                      command=lambda l=self._tree_rows[iid]: self._sale_dialog(l))
         m.tk_popup(e.x_root, e.y_root)
 
     def _row_who(self, t, iid):
@@ -486,6 +489,137 @@ class DroplarSekmesi(object):
         cb.focus_set()
         win.grab_set()
         self._fix_win = win                                   # test
+
+    # ---- 4.8: gerçek satış fiyatı
+    def _sale_dialog(self, label):
+        """Değerli eşyayı sattın: tanesinin gerçek satış fiyatı. Bu takipte kazanç, ortak loot payı, rapor ve Geçmiş
+        (ayrıntıdaki bugünkü fiyat yerine) bu fiyatla."""
+        if not self.worker:
+            messagebox.showinfo("KO Takip", "Satış fiyatı takip sürerken girilir.")
+            return
+        cur = ((self.last_snap or {}).get("satis") or {}).get(label)
+        win = tk.Toplevel(self)
+        win.title("Satış fiyatı")
+        win.configure(bg=PANEL)
+        win.geometry("+%d+%d" % (self.winfo_rootx() + 80, self.winfo_rooty() + 200))
+        win.transient(self)
+        win.resizable(False, False)
+        tk.Frame(win, bg=GOLD, height=3).pack(fill="x")
+        hf = tk.Frame(win, bg=PANEL)
+        hf.pack(fill="x", padx=18, pady=(14, 6))
+        tk.Label(hf, text="SATIŞ FİYATI (TANESİ)", bg=PANEL, fg=MUTED, font=ui.font(8, "bold")).pack(anchor="w")
+        tk.Label(hf, text=label, bg=PANEL, fg=FG, font=ui.font(13, "bold")).pack(anchor="w")
+        var = tk.StringVar(value=core.fmt_coin(cur) if cur else "")
+        f = tk.Frame(win, bg=PANEL)
+        f.pack(fill="x", padx=18, pady=4)
+        e = self._entry(f, var, 14)
+        e.pack(side="left", ipady=4)
+        tk.Label(f, text="ör. 12m · bu takipte kazanç, ortak loot payı ve rapor bu fiyatla", bg=PANEL, fg=MUTED,
+                 font=ui.font(8)).pack(side="left", padx=8)
+        bf = tk.Frame(win, bg=PANEL)
+        bf.pack(fill="x", padx=18, pady=(14, 16))
+
+        def ok():
+            try:
+                p = itemdb.parse_price(var.get())
+            except ValueError as ex:
+                messagebox.showerror("KO Takip", str(ex), parent=win)
+                return
+            if not p:
+                messagebox.showinfo("KO Takip", "Fiyatı yaz (ör. 12m).", parent=win)
+                return
+            self.worker.tracker.set_sale(label, p)
+            self._refresh(self.worker.tracker.snapshot(), force=True)
+            win.destroy()
+
+        def rm():
+            self.worker.tracker.set_sale(label, None)
+            self._refresh(self.worker.tracker.snapshot(), force=True)
+            win.destroy()
+
+        self._btn(bf, "Kaydet", ok, "#2f9e5a", "white", True).pack(side="left")
+        if cur:
+            self._btn(bf, "Kaldır", rm).pack(side="left", padx=8)
+        self._btn(bf, "İptal", win.destroy).pack(side="left", padx=8)
+        win.bind("<Return>", lambda ev: ok())
+        win.bind("<Escape>", lambda ev: win.destroy())
+        e.focus_set()
+        win.grab_set()
+        self._sale_win = win                                  # test
+
+    # ---- 4.8: okunan satır günlüğü
+    def _journal_lines(self, q=""):
+        w = self.worker
+        if w:
+            return w.tracker.journal_lines(q, 800)
+        try:                                                  # takip yokken son takibin dosyası
+            with open(os.path.join(REPORT_DIR, "satir_gunlugu.txt"), encoding="utf-8") as f:
+                L = [x for x in f.read()[-300000:].splitlines() if x.strip()]
+        except OSError:
+            return []
+        if q:
+            L = [x for x in L if q.casefold() in x.casefold()]
+        return L[-800:]
+
+    def _journal_window(self):
+        """Okunan drop / coin satırları ve neye bağlandıkları (en yeni altta, 2 sn'de bir yenilenir)."""
+        if getattr(self, "_jwin", None) is not None and self._jwin.winfo_exists():
+            self._jwin.deiconify()
+            self._jwin.lift()
+            return
+        win = tk.Toplevel(self)
+        win.title("Okunan satırlar")
+        win.configure(bg=PANEL)
+        win.geometry("1000x540+%d+%d" % (self.winfo_rootx() + 60, self.winfo_rooty() + 80))
+        top = tk.Frame(win, bg=PANEL)
+        top.pack(fill="x", padx=12, pady=8)
+        tk.Label(top, text="Ara", bg=PANEL, fg=MUTED, font=ui.font(9)).pack(side="left")
+        q = tk.StringVar()
+        self._entry(top, q, 24).pack(side="left", padx=6, ipady=3)
+        info = tk.Label(top, text="", bg=PANEL, fg=MUTED, font=ui.font(9))
+        info.pack(side="left", padx=10)
+        box = tk.Frame(win, bg=PANEL)
+        box.pack(fill="both", expand=True, padx=12, pady=(0, 12))
+        txt = tk.Text(box, bg=BG, fg=FG, font=("Consolas", 10), wrap="none", relief="flat", insertbackground=FG)
+        sb = ttk.Scrollbar(box, command=txt.yview)
+        txt.config(yscrollcommand=sb.set)
+        sb.pack(side="right", fill="y")
+        txt.pack(side="left", fill="both", expand=True)
+        txt.tag_configure("val", foreground=GOLD)
+        txt.tag_configure("unk", foreground=AMBER)
+        txt.tag_configure("coin", foreground=MUTED)
+        st = {"sig": None}
+
+        def tag(line):
+            if "★" in line:
+                return "val"
+            if any(w in line for w in ("listede yok", "okunamadı", "sayılmadı", "tanınmadı")):
+                return "unk"
+            return "coin" if "→  coin" in line else ""
+
+        def fill():
+            if not win.winfo_exists():
+                return
+            L = self._journal_lines(q.get().strip())
+            sig = (q.get(), len(L), L[-1] if L else "")
+            if sig != st["sig"]:
+                first = st["sig"] is None
+                st["sig"] = sig
+                end = txt.yview()[1] > 0.98
+                txt.config(state="normal")
+                txt.delete("1.0", "end")
+                for line in L:
+                    txt.insert("end", line + "\n", tag(line))
+                txt.config(state="disabled")
+                if end or first:
+                    txt.see("end")
+                info.config(text="%d satır · en yeni altta · sarı: değerli, turuncu: listede yok / okunamadı · dosya: "
+                                 "Raporlar\\satir_gunlugu.txt" % len(L))
+            win.after(2000, fill)
+
+        q.trace_add("write", lambda *a: st.update(sig=("", -1, "")))
+        fill()
+        self._jwin = win
 
     def _fix_drop_apply(self, who, label, target, n=1, parent=None):
         target = (target or "").strip()

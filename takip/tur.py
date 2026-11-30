@@ -26,6 +26,8 @@ class TurBolumu(object):
                     self.log("envanter", "ENVANTER DOLU: \"%s\"" % text.strip()[:70], "alarm")
                 return
 
+    INV_HIDDEN_WARN = 300          # 4.8: envanter bu kadar saniye görünmezse uyarılır (eskiden 30)
+
     def process_inventory(self, frame):
         """Envanter penceresindeki dolu slotları sayar; 'boş slot <= ayar' olunca uyarır."""
         if not self.on("inv_enabled"):
@@ -41,7 +43,9 @@ class TurBolumu(object):
                 self.inv["visible"] = False
                 self._inv_full_n = 0
                 self._inv_hidden_since = self._inv_hidden_since or now
-                if self.inv["seen"] and not self._inv_hidden_logged and now - self._inv_hidden_since > 30:
+                # 4.8: envanteri kısa süre kapatıp açınca yazılmaz (30.11: 2 saatte 10 kez 'görünmüyor / yeniden
+                # görünüyor'); yalnız uzun süre kapalı kalırsa (envanter dolu uyarısı o arada verilemez)
+                if self.inv["seen"] and not self._inv_hidden_logged and now - self._inv_hidden_since > self.INV_HIDDEN_WARN:
                     self._inv_hidden_logged = True
                     self.log("envanter", "Envanter penceresi görünmüyor — envanter takibi yapılamıyor (oyunda envanteri aç)")
                 self.version += 1
@@ -215,6 +219,7 @@ class TurBolumu(object):
         db = self.itemdb
         p = {n: v["price"] for n, v in db.items.items() if v.get("price") and not v.get("noearn")}
         p.update({n: v for n, v in (self.market_item_prices or {}).items() if not db.noearn(n)})
+        p.update({n: v for n, v in (getattr(self, "sale_prices", None) or {}).items() if v})   # 4.8: gerçek satış
         return p
 
     def new_tur(self, reason="elle", auto=False, sold=None, learn=False):

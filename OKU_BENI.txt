@@ -167,6 +167,34 @@ KO TAKIP v4.8.0 - kullanim
   esya olarak sayilmis dropu (istenen adet kadar) dogru esyaya tasinir. Listeden secilir ya da listede olmayan ad
   yazilir. Drop'un saati korunur; adetler, ortak loot payi, rapor ve Gecmis buna gore; Olaylar'a 'Drop duzeltildi:
   ...' yazilir (degerli drop uyarisi / Telegram gitmez). Takip surerken yapilir; guncellemede korunur.
+- YENI ESYA SORUSU: listede olmayan bir esya dusunce (or. Priest Impact) ana ekranda kartlarin altinda 'Esya sorusu'
+  cikar: '★ Degerli' / 'Normal' / 'Degersiz' / 'Sonra'; fiyatini biliyorsan kutuya yaz (or. 5m). Cevap esya listesine
+  yazilir; bu takipteki sayim ve drop kaydi da o ada gecer (degerliyse ortak loot payina girer). Ayni soru Telegram'a
+  da gider: /degerli Priest Impact 5m · /normal Ad · /degersiz Ad. OCR artigi gibi gorunen adlar sorulmaz; oturumda
+  esya basina bir kez sorulur. Ayarlar > Karakter ve parti > 'Yeni esya sorusu' ile kapatilir.
+- FIYATSIZ DEGERLI DROP: degerli esyanin fiyati yoksa (pazarda ilan yok, listede 0; or. Iron Impact) degerli drop
+  mesajina 'fiyati yok: /fiyat Ad 5m' eklenir ve ana ekranda fiyat sorulur: yazinca ortak loot payi ve kazanc
+  hesaplanir.
+- OKUNAN SATIR GUNLUGU: okunan drop / coin satirlari ve neye baglandiklari (kim, hangi esya, listede yok / degerli /
+  okunamadi / tanınmayan kisi) saklanir: Drop'lar > '📜 Okunan satirlar' (arama, 2 sn'de bir yenilenir), Telegram
+  /satirlar Impact, dosya Raporlar\satir_gunlugu.txt. 'Dustu ama yakalamadi' dediginde satirin okunup okunmadigi
+  gorulur. Ayarlar > 'Okunan satir gunlugu'.
+- BASLAT'TA BOLGE KONTROLU: takip basladiktan ~15 sn sonra acik ozelliklerin bolgeleri (karakter adi, parti
+  tablosu, can / mana, konum, altin, agirlik, envanter, yakindakiler) denenir; okunamayan bolge otomatik bulunup
+  okuyucusu dogrularsa duzeltilir ve Olaylar'a / Telegram'a 'Okunamayan bolgeler otomatik duzeltildi: ...' yazilir.
+  Gorunmeyen pencere (envanter kapali, partide degilsin) degistirilmez. Ayarlar > 'Baslat'ta bolge kontrolu'.
+- ENVANTER UYARISI SADELESTI: envanter penceresi 5 dakikadan uzun kapali kalirsa uyarilir (eskiden 30 sn: envanteri
+  acip kapatinca 2 saatte 10 kez 'gorunmuyor / yeniden gorunuyor' yaziliyordu).
+- TELEGRAM'DAN DROP DUZELTME: /duzelt NaughtyHunter Priest Mace > Priest Impact (birden coksa sonuna x2); ad ve esya
+  kucuk harfle / eksik yazilabilir. Drop'lar'daki 'Yanlis okundu: aslinda...' ile ayni.
+- GERCEK SATIS FIYATI: degerli esyayi sattiginda Drop'lar'da satira sag tik > 'Satildi: satis fiyati gir...' ya da
+  Telegram /satis Priest Impact 12m: bu takipte kazanc, ortak loot payi ve rapor ('Satis fiyatiyla: ...') bu fiyatla;
+  Gecmis'teki ayrintida bugunku fiyat yerine bu fiyat. /satis listeler, /satis Ad sil kaldirir.
+- HESAP SETLERI: ana karakter degisince (sol ustten okunur ya da Ayarlar'da yazinca) eski karakterin 'Diger
+  hesaplarim', 'Ayni kisinin hesaplari' ve 'Parti uyeleri' ayari onun setine saklanir; yeni karakterin seti varsa
+  bu uc ayar ondan yuklenir (Olaylar: 'Hesap seti yuklendi: ...'). Ana hesaplarla Press hesaplari arasinda gidip
+  gelince gruplar birikmez. Ilk geciste set yoksa yan hesap adlari eskisi gibi ayara eklenir, sonraki geciste o
+  set saklanir. Ayarlar > Karakter ve parti > 'Hesap setleri' kayitli setleri gosterir.
 - ANALIZ SEKMESI: 'Spotlara gore kazanc / saat' grafigi kalkti (Slot karsilastirmasiyla ayniydi); 'En cok kazandiran
   esyalar' tam genislikte. Yeni 'Gun / hafta' tablosu: gunluk ya da haftalik (pzt-paz) oturum, sure, mob, kazanc,
   pot, net, net / saat (yeniden eskiye). Donemde 'Bugun' de var. Hesaplar analiz.py'de (iki sekme ayni filtreyi

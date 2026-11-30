@@ -35,6 +35,9 @@ class DevamBolumu(object):
                 "hourly_kills": {str(k): int(v) for k, v in self.hourly_kills.items()},
                 "items": items,
                 "drop_log": [list(x) for x in self.drop_log],
+                "esya_soru": [dict(q) for q in self.item_questions],          # 4.8
+                "esya_soru_gorulen": [list(k) for k in self._item_q_seen],
+                "satis": dict(self.sale_prices),
                 "kill_times": list(self.kill_times), "coin_log": [list(x) for x in self.coin_log],
                 "loot_times": list(self.loot_times),
                 "coins_shared": self.coins_shared,
@@ -82,6 +85,9 @@ class DevamBolumu(object):
                 if nk and ik:
                     self.items[nk][ik] += int(c)
             self.drop_log = collections.deque((tuple(x) for x in st.get("drop_log") or []), maxlen=self.drop_log.maxlen)
+            self.item_questions = [dict(q) for q in st.get("esya_soru") or [] if isinstance(q, dict) and q.get("name")]
+            self._item_q_seen = set(tuple(k) for k in st.get("esya_soru_gorulen") or [] if len(k) == 2)
+            self.sale_prices = {str(k): int(v) for k, v in (st.get("satis") or {}).items() if v}
             self.kill_times = collections.deque(st.get("kill_times") or [], maxlen=self.kill_times.maxlen)
             self.coin_log = collections.deque((tuple(x) for x in st.get("coin_log") or []), maxlen=self.coin_log.maxlen)
             self.loot_times = collections.deque(st.get("loot_times") or [], maxlen=self.loot_times.maxlen)

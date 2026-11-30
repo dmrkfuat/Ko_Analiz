@@ -106,6 +106,8 @@ class DurumBolumu(object):
                 # 4.6: pot masrafı ve net kazanç (yalnızca senin potların, senin kazancından düşülür)
                 "pots_used": dict(self.pots_used), "pot_cost": self.pot_cost(), "pot_prices": self.pot_prices(),
                 "item_market": dict(self.market_item_prices or {}),
+                "esya_soru": [dict(q) for q in self.item_questions],        # 4.8: ana ekrandaki eşya sorusu
+                "satis": dict(self.sale_prices),                            # 4.8: gerçek satış fiyatları
                 "valuable_live": self._valuable_live(),               # 4.8: değerli eşyalar · canlı
                 # 4.7: tur
                 "tur_start": self.tur_start, "tur_n": len(self.turs) + 1, "turs": [dict(t) for t in self.turs],

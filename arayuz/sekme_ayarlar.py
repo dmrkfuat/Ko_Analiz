@@ -96,6 +96,13 @@ class AyarlarSekmesi(object):
         row(s, "Aynı kişinin hesapları", lambda p: self._entry(p, strv("loot_people"), 26),
             "isteğe bağlı: bir oyuncunun partideki birden çok karakteri + ile, kişiler virgülle (ör. Ali+Ali2, "
             "Veli+Veli2) · tek pay alırlar · sen ve Diğer hesaplarım her zaman tek kişi · diğerleri otomatik")
+        switch(s, "item_ask", "Yeni eşya sorusu",
+               "listede olmayan eşya düşünce 'değerli mi?', fiyatı olmayan değerli drop gelince 'fiyat?' diye ana "
+               "ekranda ve Telegram'da sorulur (4.8)")
+        row(s, "Hesap setleri", lambda p: tk.Label(p, textvariable=self._sets_var(), bg=p.cget("bg"), fg=FG,
+                                                   font=ui.font(9), anchor="w", justify="left", wraplength=420),
+            "karakter değişince (sol üstten okunur ya da burada yazınca) eski karakterin Diğer hesaplarım / Aynı "
+            "kişinin hesapları / Parti üyeleri ayarı saklanır, yeni karakterin seti varsa yüklenir")
         self.sv["loot_scope"] = tk.StringVar(value=c.get("loot_scope", "degerli"))
         row(s, "Pay edilen", lambda p: ui.Segmented(p, self.sv["loot_scope"],
                                                     [("degerli", "Değerli işaretliler", "#2f6fed"),
@@ -281,6 +288,11 @@ class AyarlarSekmesi(object):
             "git.uxidee.com → Ayarlar → Uygulamalar → yalnızca 'repository' yetkili token; ko_takip.json'da saklanır")
         switch(s, "status_file", "Canlı durum dosyası (durum.json)", "Claude gece takibinde bunu okuyabilir")
         switch(s, "save_lines", "Okunan tüm satırları dosyaya yaz", "teşhis için")
+        switch(s, "line_journal", "Okunan satır günlüğü",
+               "drop / coin satırları ve neye bağlandıkları: Drop'lar > Okunan satırlar, Telegram /satirlar, "
+               "Raporlar\\satir_gunlugu.txt (4.8)")
+        switch(s, "region_check", "Başlat'ta bölge kontrolü",
+               "takip başlayınca bölgeler denenir; okunamayan bölge otomatik bulunup düzeltilir (4.8)")
         switch(s, "debug_record", "Teşhis kaydı (mesaj kutusu kareleri)",
                "her oturumun ilk ~5 dk'sı Raporlar\\teshis_log'a; 130 MB'a kadar yer kaplayabilir")
         self.sv["capture"] = tk.StringVar(value=dict(CAPTURE_MODES).get(c.get("capture"), CAPTURE_MODES[0][1]))
@@ -306,6 +318,20 @@ class AyarlarSekmesi(object):
         return fr
 
     # ------------------------------------------------------------ ayarlar
+    def _sets_text(self):
+        sets = self.cfg.get("hesap_setleri") or {}
+        main = (self.cfg.get("main_name") or "").strip()
+        if not sets:
+            return "henüz yok — karakter ilk değiştiğinde kendiliğinden oluşur"
+        return "kayıtlı: " + ", ".join("%s%s" % (k, " (şu an)" if k == main else "") for k in sorted(sets, key=str.lower))
+
+    def _sets_var(self):
+        """'Hesap setleri' satırının metni (karakter geçişinde / kayıtta güncellenir)."""
+        v = getattr(self, "_sets_sv", None)
+        if v is None:
+            v = self._sets_sv = tk.StringVar(value=self._sets_text())
+        return v
+
     def _settings_save(self):
         c, sv = dict(self.cfg), self.sv
         try:
@@ -339,8 +365,24 @@ class AyarlarSekmesi(object):
         c["market_server"] = c["market_server"].upper()
         c["capture"] = {t: m for m, t in CAPTURE_MODES}.get(sv["capture"].get(), "auto")
         old_auto = self.cfg.get("autostart")
+        # 4.8: karakter adı elle değişti: eski karakterin hesap seti saklanır, yeninin seti varsa (bu kayıtta
+        # değiştirilmeyen alanlara) yüklenir
+        om, nm = (self.cfg.get("main_name") or "").strip(), c.get("main_name", "")
+        if om and nm and om != nm:
+            sets = {k: dict(v) for k, v in (self.cfg.get("hesap_setleri") or {}).items()}
+            sets[om] = {k: str(self.cfg.get(k, "") or "") for k in core.SET_KEYS}
+            got = sets.get(nm)
+            if got:
+                for k in core.SET_KEYS:
+                    if c.get(k, "") == (self.cfg.get(k, "") or ""):
+                        c[k] = got.get(k, "")
+                        if k in sv:
+                            sv[k].set(c[k])
+            c["hesap_setleri"] = sets
         self.cfg.update(c)                       # aynı sözlük: çalışan takip yeni değerleri hemen görür
         save_cfg_file(self.cfg)
+        if getattr(self, "_sets_sv", None) is not None:
+            self._sets_sv.set(self._sets_text())        # 4.8
         self.cfg.update(core.load_config(CFG_PATH))     # 4.2: sınır dışı değerler (ör. eşik 0) düzeltilsin
         if bool(old_auto) != bool(self.cfg["autostart"]):
             if not set_autostart(self.cfg["autostart"]):

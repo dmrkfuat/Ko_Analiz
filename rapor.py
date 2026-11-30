@@ -369,6 +369,8 @@ def build_report(t):
         if s.get("party_size", 1) > 1:
             v += " (%d kişi, coin ortak)" % s["party_size"]
         lines.append(v)
+    if s.get("satis"):                                       # 4.8: gerçek satış fiyatları
+        lines.append("Satış fiyatıyla: " + ", ".join("%s %s" % (k, fmt_coin(v)) for k, v in sorted(s["satis"].items())))
     pl = pot_line(s, dur)
     if pl:
         lines.append(pl)

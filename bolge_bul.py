@@ -456,6 +456,34 @@ def bul(frame, cfg=None):
     return out
 
 
+# 4.8: Başlat'ta denenen bölgeler (açan ayar): okunamayan bölge otomatik bulunup düzeltilir. Mesaj / sohbet kutusu
+# burada yok: onların kayması okuma döngüsünde zaten izlenir (satır başı kesik uyarısı, sol kenar düzeltmesi).
+KONTROL = (("hud", None), ("board", None), ("self_hp", "self_enabled"), ("pos", None), ("gold", "gold_enabled"),
+           ("weight", "weight_enabled"), ("inventory", "inv_enabled"), ("nearby", "stranger_enabled"),
+           ("party_hp", "hp_enabled"))
+
+
+def kontrol(frame, cfg):
+    """Takip başında: açık özelliklerin bölgeleri okunuyor mu; okunamayanlar için otomatik bulunan, okuyucunun
+    doğruladığı kutu. Dönüş: {anahtar: (eski kutu, yeni kutu, okunan)} — boşsa sorun yok ya da bulunamadı (ör. envanter
+    kapalı: ikisi de okunamaz, dokunulmaz)."""
+    regs = cfg.get("regions") or {}
+    bad = []
+    for k, opt in KONTROL:
+        if opt and not cfg.get(opt, True):
+            continue
+        crop, b = _crop(frame, regs.get(k)) if core._valid_box(regs.get(k)) else (None, None)
+        r = _safe(_check, k, crop, cfg) if crop is not None else None
+        if not (r and r[0]):
+            bad.append(k)
+    if not bad:
+        return {}
+    res = bul(frame, cfg)
+    new = uygula(regs, {k: res[k] for k in bad})
+    return {k: (regs.get(k), new[k], res[k]["not"]) for k in bad
+            if res[k]["bulundu"] and list(new.get(k) or []) != list(regs.get(k) or [])}
+
+
 YAKIN = 4               # bulunan kutu eskisinden en çok bu kadar farklıysa eski kutu yerinde kalır
 
 
@@ -474,4 +502,4 @@ def uygula(old, sonuc):
     return new
 
 
-__all__ = ["bul", "uygula", "NEDEN"]
+__all__ = ["bul", "uygula", "kontrol", "NEDEN"]

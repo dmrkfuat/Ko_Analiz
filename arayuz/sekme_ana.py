@@ -7,6 +7,7 @@ import tkinter as tk
 from tkinter import messagebox, ttk
 
 import core
+import itemdb
 import ui
 from arayuz.ortak import BG, FG, PANEL, MUTED, DIM, GOOD, BAD, WARN, GOLD, GREEN, AMBER, BLUE, PURPLE, MAX_EVENTS, \
     EVENT_COLORS
@@ -43,6 +44,7 @@ class AnaEkranSekmesi(object):
             w.grid(row=r, column=col, rowspan=rs, sticky="nsew", padx=(0 if col == 0 else 6, 0), pady=(0 if r == 0 else 6, 0))
             setattr(self, attr, w)
         self._build_loot(grid, len(self.HOME_CARDS))
+        self._build_itemq(grid, len(self.HOME_CARDS) + 1)               # 4.8: yeni / fiyatsız eşya sorusu
         ev = ui.Card(body, "Canlı olaylar", subtitle="en yeni üstte · çift tık: ekran görüntüsü", accent=AMBER, pad=10)
         ev.grid(row=0, column=1, sticky="nsew")
         eb = tk.Frame(ev.body, bg=PANEL)
@@ -208,6 +210,7 @@ class AnaEkranSekmesi(object):
         self._mini_render(s)                                # 4.8
         self._render_valuable(s)                            # 4.8: değerli eşyalar · canlı
         self._render_loot(s)                                # 4.8: ortak loot sorusu / durumu
+        self._render_itemq(s)                               # 4.8: yeni / fiyatsız eşya sorusu
         if self.tray and self.worker and self.started_at:
             self.tray.set_title("KO Takip — %s · %s" % (core._hms(s.get("active_sec", 0)),
                                                          "duraklatıldı" if s.get("paused") else (", ".join(s["active"]) or "sorun yok")))
@@ -238,6 +241,109 @@ class AnaEkranSekmesi(object):
         inner.bind("<Configure>", lambda e: self.lbl_loot_sub.config(wraplength=max(160, e.width - 4)))
         self._loot_view = None
         self._loot_asked = None
+
+    # ---- 4.8: eşya sorusu: listede olmayan eşya düştü (değerli mi?) / değerli drop'un fiyatı yok (fiyat?)
+    def _build_itemq(self, grid, row):
+        f = tk.Frame(grid, bg=PANEL)
+        f.grid(row=row, column=0, columnspan=2, sticky="nsew", pady=(6, 0))
+        f.grid_remove()                                   # yalnız soru varken görünür
+        self.iq_frame = f
+        tk.Frame(f, bg=GOLD, width=3).pack(side="left", fill="y")
+        inner = tk.Frame(f, bg=PANEL)
+        inner.pack(side="left", fill="both", expand=True, padx=(9, 7), pady=5)
+        top = tk.Frame(inner, bg=PANEL)
+        top.pack(fill="x")
+        tk.Label(top, text=ui.upper("Eşya sorusu"), bg=PANEL, fg=ui.mix(GOLD, MUTED, 0.35),
+                 font=ui.font(8, "bold")).pack(side="left")
+        bar = tk.Frame(top, bg=PANEL)
+        bar.pack(side="right")
+        self.iq_price = tk.StringVar()
+        self.iq_entry = tk.Entry(bar, textvariable=self.iq_price, width=9, bg=ui.PANEL2, fg=FG, insertbackground=FG,
+                                 relief="flat", font=ui.font(10))
+        self.iq_entry.bind("<Return>", lambda e: self._iq_click("price" if self._iq_cur and self._iq_cur[0] == "price"
+                                                                 else "valuable"))
+        self.iq_btns = {"valuable": ui.Btn(bar, "★ Değerli", lambda: self._iq_click("valuable"), kind="green"),
+                        "normal": ui.Btn(bar, "Normal", lambda: self._iq_click("normal")),
+                        "junk": ui.Btn(bar, "Değersiz", lambda: self._iq_click("junk")),
+                        "price": ui.Btn(bar, "Kaydet", lambda: self._iq_click("price"), kind="green"),
+                        "later": ui.Btn(bar, "Sonra", lambda: self._iq_click("later"))}
+        self.lbl_iq = tk.Label(inner, text="", bg=PANEL, fg=GOLD, font=ui.font(11, "bold"), anchor="w", justify="left")
+        self.lbl_iq.pack(fill="x")
+        self.lbl_iq_sub = tk.Label(inner, text="", bg=PANEL, fg=MUTED, font=ui.font(9), anchor="w", justify="left")
+        self.lbl_iq_sub.pack(fill="x")
+        inner.bind("<Configure>", lambda e: self.lbl_iq_sub.config(wraplength=max(160, e.width - 4)))
+        self._iq_view, self._iq_cur = None, None
+
+    def _render_itemq(self, s):
+        qs = (s.get("esya_soru") or []) if self.worker else []
+        if not qs:
+            if self._iq_view is not None:
+                self.iq_frame.grid_remove()
+                self._iq_view, self._iq_cur = None, None
+            return
+        q = qs[0]
+        if self._iq_cur != (q["kind"], q["name"]):
+            self._iq_cur = (q["kind"], q["name"])
+            self.iq_price.set("")
+        more = "   (+%d soru daha)" % (len(qs) - 1) if len(qs) > 1 else ""
+        who = (" · " + q["who"]) if q.get("who") else ""
+        if q["kind"] == "new":
+            text = "🆕 %s — listede yok%s%s" % (q["name"], who, more)
+            sub = ("Değerli mi? Fiyatını biliyorsan kutuya yaz (ör. 5m; boş da olur) · Telegram: /degerli %s 5m · "
+                   "/normal · /degersiz" % q["name"])
+            keys = ("valuable", "normal", "junk", "later")
+        else:
+            text = "💎 %s — fiyatı yok%s%s" % (q["name"], who, more)
+            sub = "Fiyatı yaz (ör. 5m): ortak loot payı ve kazanç bununla hesaplanır · Telegram: /fiyat %s 5m" % q["name"]
+            keys = ("price", "later")
+        self.lbl_iq.config(text=text)
+        self.lbl_iq_sub.config(text=sub)
+        if self._iq_view != keys:
+            self._iq_view = keys
+            for b in self.iq_btns.values():
+                b.pack_forget()
+            self.iq_entry.pack_forget()
+            self.iq_entry.pack(side="left", padx=(0, 2))
+            for k in keys:
+                self.iq_btns[k].pack(side="left", padx=(6, 0))
+            self.iq_frame.grid()
+
+    def _iq_click(self, kind):
+        if not self._iq_cur:
+            return
+        name, price, t = self._iq_cur[1], None, self.iq_price.get().strip()
+        if t and kind not in ("later", "junk"):
+            try:
+                price = itemdb.parse_price(t)
+            except ValueError as e:
+                messagebox.showerror("KO Takip", str(e))
+                return
+        if kind == "price" and not price:
+            messagebox.showinfo("KO Takip", "Fiyatı yaz (ör. 5m).")
+            return
+        self._item_answer(name, kind, price)
+
+    def _item_answer(self, name, kind, price=None):
+        """Eşya sorusunun cevabı (ana ekran / Telegram): 'valuable' | 'normal' | 'junk' | 'price' | 'later'.
+        Eşya listeye yazılır (takipteki tanınmayan sayımı ve drop kaydı da bu ada geçer), soru kalkar."""
+        msg = None
+        if kind != "later":
+            v = self.itemdb.items.get(name) or {}
+            p = price if price is not None else v.get("price", 0)
+            if kind == "price":
+                self.itemdb.set(name, p, v.get("valuable", True) if v else True, junk=False)
+            else:
+                self.itemdb.set(name, 0 if kind == "junk" else p, kind == "valuable", junk=kind == "junk")
+            self._items_changed()
+            msg = "'%s' %s%s" % (name, {"valuable": "değerli olarak listeye eklendi", "normal": "listeye eklendi",
+                                        "junk": "değersiz olarak işaretlendi", "price": "fiyatı yazıldı"}[kind],
+                                 (" · tanesi %s" % core.fmt_coin(p)) if p and kind != "junk" else "")
+            self.add_event(msg, "info")
+        w = self.worker
+        if w:
+            w.tracker.answer_item_q(name)
+        self.last_version = -1
+        return msg
 
     def _loot_set(self, on, whole):
         w = self.worker

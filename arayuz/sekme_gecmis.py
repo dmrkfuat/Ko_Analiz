@@ -170,6 +170,8 @@ class GecmisSekmesi(object):
             return None
         if self.itemdb.noearn(label):
             return 0
+        if (s.get("satis") or {}).get(label):
+            return s["satis"][label]                     # 4.8: gerçek satış fiyatı girilmiş
         m = self._cur_market()
         p = m.get(label.lower()) if m else None
         return p or self.itemdb.price(label) or analiz.item_then_price(label, s)

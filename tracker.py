@@ -106,6 +106,7 @@ class Tracker(SatirBolumu, PartiBolumu, SlotBolumu, TurBolumu, PotBolumu, DevamB
             self.main_key = self.names.add_main(name, fixed=True) if name else None
             self._main_cand = None               # 4.8: sol üstte okunan başka karakter (art arda okunma)
             self._alt = None                     # 4.8: (eski ana ad, yeni ana ad): yan hesap adı dönüşümü
+            self._set_loaded = False             # 4.8: karakter geçişinde yeni karakterin hesap seti yüklendi
             self.cfg_dirty = False               # 4.8: karakter / yan hesap ayara yazıldı (arayüz kaydeder)
             self.party_hist = collections.deque(maxlen=8)
             self.ref = int(self.cfg.get("ref_party", 0) or 0)
@@ -214,6 +215,13 @@ class Tracker(SatirBolumu, PartiBolumu, SlotBolumu, TurBolumu, PotBolumu, DevamB
             # 4.8: ortak loot kararları [(zaman, açık mı, slot bölümü anahtarı, slot adı)]: ana ekrandaki soru / aç-kapat
             self.loot_marks = []
             self._ortak_c = (None, None)         # 4.8: ortak drop hesabı önbelleği (anahtar, sonuç)
+            # 4.8: listede olmayan eşya / fiyatsız değerli drop soruları (ana ekran kartı, Telegram); oturumda eşya
+            # başına bir kez sorulur
+            self.item_questions = []
+            self._item_q_seen = set()
+            self.sale_prices = {}                # 4.8: gerçek satış fiyatı {eşya: tanesi}: bu takipte kazanç bununla
+            self.line_log = collections.deque(maxlen=3000)   # 4.8: okunan satır günlüğü (ne okundu, neye bağlandı)
+            self._line_new = []                  # dosyaya henüz yazılmamış günlük satırları
             # 4.6: pot masrafı — harcanan pot adedi (alım sayılmaz) ve zamanı (slot bazlı masraf için)
             self.pots_used = collections.Counter()
             self.pot_use_log = collections.deque(maxlen=30000)    # (zaman, pot adı, adet)
@@ -471,12 +479,17 @@ class Tracker(SatirBolumu, PartiBolumu, SlotBolumu, TurBolumu, PotBolumu, DevamB
             self.main_fixed = True
             self.cfg["main_name"] = new
             self.cfg_dirty = True
+            # 4.8: hesap seti: eski karakterin grupları saklanır, yeninin seti varsa yüklenir
+            self._set_loaded = core.hesap_seti(self.cfg, old if old != "Karakter" else None, new)
             lo, ln = old.lower(), new.lower()
             if old != "Karakter" and len(new) - len(old) >= 2 and (ln.endswith(lo) or ln.startswith(lo)):
                 self._alt = (old, new)
             self.version += 1
         self.log("bilgi", "Karakter değişti: %s → %s (sol üstten okundu; ayardaki karakter adı güncellendi)"
                  % (old, new), "notice")
+        if self._set_loaded:
+            self.log("bilgi", "Hesap seti yüklendi: %s · Diğer hesaplarım: %s · Aynı kişinin hesapları: %s" % (
+                new, self.cfg.get("own_chars") or "—", self.cfg.get("loot_people") or "—"), "info")
         self._apply_alt_map()
 
     def alt_name(self, name):
@@ -508,6 +521,8 @@ class Tracker(SatirBolumu, PartiBolumu, SlotBolumu, TurBolumu, PotBolumu, DevamB
                 t = self.alt_name(o)
                 if t in board and t not in own and t not in add:
                     add.append(t)
+            if getattr(self, "_set_loaded", False):
+                return                          # 4.8: yeni karakterin kendi hesap seti yüklendi: ayara ekleme yok
             if add:
                 self.cfg["own_chars"] = ", ".join(own + add)
                 self.cfg_dirty = True
@@ -537,11 +552,19 @@ class Tracker(SatirBolumu, PartiBolumu, SlotBolumu, TurBolumu, PotBolumu, DevamB
         with self.lock:
             self.itemdb = db
             self.itemsb.set_vocab(db.vocab())
+            ren = {}
             for ctr in self.items.values():
                 for ik in [k for k in ctr if k[0] == "u"]:
-                    c = self.itemsb.match_vocab(self.itemsb.display(ik))
+                    old = self.itemsb.display(ik)
+                    c = self.itemsb.match_vocab(old)
                     if c:
                         ctr[("v", c)] += ctr.pop(ik)
+                        ren[old] = c
+            if ren:      # 4.8: drop kaydı (ortak loot, saatlik akış) da listedeki adla; soru da kalkar
+                self.drop_log = collections.deque(((t, w, ren.get(l, l)) for t, w, l in self.drop_log),
+                                                  maxlen=self.drop_log.maxlen)
+                self.item_questions = [q for q in self.item_questions if q["name"] not in ren]
+            self._ortak_c = (None, None)
             self.version += 1
 
     def finish(self):
@@ -550,6 +573,7 @@ class Tracker(SatirBolumu, PartiBolumu, SlotBolumu, TurBolumu, PotBolumu, DevamB
                 self.resume(quiet=True)          # takip bitiyor, devam etmiyor
             self.ended = time.time()
             self._flush_pending(float("inf"))
+        self.flush_journal()                     # 4.8: okunan satır günlüğünün son satırları
 
 
 # ------------------------------------------------------------- tek seferlik test

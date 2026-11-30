@@ -6,6 +6,7 @@ import collections, datetime, json, os, threading, time, traceback
 import tkinter as tk
 from tkinter import messagebox
 
+import bolge_bul
 import core
 import itemdb
 import ko_fiyat_pr
@@ -81,6 +82,9 @@ class OturumBolumu(object):
         except Exception:
             log_error("takibe devam", traceback.format_exc())
         self.worker.start()
+        if self.cfg.get("region_check", True):           # 4.8: bölgeler denenir, okunamayan otomatik düzeltilir
+            w0 = self.worker
+            self.after(15000, lambda: self._region_check(w0))
         paused = self.worker.tracker.paused              # 4.8: güncellemeden önce duraklatılmış takip
         self.btn_start.config(state="disabled")
         self.btn_stop.config(state="normal")
@@ -95,6 +99,39 @@ class OturumBolumu(object):
         self.add_event("Takip başladı%s (%s)" % (" · " + self.cfg["spot"] if self.cfg["spot"] else "",
                                                 "oyun penceresi bulundu" if found else "oyun penceresi bulunamadı, ekrandan okunacak"), "info")
         return True
+
+    def _region_check(self, w, tries=0):
+        """4.8: takip başladıktan ~15 sn sonra açık özelliklerin bölgeleri denenir; okunamayan bölge için otomatik
+        bulunan (okuyucunun doğruladığı) kutu kaydedilir. Oyun penceresi henüz yoksa birkaç kez yeniden denenir."""
+        if w is not self.worker or w is None:
+            return
+        fr = getattr(w, "last_frame", None)
+        if fr is None:
+            if tries < 8:
+                self.after(10000, lambda: self._region_check(w, tries + 1))
+            return
+        fr, cfg = fr.copy(), self.cfg
+
+        def work():
+            try:
+                res = bolge_bul.kontrol(fr, cfg)
+            except Exception:
+                log_error("bölge kontrolü", traceback.format_exc())
+                return
+            if res:
+                self.q.put(("ui", lambda: self._region_fix(w, res), None))
+        threading.Thread(target=work, daemon=True).start()
+
+    def _region_fix(self, w, res):
+        if w is not self.worker:
+            return
+        regions = {k: list(v) for k, v in self.cfg["regions"].items()}
+        for k, (_old, new, _note) in res.items():
+            regions[k] = list(new)
+        self._calibrate_save(regions, self.cfg.get("regions_space", "client"))
+        names = ", ".join("%s (%s)" % (core.REGION_NAMES.get(k, k), r[2]) for k, r in res.items())
+        w.tracker.log("bilgi", "Okunamayan bölgeler otomatik düzeltildi: %s · istersen 'Bölgeleri Ayarla'dan bak"
+                      % names, "notice")
 
     def _finish_worker(self):
         w = self.worker
@@ -210,6 +247,7 @@ class OturumBolumu(object):
             if ends:
                 st["approx_until"] = max(ends)
         tr.import_state(st)
+        tr.journal_preload()                                 # 4.8: okunan satır günlüğü güncellemeden önceyle
         paused = bool(st.get("paused"))
         if paused:
             tr.pause(quiet=True)                             # 4.8: güncellemeden önce duraklatılmıştı

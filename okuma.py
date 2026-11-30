@@ -255,6 +255,8 @@ class Worker(threading.Thread):
                             tr.save_shot(idx, frame)
                     if tick % 15 == 0 and self.cfg.get("status_file", True):
                         tracker.write_status(STATUS_PATH, tr.status_dict(True))
+                    if tick % 15 == 0:
+                        tr.flush_journal()                      # 4.8: okunan satır günlüğü
                 except Exception:
                     had_err = True
                     self._err("görüntü yakalama", traceback.format_exc())

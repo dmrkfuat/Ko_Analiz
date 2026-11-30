@@ -344,10 +344,12 @@ class Cerceve(object):
         if getattr(w.tracker, "cfg_dirty", False):                 # 4.8: karakter / yan hesaplar ayara yazıldı
             w.tracker.cfg_dirty = False
             save_cfg_file(self.cfg)
-            for k in ("main_name", "own_chars", "loot_people"):
+            for k in ("main_name", "own_chars", "loot_people", "party_members"):
                 v = getattr(self, "sv", {}).get(k)
                 if v is not None:
                     v.set(self.cfg.get(k, ""))
+            if getattr(self, "_sets_sv", None) is not None:
+                self._sets_sv.set(self._sets_text())                 # 4.8: hesap setleri
         if getattr(w.tracker, "regions_dirty", False):             # 4.8: mesaj kutusu bölgesi düzeltildi
             w.tracker.regions_dirty = False
             save_cfg_file(self.cfg)
