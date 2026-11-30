@@ -86,7 +86,7 @@ git push
 | `ko_takip.py` | Giriş noktası: paketleri yükler, `App`'i açar. Eski adları da verir (`ko_takip.App`, `ko_takip.HISTORY_PATH` ...) |
 | `ortam.py` | Uygulama klasörü, veri dosyalarının yolları, `log_error`, `save_cfg_file` |
 | `okuma.py` | Okuma döngüsü (`Worker`) ve tek kare yakalama (`grab_game`) |
-| `bolge_bul.py` | 'Bölgeleri Ayarla' otomatik: arayüz parçaları karede bulunur (can / mana barları, mor tablo barları, parti can barları, koyu mesaj kutusu, Location noktaları, envanter ızgarası), bölgeler yerleştirilip okuyucularla doğrulanır |
+| `bolge_bul.py` | 'Bölgeleri Ayarla' otomatik: arayüz parçaları karede bulunur (can / mana barları, renkli tablo barları, parti can barları, koyu mesaj kutusu, Location noktaları, envanter ızgarası), bölgeler yerleştirilip okuyucularla doğrulanır |
 | `arayuz/` | Ana pencere `App` (bkz. aşağıdaki tablo) |
 | `metinler.py` | Telegram ve özet metinleri: `/durum`, saatlik özet, bitiş özeti, gün / hafta özeti, "Diğer hesaplarım" blokları (Tk'siz, saf işlevler) |
 | `tracker.py` | `Tracker`: bütün durum alanları (`reset`), duraklatma, olay kaydı, zamanlayıcılar, Test Et (`diagnose`) |

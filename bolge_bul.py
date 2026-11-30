@@ -6,7 +6,7 @@ bir işaretle bulunur, bölge o işarete göre yerleştirilir ve programın kend
 
   sol üst can / mana barları (kırmızı bar, hemen altında aynı yerden başlayan mavi bar)
         → kendi can / mana, üstündeki 'Lv60 Ad' satırı (karakter adı), altındaki konum satırı
-  Party War Board'un mor yüzde barları (alt alta, aynı yerden başlayan)       → parti tablosu
+  Party War Board'un renkli yüzde barları (alt alta, aynı yerden başlayan)   → parti tablosu
   parti panelindeki alt alta, düzenli aralıklı kırmızı can barları            → parti paneli
   sağ alttaki koyu, düz zeminli kutu                                         → mesaj kutusu
   sol alttaki 'Location' listesinin 20 px aralıklı renkli noktaları          → yakındaki oyuncular,
@@ -17,7 +17,7 @@ bir işaretle bulunur, bölge o işarete göre yerleştirilir ve programın kend
 
 Bulunamayan ya da okuyucusu doğrulamayan bölge için eski kutu korunur (ör. envanter kapalıysa, partide değilsen).
 Kare diske yazılmaz; yalnız bellekte işlenir."""
-import collections
+import collections, traceback
 
 import numpy as np
 import cv2
@@ -80,28 +80,52 @@ def _bars(fr):
 
 
 # ------------------------------------------------------------------ Party War Board
-def _board_cands(fr):
-    b, g, r = _i16(fr)
-    purple = ((r >= 80) & (b >= 80) & (np.minimum(r, b) - g >= 40)).astype(np.uint8)
-    m = cv2.morphologyEx(purple, cv2.MORPH_CLOSE, np.ones((5, 15), np.uint8))
-    n, _lab, st, _c = cv2.connectedComponentsWithStats(m, connectivity=8)
-    out = []
-    for i in range(1, n):
-        x, y, w, h, area = [int(v) for v in st[i]]
-        if w < 100 or not 12 <= h <= 260 or area < 0.35 * w * h:
+def _board_cands(fr, skip=None):
+    """Party War Board'un yüzde barları: alt alta, aynı x'ten başlayan, tek renkli yatay şeritler. Barların rengi
+    duruma göre değişir (29.11 mor, 30.11 yeşil): her renk aralığı ayrı denenir. En çok hizalı barı olanlar önce;
+    ilk ikisinin bir / iki bar yukarı kaydırılmışı da aday (ilk sıradaki bar başka renkteyse). skip: kendi can / mana
+    barların (tablo sanılmasın)."""
+    hsv = cv2.cvtColor(np.ascontiguousarray(fr), cv2.COLOR_BGR2HSV)
+    hue = hsv[:, :, 0].astype(np.int16)
+    col = (hsv[:, :, 1] >= 80) & (hsv[:, :, 2] >= 70)
+    found = []
+    for h0 in range(0, 180, 10):
+        mask = (col & ((hue - h0) % 180 < 20)).astype(np.uint8)
+        if int(mask.sum()) < 400:
             continue
-        bands = _row_bands(purple[y:y + h, x:x + w].astype(bool), max(12, w // 8), 8, 24)
-        if not bands:
-            continue
-        lefts = [x + bl for _a, _b, bl, _r in bands]
-        left = int(np.median(lefts))
-        right = x + max(br for _a, _b, _l, br in bands)
-        top = y + bands[0][0]
-        d = [bands[k + 1][0] - bands[k][0] for k in range(len(bands) - 1)]
-        pitch = int(np.median(d)) if d and 14 <= np.median(d) <= 30 else 18
-        out.append((area, [left - 28, top - 23, right + 4, top + 8 * pitch + 5]))
-    out.sort(key=lambda t: -t[0])
-    return [bx for _a, bx in out[:4]]
+        m = cv2.morphologyEx(mask, cv2.MORPH_CLOSE, np.ones((5, 15), np.uint8))
+        n, _lab, st, _c = cv2.connectedComponentsWithStats(m, connectivity=8)
+        for i in range(1, n):
+            x, y, w, h, area = [int(v) for v in st[i]]
+            if w < 100 or not 12 <= h <= 260 or area < 0.35 * w * h:
+                continue
+            bands = _row_bands(mask[y:y + h, x:x + w].astype(bool), max(12, w // 8), 8, 24)
+            if not bands:
+                continue
+            sub = mask[y:y + h, x:x + w]
+            # bar dolu bir şerittir (üstündeki yazının dışında en az bir satırı baştan sona renkli); mesaj kutusundaki
+            # renkli yazı satırları da hizalı ve aralıklıdır ama hiçbir satırı dolu değildir
+            bands = [bd for bd in bands if sub[bd[0]:bd[1], bd[2]:bd[3] + 1].mean(axis=1).max() >= 0.9]
+            if not bands:
+                continue
+            med = sorted(bl for _a, _b, bl, _r in bands)[len(bands) // 2]
+            bands = [bd for bd in bands if abs(bd[2] - med) <= 3]          # barlar aynı x'ten başlar
+            left = x + med
+            right = x + max(br for _a, _b, _l, br in bands)
+            top = y + bands[0][0]
+            if skip and core.boxes_overlap([left, top, right, y + bands[-1][1]], skip):
+                continue
+            d = [bands[k + 1][0] - bands[k][0] for k in range(len(bands) - 1)]
+            pitch = int(np.median(d)) if d and 14 <= np.median(d) <= 30 else 18
+            box = [left - 28, top - 23, right + 4, top + 8 * pitch + 5]
+            if any(max(abs(p - q) for p, q in zip(box, f[1])) <= 3 for f in found):
+                continue                                               # komşu renk aralığından aynı tablo
+            found.append(((len(bands), area), box, pitch))
+    found.sort(key=lambda t: t[0], reverse=True)
+    out = [bx for _s, bx, _p in found[:5]]
+    for _s, bx, p in found[:2]:
+        out += [[bx[0], bx[1] - k * p, bx[2], bx[3] - k * p] for k in (1, 2)]
+    return out
 
 
 # ------------------------------------------------------------------ parti paneli
@@ -321,8 +345,8 @@ def _check(key, crop, cfg):
         p = core.read_pos(crop)
         return bool(p), ("%s %d, %d" % p) if p else "konum okunamadı"
     if key == "board":
-        n, _idx = core.read_board(crop)
-        return n >= 1, "%d kişi" % n
+        n, idx = core.read_board(crop)                      # ilk sıra (1.) kutuda olmalı: tablonun üstü kesilmesin
+        return n >= 1 and (min(idx) == 1 if idx else True), "%d kişi" % n
     if key == "party_hp":
         s = detectors.PartyHP().analyze(crop)
         return bool(s), "%d can barı" % len(s)
@@ -360,6 +384,19 @@ NEDEN = {
 }
 
 
+def _safe(fn, *args):
+    """Bir bulucunun hatası diğer bölgeleri engellemesin: hata kaydına yazılır, o bölge bulunamamış sayılır."""
+    try:
+        return fn(*args)
+    except Exception:
+        try:
+            from ortam import log_error
+            log_error("bolge_bul.%s" % getattr(fn, "__name__", "?"), traceback.format_exc())
+        except Exception:
+            pass
+        return None
+
+
 def bul(frame, cfg=None):
     """Her bölge için {"box": [x0,y0,x1,y1] | None, "bulundu": bool, "not": açıklama}. Sıra: core.REGION_NAMES."""
     cfg = cfg or {}
@@ -374,7 +411,8 @@ def bul(frame, cfg=None):
             crop, b = _crop(frame, box)
             if b is None:
                 continue
-            ok, note = _check(key, crop, cfg)
+            res = _safe(_check, key, crop, cfg)
+            ok, note = res if res else (False, "okuma hatası")
             if ok:
                 out[key] = {"box": b, "bulundu": True, "not": note}
                 return True
@@ -386,7 +424,7 @@ def bul(frame, cfg=None):
     def shifted(box, dys=(0, -3, 3, -6, 6)):
         return [[box[0], box[1] + d, box[2], box[3] + d] for d in dys]
 
-    bars = _bars(frame)
+    bars = _safe(_bars, frame)
     self_box = None
     if bars:
         L, rt, bb = bars
@@ -394,22 +432,21 @@ def bul(frame, cfg=None):
         put("self_hp", [self_box, [L - 3, rt - 5, L + 206, bb + 9]])
         put("hud", [[L - 17, rt - 33, L + 216, rt - 1], [L - 20, rt - 40, L + 236, rt - 1]])
         put("pos", shifted([L + 12, bb + 8, L + 183, bb + 29]) + [[L, bb + 4, L + 220, bb + 34]])
-    put("board", _board_cands(frame))
-    pp = _party_panel(frame, self_box)
+    put("board", _safe(_board_cands, frame, self_box) or [])
+    pp = _safe(_party_panel, frame, self_box)
     if pp:
         put("party_hp", [pp])
-    lb = _log_box(frame)
+    lb = _safe(_log_box, frame)
     if lb:
         put("log", [lb])
-    nb = _nearby(frame)
+    nb = _safe(_nearby, frame)
     if nb:
         dx, cy = nb
         near = [dx - 3, int(cy) - 125, dx + 160, int(cy) + 16]
         if put("nearby", [near, [dx - 3, int(cy) - 125, dx + 140, int(cy) + 16]]):
-            nx1 = out["nearby"]["box"][2] if out["nearby"]["box"][2] == near[2] else near[2]
-            put("chat", [[nx1, near[1] + 3, nx1 + 383, near[3] + 23]])
+            put("chat", [[near[2], near[1] + 3, near[2] + 383, near[3] + 23]])
     cols, rows = int(cfg.get("inv_cols", 7)), int(cfg.get("inv_rows", 4))
-    inv = _inventory(frame, cols, rows)
+    inv = _safe(_inventory, frame, cols, rows)
     if inv and put("inventory", [inv]):
         gx, gy = out["inventory"]["box"][:2]
         put("gold", shifted([gx + 45, gy - 42, gx + 181, gy - 21]))

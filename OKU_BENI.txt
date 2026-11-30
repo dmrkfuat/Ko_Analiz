@@ -139,7 +139,8 @@ KO TAKIP v4.8.0 - kullanim
   net, kim kac esya aldi, en degerli droplar (kimden), harcanan potlar, olaylar. Donemde 'Bugun' de var. Spot adini
   degistir / Sil secili oturumlarin hepsine uygulanir. Spot karsilastirmasi Analiz'deki Slot karsilastirmasinda.
 - BOLGELERI AYARLA OTOMATIK: 'Bolgeleri Ayarla'ya basinca kutular artik oyun goruntusunden kendiliginden bulunur
-  (2-4 sn): sol ustteki can / mana barlari (karakter adi, can / mana, konum), Party War Board'un mor barlari, parti
+  (2-4 sn): sol ustteki can / mana barlari (karakter adi, can / mana, konum), Party War Board'un renkli yuzde
+  barlari (mor, yesil: renk duruma gore degisir), parti
   panelindeki can barlari, sag alttaki mesaj kutusu, sol alttaki Location listesinin renkli noktalari (yakindakiler
   ve yanindaki sohbet kutusu), envanter izgarasinin bos slotlari (envanter, ustundeki altin ve agirlik) ve ekranin
   ortasi. Bulunan her kutu programin kendi okuyucusuyla denenir (ad, can, konum, parti kisi sayisi, altin ...).
