@@ -4,11 +4,12 @@ Bu depoda birlikte çalışırken izlenecek yol. Kural basit: **herkes kendi dal
 
 ## 1. İlk kurulum (bir kez)
 
-1. Depo sahibi seni **Ayarlar → Katkıda bulunanlar** bölümünden **Yazma** yetkisiyle ekler. git.uxidee.com'da hesabın olmalı.
+1. Depo sahibi seni GitHub'da depo **Settings → Collaborators** bölümünden ekler (depo özel). GitHub hesabın olmalı.
+   (30.11.2026'ya kadar depo git.uxidee.com'daydı.)
 2. [Git](https://git-scm.com/download/win) kur.
 3. Depoyu indir:
    ```bash
-   git clone https://git.uxidee.com/dmrkfuat/KO_Takip.git
+   git clone https://github.com/dmrkfuat/Ko_Analiz.git
    ```
 4. Klasördeki `Kur_ve_Baslat.bat` dosyasını çalıştır. Eksikse Python 3.12'yi, Tesseract OCR'ı ve gerekli paketleri kurar, ardından uygulamayı açar.
 5. İlk açılışta `ko_takip.json` (ayarlar) kendiliğinden oluşur. Oyunda **Bölgeleri Ayarla → Test Et** ile kendi ekranına göre ayarla.
@@ -34,8 +35,8 @@ git commit -m "Pot uyarısı: her pot için ayrı eşik"
 git push -u origin pot-esigi-ayri-ayri
 ```
 
-f) Depo sayfasında çıkan **Yeni Değişiklik İsteği** düğmesine bas. Açıklamaya **ne değiştiğini** ve **nasıl denendiğini** yaz.
-g) Başka biri bakar, sorun yoksa **Birleştir**'e basar. Birleştirdikten sonra dalı silebilirsiniz.
+f) Depo sayfasında çıkan **Compare & pull request** düğmesine bas (ya da `gh pr create`). Açıklamaya **ne değiştiğini** ve **nasıl denendiğini** yaz.
+g) Başka biri bakar, sorun yoksa **Merge**'e basar. Birleştirdikten sonra dalı silebilirsiniz.
 
 Bekleyen bir Değişiklik İsteğine yeni commit eklemek için aynı dalda devam et ve tekrar `git push` yap; istek kendiliğinden güncellenir.
 
@@ -150,9 +151,10 @@ Sürümü tek bir kişi yayınlasın.
 
    Bunu Değişiklik İsteğiyle `main`'e birleştir.
 3. `main`'i çek (`git checkout main && git pull`) ve `Exe_Olustur.bat` ile `KO_Takip.exe`'yi derle.
-4. Depo sayfası → **Sürümler → Yeni Sürüm**:
+4. Depo sayfası → **Releases → Draft a new release** (ya da `gh release create`):
    - Etiket: `v4.3`, hedef: `main`
-   - Başlık: `KO Takip 4.3`; notlara yenilikleri yaz
-   - `KO_Takip.exe`'yi ekler alanına sürükle → **Yayınla**
+   - Başlık: `KO Takip 4.3`; notlara yenilikleri ve `SHA256: <exe'nin sha256'sı>` satırını yaz (program yalnız
+     bu satır varsa kendini günceller)
+   - `KO_Takip.exe`'yi dosya alanına sürükle → **Publish release**
 
 Sürüm numarası: küçük düzeltme `4.3.1`, yeni özellik `4.4`, büyük değişiklik `5.0`.

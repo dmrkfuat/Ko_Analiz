@@ -73,10 +73,14 @@ class PazarBolumu(object):
         if not self.cfg.get("items_sync", True):
             return
 
+        token = (self.cfg.get("gh_token") or "").strip()
+
         def job():
             try:
                 import urllib.request as _ur
-                rq = _ur.Request(core.ITEMS_URL, headers={"User-Agent": "KO-Takip/%s" % core.VERSION})
+                # 4.8: GitHub (özel depo: token ile API'den ham dosya; tokensız herkese açık ham adres)
+                rq = core.gh_request(core.ITEMS_API, token, accept="application/vnd.github.raw") if token else \
+                    core.gh_request(core.ITEMS_RAW, accept="*/*")
                 with _ur.urlopen(rq, timeout=15) as r:
                     data = json.loads(r.read().decode("utf-8-sig"))
                 remote = itemdb.parse_items_json(data)

@@ -195,6 +195,12 @@ KO TAKIP v4.8.0 - kullanim
   bu uc ayar ondan yuklenir (Olaylar: 'Hesap seti yuklendi: ...'). Ana hesaplarla Press hesaplari arasinda gidip
   gelince gruplar birikmez. Ilk geciste set yoksa yan hesap adlari eskisi gibi ayara eklenir, sonraki geciste o
   set saklanir. Ayarlar > Karakter ve parti > 'Hesap setleri' kayitli setleri gosterir.
+- DEPO GITHUB'A TASINDI: kod artik https://github.com/dmrkfuat/Ko_Analiz (ozel depo). Yeni surum denetimi ve
+  indirme, acilistaki ortak esya listesi ve fiyat PR'i oradan; depo ozel oldugu icin Ayarlar > Sistem > 'GitHub token'
+  gerekir (github.com > Settings > Developer settings > Fine-grained tokens > Generate new token: yalniz
+  dmrkfuat/Ko_Analiz, Repository permissions: 'Contents' ve 'Pull requests' Read and write). Token yoksa bu uc is
+  sessizce yapilmaz (takip etkilenmez). Eski git.uxidee.com token'i GitHub'a gonderilmez. Guncelleme yine yalniz bu
+  depodan ve surum notundaki SHA256 tutarsa kurulur; token indirmede GitHub'in dosya sunucusuna gonderilmez.
 - PARTI UYESI TAKILDI UYARISI: partideki bir hesap bir suredir hic drop almiyorsa (oyundan dusmus, takilmis, AFK)
   uyarilir. Uyenin bu takipteki payina gore bu arada en az ~12 drop almasi beklenirdiyse ve en az 'Takilan uye
   suresi' (varsayilan 10 dk) gectiyse once bildirim (Olaylar, Telegram, ana ekranda Parti kartinda ⚠); ~20 drop
@@ -498,13 +504,14 @@ KO TAKIP v4.8.0 - kullanim
   okunan her uyenin altinda 'Coin' satiri var (senin partideyken aldigin kadar) ve 'parti toplami'
   = coinin x parti kisi sayisi + esyalar (eskiden coin sadece sana yaziliyordu, parti toplami eksikti).
   Uye adlari yalnizca Party War Board'dan alinir; adi okunamayan uye de toplamda sayilir.
-- FIYAT PR'I (istege bagli): Ayarlar > Sistem > 'Fiyat degisikliklerimi PR olarak gonder' + 'Fiyat PR token'.
+- FIYAT PR'I (istege bagli): Ayarlar > Sistem > 'Fiyat degisikliklerimi PR olarak gonder' + 'GitHub token' (4.8).
   Takip bitince (Durdur ve Rapor) ve program kapanirken, esyalar.json'da son esitlemeden bu yana
   degistirdigin / ekledigin esyalar depoya 'Esya fiyatlari (kullanici adin)' Degisiklik Istegi olarak gider.
   Depodaki guncel listenin ustune yalnizca senin degisikliklerin yazilir (baskasinin ekledigi korunur).
   Acik PR'in varsa o guncellenir; degisiklik yoksa hicbir sey gonderilmez. Birlestirmeyi depo sahibi yapar.
-  Token: git.uxidee.com > Ayarlar > Uygulamalar > yalnizca 'repository' yetkili; ko_takip.json'da saklanir
-  (bu dosya git'e gonderilmez). Depoya yazma iznin yoksa olay listesinde yazar.
+  Token (4.8'den beri GitHub): github.com > Settings > Developer settings > Fine-grained tokens, yalniz
+  dmrkfuat/Ko_Analiz deposu, 'Contents' ve 'Pull requests' Read and write; ko_takip.json'da saklanir (bu dosya git'e
+  gonderilmez). Depoya yazma iznin yoksa olay listesinde yazar.
 
 4.4 YENILIKLER
 - KS UYARISI: sol alttaki 'Location' listesi (etraftaki oyuncular) okunur ve kesilen mob hizin izlenir.

@@ -4,14 +4,16 @@
 Takip bitince / program kapanırken: yerel esyalar.json'da son eşitlemeden (esyalar_sunucu.json) bu yana
 DEĞİŞEN eşyalar bulunur, depodaki güncel listenin üstüne yalnızca bunlar yazılır ve 'fiyat-<kullanıcı>' dalına
 gönderilir. O dal için açık PR yoksa açılır, varsa aynı PR güncellenir. Birleştirmeyi depo sahibi yapar.
-Forgejo API kullanılır (git gerekmez); 'repository' yetkili bir token gerekir (Ayarlar > Sistem).
+4.8: depo GitHub'a taşındı (dmrkfuat/Ko_Analiz): GitHub API kullanılır (git gerekmez). Token: GitHub > Settings >
+Developer settings > Fine-grained tokens, yalnız bu depo, 'Contents' ve 'Pull requests' okuma-yazma (Ayarlar > Sistem >
+GitHub token). (Eskiden git.uxidee.com / Forgejo.)
 """
 import base64, json, re, urllib.error, urllib.parse, urllib.request
 
 import itemdb
 
-API = "https://git.uxidee.com/api/v1"
-OWNER, REPO, BASE, PATH = "dmrkfuat", "KO_Takip", "main", "esyalar.json"
+API = "https://api.github.com"
+OWNER, REPO, BASE, PATH = "dmrkfuat", "Ko_Analiz", "main", "esyalar.json"
 
 
 class PRError(Exception):
@@ -21,7 +23,9 @@ class PRError(Exception):
 def _http(method, url, token, data=None, timeout=20):
     body = json.dumps(data).encode("utf-8") if data is not None else None
     rq = urllib.request.Request(url, data=body, method=method, headers={
-        "Authorization": "token " + token, "Content-Type": "application/json", "User-Agent": "KO-Takip"})
+        "Accept": "application/vnd.github+json", "X-GitHub-Api-Version": "2022-11-28",
+        "Content-Type": "application/json", "User-Agent": "KO-Takip"})
+    rq.add_unredirected_header("Authorization", "Bearer " + token)
     try:
         with urllib.request.urlopen(rq, timeout=timeout) as r:
             raw = r.read().decode("utf-8")
@@ -80,14 +84,14 @@ def send(token, local_data, base_data, http=None, api=API, who=""):
     """Değişiklikleri gönderir. Dönüş: {"status": "yok" | "ayni" | "acildi" | "guncellendi", "pr": no, "url", "items"}.
     Hata: PRError (Türkçe açıklamalı)."""
     if not token:
-        raise PRError("Token yok (Ayarlar > Sistem > Fiyat PR token)")
+        raise PRError("Token yok (Ayarlar > Sistem > GitHub token)")
     http = http or _http
     changes = local_changes(itemdb.parse_items_json(local_data), itemdb.parse_items_json(base_data or {}))
     if not changes:
         return {"status": "yok", "items": []}
     repo = "%s/repos/%s/%s" % (api, OWNER, REPO)
-    # yalnızca 'repository' yetkili token kullanıcı bilgisini okuyamaz (read:user): token depo üzerinden doğrulanır,
-    # dal / başlık için karakter adı (who) kullanılır
+    # token depo üzerinden doğrulanır (yalnız bu depoya yetkili token kullanıcı bilgisini okuyamayabilir); dal / başlık
+    # için karakter adı (who) kullanılır
     st, rp = http("GET", repo, token)
     if st in (401, 403) or (st == 200 and not rp):
         raise PRError("Token geçersiz ya da süresi dolmuş (HTTP %s)" % st)
@@ -110,12 +114,14 @@ def send(token, local_data, base_data, http=None, api=API, who=""):
     if not names:
         return {"status": "ayni", "items": []}          # depoda zaten hepsi var
     # açık PR var mı?
-    st, pulls = http("GET", "%s/pulls?state=open&limit=50" % repo, token)
+    st, pulls = http("GET", "%s/pulls?state=open&per_page=50" % repo, token)
     pr = next((p for p in (pulls or []) if (p.get("head") or {}).get("ref") == branch), None)
     if pr is None:
         # açık PR yok: dalı main'den baştan oluştur (eski, birleştirilmiş dal varsa silinir)
-        http("DELETE", "%s/branches/%s" % (repo, urllib.parse.quote(branch)), token)
-        st, _ = http("POST", "%s/branches" % repo, token, {"new_branch_name": branch, "old_branch_name": BASE})
+        http("DELETE", "%s/git/refs/heads/%s" % (repo, urllib.parse.quote(branch)), token)
+        st, ref = http("GET", "%s/git/ref/heads/%s" % (repo, BASE), token)
+        sha = ((ref or {}).get("object") or {}).get("sha") if st == 200 else None
+        st, _ = http("POST", "%s/git/refs" % repo, token, {"ref": "refs/heads/" + branch, "sha": sha}) if sha else (st, None)
         if st not in (200, 201):
             raise PRError("Depoda dal açılamadı (HTTP %s) — depoya yazma iznin olmayabilir" % st)
     st, onb = http("GET", "%s/contents/%s?ref=%s" % (repo, PATH, urllib.parse.quote(branch)), token)

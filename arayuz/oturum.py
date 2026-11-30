@@ -358,7 +358,7 @@ class OturumBolumu(object):
 
     def _price_pr(self, blocking=False):
         """Yerel fiyat değişikliklerini depoya PR olarak gönderir. blocking: program kapanırken (en çok ~15 sn)."""
-        if not (self.cfg.get("price_pr") and self.cfg.get("price_pr_token", "").strip()):
+        if not (self.cfg.get("price_pr") and self.cfg.get("gh_token", "").strip()):
             return
         th = getattr(self, "_pr_thread", None)
         if th is not None and th.is_alive():
@@ -372,7 +372,7 @@ class OturumBolumu(object):
         local, base, ch, key = self._price_pr_payload()
         if not ch or key == getattr(self, "_pr_sent", None):
             return
-        token = self.cfg["price_pr_token"].strip()
+        token = self.cfg["gh_token"].strip()
         # dal / PR başlığı: karakter adı (token kullanıcı adını okuyamayabilir)
         who = (self.cfg.get("main_name") or "").strip() or (self.last_snap or {}).get("main", "")
         who = "" if who in ("", "Karakter") else who

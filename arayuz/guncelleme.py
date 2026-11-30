@@ -17,12 +17,13 @@ class GuncellemeBolumu(object):
         """Açılışta depodaki son sürüme bakar (arka planda; hata olursa sessiz)."""
         if not self.cfg.get("update_check", True):
             return
+        token = (self.cfg.get("gh_token") or "").strip()
 
         def job():
             try:
                 import json as _json
                 import urllib.request as _ur
-                rq = _ur.Request(core.RELEASES_API, headers={"User-Agent": "KO-Takip/%s" % core.VERSION})
+                rq = core.gh_request(core.RELEASES_API, token)
                 with _ur.urlopen(rq, timeout=10) as r:
                     rel = _json.loads(r.read().decode("utf-8")) or {}
                 tag = rel.get("tag_name", "")
@@ -30,9 +31,10 @@ class GuncellemeBolumu(object):
                 return
             if core.version_tuple(tag) > core.version_tuple(core.VERSION):
                 asset = next((a for a in rel.get("assets") or [] if a.get("name") == "KO_Takip.exe"), None)
-                url = (asset or {}).get("browser_download_url") or ""
+                # 4.8: özel depoda tarayıcı adresi tokenla inmez: API adresi (application/octet-stream) kullanılır
+                url = ((asset or {}).get("url") if token else (asset or {}).get("browser_download_url")) or ""
                 m = re.search(r"sha-?256\W{0,3}([0-9a-fA-F]{64})", rel.get("body") or "", re.I)
-                trusted = url.startswith(core.UPDATE_HOST + "/") and m is not None
+                trusted = url.startswith(core.UPDATE_HOSTS) and m is not None
 
                 def show():
                     if asset and FROZEN and trusted:      # 4.8: yalnız bizim depo + sürüm notundaki SHA256 ile
@@ -87,13 +89,14 @@ class GuncellemeBolumu(object):
             err = None
             try:
                 import urllib.request as _ur, hashlib as _hl
-                if not url.startswith(core.UPDATE_HOST + "/"):
+                if not url.startswith(core.UPDATE_HOSTS):
                     raise IOError("beklenmeyen indirme adresi")
-                rq = _ur.Request(url, headers={"User-Agent": "KO-Takip/%s" % core.VERSION})
+                tok = (self.cfg.get("gh_token") or "").strip() if url.startswith(core.GH_API) else ""
+                rq = core.gh_request(url, tok, accept="application/octet-stream")
                 got, last = 0, 0.0
                 h = _hl.sha256()
                 with _ur.urlopen(rq, timeout=30) as r, open(part, "wb") as f:
-                    if not r.geturl().startswith(core.UPDATE_HOST + "/"):
+                    if not r.geturl().startswith(core.UPDATE_CDN):
                         raise IOError("indirme başka bir adrese yönlendirildi")
                     while True:
                         b = r.read(1 << 20)

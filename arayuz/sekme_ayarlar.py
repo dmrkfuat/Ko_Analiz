@@ -287,11 +287,13 @@ class AyarlarSekmesi(object):
                "gider (açık PR'ın varsa o güncellenir); birleştirmeyi depo sahibi yapar")
 
         def token_entry(p):
-            e = self._entry(p, strv("price_pr_token"), 26)
+            e = self._entry(p, strv("gh_token"), 26)
             e.configure(show="•")
             return e
-        row(s, "Fiyat PR token", token_entry,
-            "git.uxidee.com → Ayarlar → Uygulamalar → yalnızca 'repository' yetkili token; ko_takip.json'da saklanır")
+        row(s, "GitHub token", token_entry,
+            "depo github.com/dmrkfuat/Ko_Analiz (özel): github.com → Settings → Developer settings → Fine-grained "
+            "tokens → yalnız bu depo, 'Contents' ve 'Pull requests' Read and write · yeni sürüm denetimi / indirme, "
+            "ortak eşya listesi ve fiyat PR'ı bununla · ko_takip.json'da saklanır, git'e gönderilmez")
         switch(s, "status_file", "Canlı durum dosyası (durum.json)", "Claude gece takibinde bunu okuyabilir")
         switch(s, "save_lines", "Okunan tüm satırları dosyaya yaz", "teşhis için")
         switch(s, "line_journal", "Okunan satır günlüğü",
@@ -359,7 +361,7 @@ class AyarlarSekmesi(object):
             if isinstance(v, tk.BooleanVar):
                 c[k] = bool(v.get())
         for k in ("main_name", "inv_keywords", "game_title", "party_members", "own_chars", "spots", "tg_token", "tg_chat",
-                  "pots_every", "stranger_known", "slots", "price_pr_token", "pots_price",
+                  "pots_every", "stranger_known", "slots", "gh_token", "pots_price",
                   "market_server", "market_items", "town_spots", "market_api", "market_api_key",
                   "loot_slots", "loot_people"):
             c[k] = sv[k].get().strip()

@@ -129,7 +129,8 @@ DEFAULT_CONFIG = {
     "market_hours": 6,             # kaç saatte bir yenilensin
     "market_items_auto": True,     # 4.6.9: 'Değerli' işaretli eşyaların fiyatı da pazardan
     "market_item_mode": "satis",   # drop değeri: 'satis' (en düşük satış), 'alis' (en yüksek alış), 'orta'
-    "price_pr_token": "",          # git.uxidee.com'dan 'repository' yetkili token (bu dosya git'e gönderilmez)
+    "price_pr_token": "",          # eski git.uxidee.com token'ı (4.8'den beri kullanılmıyor; GitHub'a gönderilmez)
+    "gh_token": "",                # 4.8: GitHub token (dmrkfuat/Ko_Analiz: Contents + Pull requests; bu dosya git'e gönderilmez)
     # 4.2: takılma uyarısı (X dk coin/drop gelmezse)
     "stall_enabled": True, "stall_min": 10,
     "stuck_enabled": True, "stuck_min": 10,      # 4.8: parti üyesi takıldı (bir süredir drop almıyor)
@@ -168,18 +169,35 @@ REGION_NAMES = collections.OrderedDict([
     ("pos", "konum (bölge ve koordinat)")])
 
 
+# 4.8 (30.11.2026): depo GitHub'a taşındı — github.com/dmrkfuat/Ko_Analiz. Depo özel: sürüm denetimi, güncelleme indirme,
+# ortak eşya listesi ve fiyat PR'ı Ayarlar'daki GitHub token'ıyla (gh_token) yapılır; token yoksa depo herkese açıksa
+# tokensız denenir. (Eskiden git.uxidee.com.)
+GH_OWNER, GH_REPO = "dmrkfuat", "Ko_Analiz"
+GH_API = "https://api.github.com"
+_GH_REPO_API = "%s/repos/%s/%s" % (GH_API, GH_OWNER, GH_REPO)
+
 # 4.3: sürümler (yeni sürüm bildirimi)
-RELEASES_URL = "https://git.uxidee.com/dmrkfuat/KO_Takip/releases"
+RELEASES_URL = "https://github.com/%s/%s/releases" % (GH_OWNER, GH_REPO)
+RELEASES_API = _GH_REPO_API + "/releases/latest"
+
+# 4.8: otomatik güncelleme yalnız bu depodan (sürüm notundaki SHA256 ile); indirme GitHub'ın dosya sunucusuna yönlenir
+UPDATE_HOSTS = (_GH_REPO_API + "/", "https://github.com/%s/%s/" % (GH_OWNER, GH_REPO))
+UPDATE_CDN = UPDATE_HOSTS + ("https://objects.githubusercontent.com/", "https://release-assets.githubusercontent.com/")
+
+# 4.4: ortak eşya listesi (main dalı): tokenla API'den, tokensız herkese açık ham dosya
+ITEMS_API = _GH_REPO_API + "/contents/esyalar.json?ref=main"
+ITEMS_RAW = "https://raw.githubusercontent.com/%s/%s/main/esyalar.json" % (GH_OWNER, GH_REPO)
 
 
-RELEASES_API = "https://git.uxidee.com/api/v1/repos/dmrkfuat/KO_Takip/releases/latest"
-
-
-UPDATE_HOST = "https://git.uxidee.com"     # 4.8: otomatik güncelleme yalnız buradan (sürüm notundaki SHA256 ile)
-
-
-# 4.4: ortak eşya listesi (main dalı)
-ITEMS_URL = "https://git.uxidee.com/dmrkfuat/KO_Takip/raw/branch/main/esyalar.json"
+def gh_request(url, token="", accept="application/vnd.github+json"):
+    """GitHub isteği. Token yalnız ilk sunucuya gider (add_unredirected_header): indirmede dosya sunucusuna
+    yönlenince gönderilmez (hem sızmaz hem de imzalı adres iki kimlik görünce reddetmez)."""
+    import urllib.request
+    rq = urllib.request.Request(url, headers={"User-Agent": "KO-Takip/%s" % VERSION, "Accept": accept,
+                                              "X-GitHub-Api-Version": "2022-11-28"})
+    if token:
+        rq.add_unredirected_header("Authorization", "Bearer " + token)
+    return rq
 
 
 STAGED_RE = re.compile(r"^KO_Takip_(\d+(?:\.\d+)+)_yeni\.exe$", re.I)
