@@ -420,7 +420,85 @@ class DroplarSekmesi(object):
             m.add_separator()
             m.add_command(label="Yalnız bunu açık bırak",
                           command=lambda k=self._tree_names.get(iid): self._tree_set_all(False, keep=k))
+        who = self._row_who(t, iid)
+        if who:                                                                    # 4.8: drop düzeltme
+            m.add_separator()
+            m.add_command(label="Yanlış okundu: aslında…",
+                          command=lambda w=who, l=self._tree_rows[iid]: self._fix_drop_dialog(w, l))
         m.tk_popup(e.x_root, e.y_root)
+
+    def _row_who(self, t, iid):
+        """4.8: satırdaki dropun sahibi (Kişiye göre: üst satır, Eşyaya göre: alt satırın adı, Zamana göre: Karakter)."""
+        try:
+            if t is self.ttree:
+                return t.item(iid, "values")[1]
+            par = t.parent(iid)
+            if not par:
+                return None
+            return self._tree_names.get(par) if self._tree_view == "group" else t.item(iid, "text")
+        except (tk.TclError, IndexError):
+            return None
+
+    def _fix_drop_dialog(self, who, label):
+        """4.8: 'Yanlış okundu: aslında…' — bu kişinin bu eşya olarak sayılmış dropu başka bir eşyaya taşınır (ör. listede
+        olmayan Priest Impact, Priest Mace sayılmıştı). Takip sürerken yapılır; adet, ortak loot payı ve rapor düzelir."""
+        if not self.worker:
+            messagebox.showinfo("KO Takip", "Drop düzeltme takip sürerken yapılabilir.")
+            return
+        have = int(((self.last_snap or {}).get("items") or {}).get(who, {}).get(label, 1) or 1)
+        win = tk.Toplevel(self)
+        win.title("Drop düzelt")
+        win.configure(bg=PANEL)
+        win.geometry("+%d+%d" % (self.winfo_rootx() + 80, self.winfo_rooty() + 200))
+        win.transient(self)
+        win.resizable(False, False)
+        tk.Frame(win, bg=AMBER, height=3).pack(fill="x")
+        hf = tk.Frame(win, bg=PANEL)
+        hf.pack(fill="x", padx=18, pady=(14, 6))
+        tk.Label(hf, text="YANLIŞ OKUNAN DROP", bg=PANEL, fg=MUTED, font=ui.font(8, "bold")).pack(anchor="w")
+        tk.Label(hf, text="%s  ·  %s" % (who, label), bg=PANEL, fg=FG, font=ui.font(13, "bold")).pack(anchor="w")
+        f = tk.Frame(win, bg=PANEL)
+        f.pack(fill="x", padx=18, pady=4)
+        var_to, var_n = tk.StringVar(), tk.StringVar(value="1")
+        tk.Label(f, text="Aslında", bg=PANEL, fg=MUTED, font=ui.font(9)).grid(row=0, column=0, sticky="w", padx=(0, 8))
+        cb = ttk.Combobox(f, textvariable=var_to, width=34, values=sorted(self.itemdb.items, key=str.lower))
+        cb.grid(row=0, column=1, sticky="we", ipady=2)
+        tk.Label(f, text="Adet", bg=PANEL, fg=MUTED, font=ui.font(9)).grid(row=1, column=0, sticky="w", padx=(0, 8), pady=(8, 0))
+        tk.Spinbox(f, from_=1, to=max(1, have), textvariable=var_n, width=5, bg=ui.PANEL2, fg=FG, bd=0,
+                   buttonbackground=ui.PANEL2, insertbackground=FG).grid(row=1, column=1, sticky="w", pady=(8, 0))
+        tk.Label(f, text="(en çok %d)  ·  listede olmayan adı da yazabilirsin; Eşyalar'da değerli / fiyatlı yap" % have,
+                 bg=PANEL, fg=MUTED, font=ui.font(8)).grid(row=2, column=1, sticky="w", pady=(4, 0))
+        bf = tk.Frame(win, bg=PANEL)
+        bf.pack(fill="x", padx=18, pady=(14, 16))
+
+        def ok():
+            try:
+                n = int(var_n.get())
+            except ValueError:
+                n = 1
+            if self._fix_drop_apply(who, label, var_to.get(), n, parent=win):
+                win.destroy()
+
+        self._btn(bf, "Düzelt", ok, "#2f9e5a", "white", True).pack(side="left")
+        self._btn(bf, "İptal", win.destroy).pack(side="left", padx=8)
+        win.bind("<Return>", lambda e: ok())
+        win.bind("<Escape>", lambda e: win.destroy())
+        cb.focus_set()
+        win.grab_set()
+        self._fix_win = win                                   # test
+
+    def _fix_drop_apply(self, who, label, target, n=1, parent=None):
+        target = (target or "").strip()
+        if not target or target == label:
+            messagebox.showinfo("KO Takip", "Doğru eşyanın adını seç ya da yaz.", parent=parent)
+            return False
+        tr = self.worker.tracker if self.worker else None
+        moved = tr.fix_drop(who, label, target, n) if tr else 0
+        if not moved:
+            messagebox.showinfo("KO Takip", "Düzeltilemedi: %s'in '%s' dropu bulunamadı." % (who, label), parent=parent)
+            return False
+        self._refresh(tr.snapshot(), force=True)
+        return True
 
     def _head_menu(self, e):
         """4.8: tablo başlığına sağ tık: hepsini kapat / aç, yalnız beni açık bırak."""

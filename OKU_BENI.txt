@@ -163,6 +163,10 @@ KO TAKIP v4.8.0 - kullanim
   eksik / fazlaysa (Upgrade Scroll / Blessed Upgrade Scroll) baska esya sayilmaz; ad kendi yazilisiyla 'taninmayan'
   olarak kaydedilir ve Esyalar'da degerli / fiyatli yapilabilir. OCR'in bir iki harfi bozdugu okumalar yine dogru
   esyaya baglanir. 'Priest Impact' listeye degerli olarak eklendi.
+- YANLIS OKUNAN DROP DUZELTILIR: Drop'lar'da bir esya satirina sag tik > 'Yanlis okundu: aslinda...': o kisinin o
+  esya olarak sayilmis dropu (istenen adet kadar) dogru esyaya tasinir. Listeden secilir ya da listede olmayan ad
+  yazilir. Drop'un saati korunur; adetler, ortak loot payi, rapor ve Gecmis buna gore; Olaylar'a 'Drop duzeltildi:
+  ...' yazilir (degerli drop uyarisi / Telegram gitmez). Takip surerken yapilir; guncellemede korunur.
 - ANALIZ SEKMESI: 'Spotlara gore kazanc / saat' grafigi kalkti (Slot karsilastirmasiyla ayniydi); 'En cok kazandiran
   esyalar' tam genislikte. Yeni 'Gun / hafta' tablosu: gunluk ya da haftalik (pzt-paz) oturum, sure, mob, kazanc,
   pot, net, net / saat (yeniden eskiye). Donemde 'Bugun' de var. Hesaplar analiz.py'de (iki sekme ayni filtreyi

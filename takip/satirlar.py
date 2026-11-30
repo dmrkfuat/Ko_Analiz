@@ -1,7 +1,7 @@
 # -*- coding: utf-8 -*-
 """Mesaj kutusu ve sohbet satırları: coin ('Picked up N Coins'), drop ('<ad> got X'), kesilen mob sayımı (coin
 vermeyen mobda eşyalardan tahmin), tanınmayan adlar, altın, Genie mesajları ve ölüm / kopma kutusu."""
-import re, time
+import collections, re, time
 
 import core
 import detectors
@@ -104,6 +104,46 @@ class SatirBolumu(object):
         if ik[0] == "v" and self.itemdb.valuable(label) and self.on("valuable_enabled") \
                 and (self.cfg.get("valuable_scope") != "me" or is_me):
             self.log("degerli", "DEĞERLİ DROP: %s → %s" % (who, label), "valuable")
+
+    def fix_drop(self, who, label, target, n=1):
+        """4.8: Drop'lar'da 'Yanlış okundu: aslında…': kişinin 'label' olarak sayılmış son n dropu 'target'
+        eşyasına taşınır (30.11: listede olmayan Priest Impact, Priest Mace sayılmıştı). Adetler, drop kaydı (saatleri
+        korunur), ortak loot payı ve raporlar buna göre; uyarı / Telegram gönderilmez. Taşınan adet döner."""
+        with self.lock:
+            nk = self.main_key if (who == self.main_display() and self.main_key) else self.names.find(who)
+            target = re.sub(r"\s+", " ", target or "").strip()
+            if nk is None or nk not in self.items or not target or target == label:
+                return 0
+            ik = next((k for k in self.items[nk] if self.itemsb.display(k) == label and self.items[nk][k] > 0), None)
+            if ik is None:
+                return 0
+            tk_ = ("v", target) if target in self.itemdb.items else self.itemsb.resolve(target)
+            if tk_ is None or tk_ == ik:
+                return 0
+            n = max(1, min(int(n), self.items[nk][ik]))
+            self.items[nk][ik] -= n
+            if self.items[nk][ik] <= 0:
+                del self.items[nk][ik]
+            self.items[nk][tk_] += n
+            to = self.itemsb.display(tk_)
+            # drop kaydı: o kişinin bu eşyadaki son n satırı yeni ada (değersiz eşyalar kayıtta yoktu: şimdi eklenir)
+            log, left = list(self.drop_log), n
+            for i in range(len(log) - 1, -1, -1):
+                if left and log[i][1] == who and log[i][2] == label:
+                    log[i] = (log[i][0], who, to)
+                    left -= 1
+            if left and not (tk_[0] == "v" and self.itemdb.junk(to)):
+                log += [(time.time(), who, to)] * left
+                log.sort(key=lambda x: x[0])
+            if tk_[0] == "v" and self.itemdb.junk(to):
+                log = [x for x in log if not (x[1] == who and x[2] == to)]
+            self.drop_log = collections.deque(log, maxlen=self.drop_log.maxlen)
+            self._ortak_c = (None, None)
+            self.version += 1
+            val = tk_[0] == "v" and self.itemdb.valuable(to)
+            self.log("bilgi", "Drop düzeltildi: %s %d × %s → %s%s" % (who, n, label, to, " (★ değerli)" if val else ""),
+                     "info")
+            return n
 
     def handle_line(self, text):
         with self.lock:
