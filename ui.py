@@ -395,11 +395,14 @@ def draw_area_chart(cv, values, labels, color=GOLD, fmt=str, cur_label="bu saat"
     """Saatlik kazanç: her saat bir sütun, son (devam eden) saat parlak."""
     cv.delete("all")
     W, H = max(200, cv.winfo_width()), max(90, cv.winfo_height())
+    # 4.8: son 12 saat ÖNCE kesilir, sonra boş mu diye bakılır. Eskiden tümüne bakılıyordu: 12 saatten uzun (ya da
+    # saatler sonra raporlanan) takipte son 12 saatin hepsi 0 ise sıfıra bölünüyor, takibin sonu (rapor / geçmiş)
+    # yazılamıyordu.
+    values, labels = list(values or [])[-12:], list(labels or [])[-12:]
     if not values or max(values) <= 0:
         cv.create_text(W // 2, H // 2, text=empty_text or "Veri biriktikçe saatlik kazanç\nburada sütun olarak görünecek", fill=MUTED,
                        font=font(10), justify="center", width=W - 20)
         return
-    values, labels = list(values)[-12:], list(labels)[-12:]
     n = len(values)
     pad_l, pad_r, top, bot = 8, 8, 26, 22
     vmax = max(values) * 1.1

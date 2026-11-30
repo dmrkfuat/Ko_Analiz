@@ -32,6 +32,7 @@ class AnaEkranSekmesi(object):
         f = self._tab("Ana ekran")
         body = tk.Frame(f, bg=BG)
         body.pack(fill="both", expand=True, padx=16, pady=(10, 12))
+        self._build_resume_card(f, body)                                # 4.8: yarım kalan takip (yalnız varken)
         body.grid_columnconfigure(0, weight=2, uniform="home")
         body.grid_columnconfigure(1, weight=1, uniform="home")
         body.grid_rowconfigure(0, weight=1)
@@ -219,6 +220,47 @@ class AnaEkranSekmesi(object):
                                                          "duraklatıldı" if s.get("paused") else (", ".join(s["active"]) or "sorun yok")))
 
     # ------------------------------------------------- 4.8: ortak loot kartı (soru / aç-kapat)
+    # ---- 4.8: yarım kalan takip kartı (program takip sürerken kapanmışsa açılışta; bkz. oturum._resume_boot)
+    def _build_resume_card(self, parent, before):
+        f = tk.Frame(parent, bg=PANEL)
+        self.rs_frame, self._rs_before, self._rs_on = f, before, False
+        tk.Frame(f, bg=AMBER, width=3).pack(side="left", fill="y")
+        inner = tk.Frame(f, bg=PANEL)
+        inner.pack(side="left", fill="both", expand=True, padx=(9, 7), pady=6)
+        top = tk.Frame(inner, bg=PANEL)
+        top.pack(fill="x")
+        tk.Label(top, text=ui.upper("Yarım kalan takip"), bg=PANEL, fg=ui.mix(AMBER, MUTED, 0.35),
+                 font=ui.font(8, "bold")).pack(side="left")
+        bar = tk.Frame(top, bg=PANEL)
+        bar.pack(side="right")
+        self.btn_rs_go = ui.Btn(bar, "▶ Kaldığı yerden devam", self._resume_continue, kind="green")
+        self.btn_rs_go.pack(side="left")
+        self.btn_rs_end = ui.Btn(bar, "Raporla ve bitir", self._resume_finish)
+        self.btn_rs_end.pack(side="left", padx=(6, 0))
+        self.lbl_rs = tk.Label(inner, text="", bg=PANEL, fg=AMBER, font=ui.font(11, "bold"), anchor="w", justify="left")
+        self.lbl_rs.pack(fill="x")
+        self.lbl_rs_sub = tk.Label(inner, text="", bg=PANEL, fg=MUTED, font=ui.font(9), anchor="w", justify="left")
+        self.lbl_rs_sub.pack(fill="x")
+        inner.bind("<Configure>", lambda e: self.lbl_rs_sub.config(wraplength=max(160, e.width - 4)))
+
+    def _resume_card_show(self, d):
+        """d: devam kaydı (kart görünür) ya da None (kart gizlenir)."""
+        f = getattr(self, "rs_frame", None)
+        if f is None:
+            return
+        if not d:
+            if self._rs_on:
+                f.pack_forget()
+                self._rs_on = False
+            return
+        head, why = self._resume_brief(d)
+        self.lbl_rs.config(text=head)
+        self.lbl_rs_sub.config(text="%s. Devam edersen kapalı kalınan süre duraklama sayılır; 'Raporla ve bitir' son "
+                                    "kayda kadar olanı rapora ve geçmişe yazar." % why)
+        if not self._rs_on:
+            f.pack(fill="x", padx=16, pady=(10, 0), before=self._rs_before)
+            self._rs_on = True
+
     def _build_loot(self, grid, row):
         """Kartların altında, iki sütun boyunca: partideyken 'ortak loot mu?' sorusu, açıkken kişiler ve payın."""
         lc = tk.Frame(grid, bg=PANEL)

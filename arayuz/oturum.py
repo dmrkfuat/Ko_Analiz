@@ -66,21 +66,25 @@ class OturumBolumu(object):
         self._coin_feed_t = 0
         self.alarm = None
         self.last_version = -1
-        self.worker = Worker(self.cfg, self.q, self.itemdb.copy())
-        self.worker.tracker.market_prices = self.market.prices(self.cfg) if self.cfg.get("market_enabled") else {}
-        self.worker.tracker.market_item_prices = self._market_items_now()
+        self.worker = self._new_worker()
         # 4.7.3: her Başlat'ta pazardan güncel veri (gelince bu takibe uygulanır; o ana kadar son bilinen fiyat)
         self._market_force = True
         self._market_apply_until = time.time() + 120
         self._market_tick()
         self.started_at = time.time()
         self.last_autosave = time.time()
+        self._resume_t, self._resume_fail = time.time(), False       # 4.8: ilk devam kaydı bir dakika sonra
         self._sum_base, self._remind = None, {}
         self._dry_note = None
         try:
-            self._apply_resume(quiet)            # 4.8: güncellemeden önceki takip kaldığı yerden
+            self._apply_resume(quiet)            # 4.8: önceki (güncelleme / çökme öncesi) takip kaldığı yerden
         except Exception:
+            # kayıt yüklenemedi: bozuk kayıt kenara alınır (her Başlat'ta yeniden denenmesin), takip temiz başlar
             log_error("takibe devam", traceback.format_exc())
+            self._resume_quarantine()
+            self.worker = self._new_worker()
+            self.add_event("Önceki takip yüklenemedi (ayrıntı: hata_kaydi.txt): yeni takip başladı", "warn")
+        self._resume_card_show(None)
         self.worker.start()
         if self.cfg.get("region_check", True):           # 4.8: bölgeler denenir, okunamayan otomatik düzeltilir
             w0 = self.worker
@@ -99,6 +103,12 @@ class OturumBolumu(object):
         self.add_event("Takip başladı%s (%s)" % (" · " + self.cfg["spot"] if self.cfg["spot"] else "",
                                                 "oyun penceresi bulundu" if found else "oyun penceresi bulunamadı, ekrandan okunacak"), "info")
         return True
+
+    def _new_worker(self):
+        w = Worker(self.cfg, self.q, self.itemdb.copy())
+        w.tracker.market_prices = self.market.prices(self.cfg) if self.cfg.get("market_enabled") else {}
+        w.tracker.market_item_prices = self._market_items_now()
+        return w
 
     def _region_check(self, w, tries=0):
         """4.8: takip başladıktan ~15 sn sonra açık özelliklerin bölgeleri denenir; okunamayan bölge için otomatik
@@ -162,10 +172,32 @@ class OturumBolumu(object):
             return
         self._end_session(tr, show, ask)
 
-    # ------------------------------------------------- 4.8: takibe devam (güncelleme)
-    def _save_resume(self, tr, reason="guncelleme", paused=False):
+    # ------------------------------------------------- 4.8: takibe devam (güncelleme / çökme / zorla kapanma)
+    # Takip sürerken durum RESUME_EVERY sn'de bir devam.json'a yazılır (birleştirme: Engin'in 'oturuma devam'ı).
+    # Program çökerse, zorla kapatılırsa ya da bilgisayar kapanırsa takip kaybolmaz: açılışta ana ekranda 'Kaldığı
+    # yerden devam' / 'Raporla ve bitir' kartı çıkar; kapalı kalınan süre duraklama sayılır. Takip düzgün bitince
+    # (rapor + geçmiş yazılınca) kayıt silinir. Kayıttaki "neden": "otomatik" (takip sürerken yazıldı: açılışta
+    # bulunursa program beklenmedik kapanmıştır) | "guncelleme" | "hata" (takip art arda hatayla durdu).
+    RESUME_EVERY = 60
+    RESUME_MAX_AGE = 24 * 3600      # açılışta bundan eski yarım kayıt sorulmadan raporlanır
+    RESUME_TRIVIAL_SEC = 120        # bundan kısa ve boş (coin / drop yok) kayıt sorulmaz, silinir
+    RESUME_WHY = {"guncelleme": "güncellemeden önceki takip", "otomatik": "yarım kalan takip",
+                  "hata": "hatayla duran takip"}
+
+    def _resume_tick(self):
+        """Her saniye çağrılır; takip sürüyorsa RESUME_EVERY sn'de bir devam kaydını yazar."""
+        w = self.worker
+        if not w or time.time() - getattr(self, "_resume_t", 0.0) < self.RESUME_EVERY:
+            return
+        self._resume_t = time.time()
+        tr = w.tracker
+        ok = self._save_resume(tr, reason="otomatik", paused=bool(tr.paused), quiet=getattr(self, "_resume_fail", False))
+        self._resume_fail = not ok
+
+    def _save_resume(self, tr, reason="guncelleme", paused=False, quiet=False):
         """Süren takibi devam.json'a yazar (yeni süreç _apply_resume ile kaldığı yerden sürdürür). True = yazıldı.
-        paused: takip duraklatılmıştı (yeni süreç de duraklatılmış yükler)."""
+        paused: takip duraklatılmıştı (yeni süreç de duraklatılmış yükler). quiet: hata kaydına yazma (dakikalık
+        kayıt art arda yazılamıyorsa aynı hata her dakika yinelenmesin)."""
         try:
             st = tr.export_state()
             st["paused"] = bool(paused)
@@ -177,7 +209,8 @@ class OturumBolumu(object):
             os.replace(tmp, RESUME_PATH)
             return True
         except Exception:
-            log_error("takibe devam kaydı", traceback.format_exc())
+            if not quiet:
+                log_error("takibe devam kaydı", traceback.format_exc())
             return False
 
     def _load_resume(self):
@@ -189,10 +222,87 @@ class OturumBolumu(object):
             return None
 
     def _drop_resume(self):
+        for p in (RESUME_PATH, RESUME_PATH + ".tmp"):
+            try:
+                os.remove(p)
+            except OSError:
+                pass
+
+    def _resume_quarantine(self):
+        """Yüklenemeyen kayıt silinmez, kenara alınır (devam.json.bozuk): neden yüklenemediği incelenebilsin."""
         try:
-            os.remove(RESUME_PATH)
+            os.replace(RESUME_PATH, RESUME_PATH + ".bozuk")
         except OSError:
-            pass
+            self._drop_resume()
+
+    def _resume_trivial(self, st):
+        """Birkaç saniyelik, coin / drop görmemiş takip: sorulacak / sürdürülecek bir şey yok."""
+        try:
+            return (float(st.get("active") or 0) < self.RESUME_TRIVIAL_SEC and not int(st.get("coins") or 0)
+                    and not st.get("items"))
+        except (TypeError, ValueError):
+            return False
+
+    def _resume_brief(self, d):
+        """Kayıtlı takibin kısa tanımı: (başlık, açıklama). Kart, olay akışı ve soru penceresi aynı metni kullanır."""
+        st = d["tracker"]
+        drops = sum(int(x[3]) for x in st.get("items") or [] if len(x) >= 4)
+        head = "%s'de başlayan takip · süre %s · %s coin%s" % (
+            datetime.datetime.fromtimestamp(float(st["started"])).strftime("%d.%m %H:%M"),
+            core._hms(int(st.get("active") or 0)), core.fmt_coin(st.get("coins") or 0),
+            " · %d drop" % drops if drops else "")
+        saved = datetime.datetime.fromtimestamp(float(st.get("saved") or 0)).strftime("%d.%m %H:%M")
+        why = {"otomatik": "Program takip sürerken kapanmış",
+               "hata": "Takip art arda hata verip durmuştu",
+               "guncelleme": "Güncelleme sırasında kaydedilmiş"}.get(d.get("neden"), "Önceki çalışmadan kalmış")
+        return head, "%s (son kayıt %s)" % (why, saved)
+
+    def _resume_boot(self):
+        """Açılışta: önceki çalışmadan kalan devam kaydı (program takip sürerken çökmüş / zorla kapatılmış /
+        bilgisayar kapanmış ya da güncellemeden sonra takip başlatılamamış). Çok eskiyse sorulmadan raporlanır;
+        değilse ana ekranda 'Kaldığı yerden devam' / 'Raporla ve bitir' kartı çıkar."""
+        if self.worker:
+            return
+        d = self._load_resume()
+        if not d:
+            return
+        st = d["tracker"]
+        if self._resume_trivial(st):
+            self._drop_resume()
+            return
+        head, why = self._resume_brief(d)
+        if time.time() - float(st.get("saved") or 0) > self.RESUME_MAX_AGE:
+            self._finish_saved(st)
+            self.add_event("Yarım kalan takip son kaydından raporlandı: %s" % head, "info")
+            return
+        self._resume_card_show(d)
+        msg = "Yarım kalan takip bulundu: %s. %s." % (head, why)
+        self.add_event(msg + " Ana ekrandan 'Kaldığı yerden devam' ya da 'Raporla ve bitir'.", "warn")
+        if d.get("neden") != "guncelleme":
+            if self.tray:
+                self.tray.notify("Yarım kalan takip var: programı açıp devam et ya da raporla.")
+            if self.tg.ready():
+                self.tg.notify("⚠️ KO Takip takip sürerken kapanmış. " + msg + " Programı açıp 'Kaldığı yerden devam' "
+                               "ya da 'Raporla ve bitir'i seç.", "info", kind="devam")
+
+    def _resume_continue(self):
+        """Karttaki 'Kaldığı yerden devam': kayıt ne kadar eski olursa olsun sorulmadan sürdürülür."""
+        if self.worker:
+            return
+        self._resume_force = True
+        try:
+            self.start()
+        finally:
+            self._resume_force = False
+
+    def _resume_finish(self):
+        """Karttaki 'Raporla ve bitir': kayıt son yazıldığı andaki hâliyle rapora ve geçmişe yazılır."""
+        if self.worker:
+            return
+        d = self._load_resume()
+        self._resume_card_show(None)
+        if d:
+            self._finish_saved(d["tracker"])
 
     RESUME_ASK_SEC = 1800       # devam kaydı bundan eskiyse (ör. güncellemeden sonra oyun açılmadı) sorulur
 
@@ -202,23 +312,31 @@ class OturumBolumu(object):
         (önceki sürüm güncellemede takibi bitirip geçmişe / rapora yazar: toplamlar birebir, zamanlar yaklaşık).
         Yalnız güncellemeden sonraki ilk Başlat'ta: 'Durdur ve Rapor'dan sonra Başlat her zaman yeni takip açar."""
         after_update, self._after_update = self._after_update, False
+        force = bool(getattr(self, "_resume_force", False))
         d = self._load_resume()
+        if d and self._resume_trivial(d["tracker"]) and not force:
+            self._drop_resume()                     # birkaç saniyelik boş takip: sürdürülecek bir şey yok
+            d = None
         if d:
             st = d["tracker"]
             age = time.time() - float(st.get("saved") or 0)
-            if age > self.RESUME_ASK_SEC and not quiet:
-                act = int(st.get("active") or 0)
-                q = ("Güncellemeden önce süren bir takip kaydedilmiş:\nbaşlangıç %s · süre %s · %s coin\n\n"
-                     "Kaldığı yerden devam edilsin mi?\n(Hayır: o takip rapora ve geçmişe yazılır, yeni takip başlar.)" % (
-                         datetime.datetime.fromtimestamp(st["started"]).strftime("%d.%m %H:%M"), core._hms(act),
-                         core.fmt_coin(st.get("coins") or 0)))
+            if force or age <= self.RESUME_ASK_SEC:
+                pass
+            elif quiet:
+                # kendiliğinden başlatmada (zamanlayıcı) eski kayıt sorulmadan sürdürülmez. Kayıt artık her dakika
+                # yeniden yazıldığı için yerinde de bırakılamaz: kaybolmasın diye rapora ve geçmişe yazılır.
+                self._finish_saved(st)
+                return None, None, None
+            else:
+                head, why = self._resume_brief(d)
+                q = ("%s:\n%s\n\nKaldığı yerden devam edilsin mi?\n"
+                     "(Hayır: o takip rapora ve geçmişe yazılır, yeni takip başlar.)" % (why, head))
                 if not messagebox.askyesno("KO Takip — takibe devam", q):
                     self._finish_saved(st)
                     return None, None, None
-            elif age > self.RESUME_ASK_SEC:
-                return None, None, None             # kendiliğinden başlatmada eski kayıt sorulmadan sürdürülmez
-            self._drop_resume()
-            return st, d.get("app") or {}, "güncellemeden önceki takip"
+            # kayıt burada silinmez: _apply_resume yükleme başarılı olunca siler (yüklenemeyen kayıt kenara alınır)
+            self._resume_file = True
+            return st, d.get("app") or {}, self.RESUME_WHY.get(d.get("neden"), "önceki takip")
         if after_update:
             parts = tracker.session_parts(self.history.sessions, within=900)
             # yalnız bu program açılmadan önce biten takip (önceki sürüm güncellemede bitirip yazdı); bu programda
@@ -247,6 +365,11 @@ class OturumBolumu(object):
             if ends:
                 st["approx_until"] = max(ends)
         tr.import_state(st)
+        if getattr(self, "_resume_file", False):
+            # yüklendi: kullanılan kayıt silinir, sürdürülen takibin kaydı ilk saniyede yeniden yazılır
+            self._resume_file = False
+            self._drop_resume()
+            self._resume_t = 0.0
         tr.journal_preload()                                 # 4.8: okunan satır günlüğü güncellemeden önceyle
         paused = bool(st.get("paused"))
         if paused:
@@ -288,7 +411,14 @@ class OturumBolumu(object):
         self._drop_resume()
 
     def _end_session(self, tr, show=True, ask=False):
-        """Takibin sonu: rapor, geçmiş kaydı, Telegram bitiş özeti (4.8: sürdürülen takipte önceki parçalar silinir)."""
+        """Takibin sonu. Rapor ve geçmiş yazılınca devam kaydı silinir (sonraki Başlat yeni takip açar). Yazılırken
+        hata olursa kayıt kalır: açılışta 'devam et' / 'raporla ve bitir' sorulur, takip kaybolmaz."""
+        self._end_session_do(tr, show, ask)
+        self._drop_resume()
+        self._resume_card_show(None)
+
+    def _end_session_do(self, tr, show=True, ask=False):
+        """Rapor, geçmiş kaydı, Telegram bitiş özeti (4.8: sürdürülen takipte önceki parçalar silinir)."""
         snap = tr.snapshot()
         # 4.4: fiyatı olmayan eşyaları sor (zamanlayıcı / kapatma gibi kendiliğinden durmalarda sorulmaz)
         if ask and show and self.cfg.get("price_ask", True):
@@ -306,7 +436,11 @@ class OturumBolumu(object):
         except Exception:
             log_error("saatlik veri", traceback.format_exc())
         self.last_snap = snap
-        self._refresh(snap, force=True)
+        try:
+            self._refresh(snap, force=True)
+        except Exception:
+            # 4.8: ekran yenilemesindeki bir hata raporun / geçmiş kaydının yazılmasını engellemesin
+            log_error("bitişte ekran yenileme", traceback.format_exc())
         min_sec = int(self.cfg.get("report_min_min", 15) or 0) * 60
         dur = int(snap.get("active_sec") or 0)
         if min_sec and dur < min_sec:
@@ -514,6 +648,8 @@ class OturumBolumu(object):
         self._resume_try = n
         if n < 20:
             self.after(30000, self._resume_after_update)
+        else:
+            self._resume_boot()             # 4.8: 10 dk'da başlatılamadı (oyun kapalı): karar ana ekrandaki kartta
 
     # ---------------------------------------------------------- rapor
     def _autosave(self):

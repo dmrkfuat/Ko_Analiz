@@ -212,6 +212,23 @@ KO TAKIP v4.8.0 - kullanim
   Olcum (160 esya, 5400 bozuk okuma): tek harf bozulmasinda kacirma 0, yanlis esya 0 (eski kural: 6 kacirma, 1
   yanlis; Engin'in kurali: 28 kacirma). Gercek 1008 drop satirinda sonuc degismedi. Listede olmayan esyalar da ayni
   kuralla kumelenir: '...Scroll(STR)' ile '...Scroll(DEX)' ayri satirlarda kalir.
+- BIRLESTIRME - COKMEYE DAYANIKLI TAKIP (Engin'in programindaki 'oturuma devam'): takip surerken durum dakikada
+  bir kaydedilir (devam.json). Program cokerse, zorla kapatilirsa ya da bilgisayar kapanirsa takip kaybolmaz:
+  acilista ana ekranin ustunde 'YARIM KALAN TAKIP' karti cikar (baslangic, sure, coin, drop sayisi) ve iki dugme
+  vardir: 'Kaldigi yerden devam' (kapali kalinan sure duraklama sayilir) ve 'Raporla ve bitir' (son kayda kadar
+  olan rapora ve gecmise yazilir). Telegram aciksa haber de gelir. 24 saatten eski kayit sorulmadan raporlanir;
+  birkac saniyelik bos kayit sorulmaz. Kart dururken 'Baslat'a basarsan: kayit 30 dakikadan yeniyse kaldigi
+  yerden surer, eskiyse sorulur. Takip duzgun bitince (Durdur ve Rapor) kayit silinir. 'Takip art arda hata
+  verdigi icin durdu' durumunda da takip kaydedilir: Baslat kaldigi yerden surdurur (eskiden o takip kayboluyordu).
+  Yuklenemeyen kayit silinmez, devam.json.bozuk adiyla kenara alinir.
+- BIRLESTIRME - KILITLENME BEKCISI (Engin'in programindan): program penceresi ya da takip dongusu 45 saniye
+  ilerlemezse butun is parcaciklarinin nerede bekledigi hata_kaydi.txt'ye yazilir ('KILITLENME: ...'), Canli
+  olaylara ve Telegram'a haber dusulur; dongu yeniden ilerleyince 'yeniden ilerliyor (N sn takili kaldi)' yazilir.
+  Bilgisayar uykudan donunce gecen sure takilma sayilmaz. Takilma surerse programi kapatip acmak yeter: takip
+  yukaridaki kayittan kaldigi yerden surer.
+- DUZELTME - SAATLIK GRAFIK SIFIRA BOLUYORDU: 12 saatten uzun (ya da saatler sonra raporlanan) takipte son 12
+  saatin hepsi bossa grafik hata veriyor, takibin raporu ve gecmis kaydi yazilamiyordu. Grafik artik bos cizilir;
+  ayrica ekran yenilemesindeki bir hata raporun / gecmis kaydinin yazilmasini engellemez.
 - DUZELTME - PRESSDREASEN'IN DROPU PRESSDREAS'A YAZILIYORDU: 'Parti uyeleri'nde ikisi birden varken (tam karakter
   listesi) drop satirindaki 'PressDreasen' PressDreas'a baglaniyordu (adlar %91 benzer). Ilk 4+ harfi ayni olup biri
   otekinin sonuna 2+ harf eklenmis hali olan duzgun ad artik BASKA KISIDIR (PressDreasen / PressDreas, Dreasen /

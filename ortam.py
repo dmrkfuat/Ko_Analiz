@@ -18,7 +18,8 @@ ERR_LOG = os.path.join(APP_DIR, "hata_kaydi.txt")
 ITEMS_PATH = os.path.join(APP_DIR, "esyalar.json")
 HISTORY_PATH = os.path.join(APP_DIR, "gecmis.json")
 STATUS_PATH = os.path.join(APP_DIR, "durum.json")
-RESUME_PATH = os.path.join(APP_DIR, "devam.json")      # 4.8: güncellemede süren takip (yeni sürüm kaldığı yerden sürdürür)
+# 4.8: süren takibin durumu (dakikada bir ve güncellemede yazılır): yeni süreç / çökme sonrası kaldığı yerden sürer
+RESUME_PATH = os.path.join(APP_DIR, "devam.json")
 MARKET_PATH = os.path.join(APP_DIR, "piyasa.json")      # 4.6.4: pazar fiyatları önbelleği
 CAPTURE_DIAG_PATH = os.path.join(APP_DIR, "yakalama_teshis.txt")
 
