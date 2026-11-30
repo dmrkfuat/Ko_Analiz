@@ -26,8 +26,9 @@ class Cerceve(object):
 
     POLL_MS = 400
 
-    def __init__(self, start_hidden=False, resume=False, updated=False):
+    def __init__(self, start_hidden=False, resume=False, updated=False, web=False):
         super().__init__()
+        self._web_init()                 # 4.8: web arayüzü (sunucu düğmeye basılınca açılır)
         ui.init_fonts(self)
         self.title("KO Takip v%s" % core.VERSION)
         self.geometry("1320x880")
@@ -101,6 +102,8 @@ class Cerceve(object):
             self.after(1200, self._resume_boot)      # 4.8: yarım kalan takip (çökme / zorla kapanma) var mı
         self._bekci = bekci.Bekci(self._beats, self._stalled, self._unstalled)
         self._bekci.start()
+        if web or self.cfg.get("web_auto"):
+            self.after(1500, self.web_ac)                # 4.8: açılışta web arayüzü ('--web' ya da ayar)
         if start_hidden:
             self.after(500, self.hide_to_tray if self.tray else self.iconify)
 
@@ -207,6 +210,10 @@ class Cerceve(object):
         self.cmb_spot.bind("<Return>", lambda e: self.focus_set())
         self.cmb_spot.bind("<<ComboboxSelected>>", lambda e: (self._spot_commit(), self.focus_set()))
         self._spot_placeholder(True)
+        # 4.8 (birleştirme): web arayüzü (ikinci pencere). Başlıkta en son yerleştirilir: pencere daralıp güncelleme
+        # bildirimi de görünürken yer kalmazsa önce bu düğme kırpılır, Spot kutusu ve Mini ekran yerinde kalır.
+        self.btn_web = ui.Btn(head, "◳  Web", self.web_ac)
+        self.btn_web.pack(side="right", padx=(8, 0))
 
         # --- kontrol çubuğu
         ctl = tk.Frame(self, bg=BG)
@@ -327,6 +334,9 @@ class Cerceve(object):
         self.banner.config(text=text, fg=fg, bg=bg)
 
     def add_event(self, text, kind="info"):
+        log = getattr(self, "_ev_log", None)
+        if log is not None:
+            log.append((time.time(), text, kind))        # 4.8: web arayüzünün 'Olaylar' sayfası aynı akışı okur
         line = "%s  %s" % (datetime.datetime.now().strftime("%H:%M:%S"), text)
         for lb in (getattr(self, "events_live", None),):
             if lb is None:
@@ -492,6 +502,10 @@ class Cerceve(object):
         b = getattr(self, "_bekci", None)
         if b is not None:
             b.stop()
+        try:
+            self.web_durdur()                            # 4.8: web sunucusu kapanır
+        except Exception:
+            pass
         super().destroy()
 
     def _tick1s(self):

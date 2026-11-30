@@ -48,7 +48,7 @@ if exist "%TESS%\tessdata\osd.traineddata" copy /y "%TESS%\tessdata\osd.trainedd
 if exist "%TESS%\tessdata\configs" xcopy /e /i /q /y "%TESS%\tessdata\configs" build_tess\tessdata\configs >nul
 
 echo [3/3] KO_Takip.exe olusturuluyor (birkac dakika surebilir)...
-%PY% -m PyInstaller --noconfirm --clean --onefile --windowed --name KO_Takip --icon ikon.ico --add-data "build_tess;tesseract" --add-data "potlar;potlar" --hidden-import pystray._win32 --hidden-import windows_capture ko_takip.py
+%PY% -m PyInstaller --noconfirm --clean --onefile --windowed --name KO_Takip --icon ikon.ico --add-data "build_tess;tesseract" --add-data "potlar;potlar" --add-data "webui;webui" --hidden-import pystray._win32 --hidden-import windows_capture ko_takip.py
 if errorlevel 1 (
   echo Olusturma basarisiz oldu. Yukaridaki hatayi Claude'a ilet.
   pause

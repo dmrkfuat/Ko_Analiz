@@ -265,6 +265,27 @@ KO TAKIP v4.8.0 - kullanim
   Ana ekranda 'Tahmini / saat' kartinin altinda ve mini ekranda yuzdesi ve kalan sure yazar ('hedef 20M · %62 ·
   ~1 sa 12 dk kaldi'). Program kapanip acilinca haber yinelenmez; hedef yukseltilince yeniden izlenir. Mini
   ekrandaki saatlik hedef ayridir ve eskisi gibi calisir.
+- BIRLESTIRME - WEB ARAYUZU (Engin'in programindan): basliktaki 'Web' dugmesi (tepsi menusunde 'Web arayuzu')
+  ikinci bir pencere acar: ayni takibi bir web sayfasi olarak gosterir. Pencere Edge'in (yoksa Chrome'un) 'uygulama
+  kipi'dir: adres cubugu yok, kendi ayri profil klasorunu kullanir (tarayici gecmisine / oturumlarina dokunmaz);
+  ikisi de yoksa varsayilan tarayicida sekme olarak acilir. Program '--web' ile baslatilirsa ya da Ayarlar > Sistem >
+  'Acilista web arayuzunu ac' aciksa kendiliginden acilir.
+  Sayfalar: CANLI (sure, tahmini kazanc, TL karsiligi, saatlik hiz, kesilen mob, net kazanc / altin net; oturum
+  hedefi cubugu; baglanti / karakter / parti / Genie / envanter / agirlik / can durumu; son droplar akisi; kisiler;
+  saatlik kazanc grafigi; potlar; ortak loot ve esya sorulari; yarim kalan takip karti), DROP'LAR (kisi kisi tablo,
+  arama), OLAYLAR, ESYALAR (liste, arama, duzenleme: fiyat, tur, kazanca dahil, + seviye fiyatlari, dusen seviye),
+  GECMIS (donem, toplam, oturum ayrintisi, rapor) ve AYARLAR (oturum hedefi, GB fiyati, uyari sesi).
+  Web'den yapilabilenler: Baslat / Duraklat / Yeni tur / Durdur ve rapor al, uyariyi kapat, bir dropa + seviyesi /
+  satis fiyati / 'yanlis okundu' duzeltmesi (akista ya da tabloda satira tikla), esya ekle / duzenle / sil, esya ve
+  ortak loot sorularini cevapla, yarim kalan takibe devam et ya da raporla, hedef ve GB fiyatini gir, Spot adini
+  degistir. Fare bir listenin ustundeyken o liste yenilenmez (tiklarken satirlar kaymasin).
+  MASAUSTU PENCERESI YERINDE DURUR: bolgeleri ayarla, Test Et, Telegram, uyari esikleri ve ayarlarin tamami hala
+  orada. Web arayuzu ikinci penceredir, yerine gecmez; ikisi birlikte acik kalabilir. Uyari sesi programdan cikar.
+  GUVENLIK: sunucu yalniz bu bilgisayardan erisilir (127.0.0.1; agdaki baska cihaz goremez) ve her acilista rastgele
+  bir anahtar uretir. Komutlar anahtari istek basliginda tasimak zorundadir: baska bir sitenin sayfasi komut
+  cagiramaz. Ayardaki token / anahtar alanlari sayfaya hic gonderilmez; sayfa disariya istek atmaz. Sunucu dugmeye
+  basilana dek acilmaz, program kapaninca kapanir; program yeniden acilinca eski sayfa gecersiz olur (dugmeye yeniden
+  bas). Gorunum Engin'in arayuzunun dilini izler; kod bizim veri yapimiza gore yeniden yazildi.
 - DUZELTME - GECMISTE AYNI NUMARALI IKI KAYIT: ayni saniyede baslamis iki oturum kaydi olusursa Gecmis sekmesi
   cizilirken hata veriyordu; ayni numarali kayit artik ikinci kez eklenmez, yenisi eskisinin yerine gecer.
 - DUZELTME - ENVANTER IZGARASI BIR SIRA KAYABILIYORDU: envanter neredeyse doluyken izgaranin yeri bir sira /

@@ -34,7 +34,7 @@ class Tray(object):
     arayüzde çalıştırmak çağıranın işi (kuyruk üzerinden)."""
 
     def __init__(self, on_show, on_start, on_stop, on_quit, is_running, on_pause=None, is_paused=lambda: False,
-                 on_mini=None, is_mini=lambda: False):
+                 on_mini=None, is_mini=lambda: False, on_web=None):
         self.icon = None
         if pystray is None:
             return
@@ -48,6 +48,8 @@ class Tray(object):
                 pystray.Menu.SEPARATOR,
                 pystray.MenuItem("Mini ekran", lambda icon, item: on_mini and on_mini(),       # 4.8
                                  checked=lambda item: is_mini(), visible=on_mini is not None),
+                pystray.MenuItem("Web arayüzü", lambda icon, item: on_web and on_web(),        # 4.8 (birleştirme)
+                                 visible=on_web is not None),
                 pystray.Menu.SEPARATOR,
                 pystray.MenuItem("Çıkış", lambda icon, item: on_quit()))
             self.icon = pystray.Icon("ko_takip", make_icon_image(64), "KO Takip", menu)

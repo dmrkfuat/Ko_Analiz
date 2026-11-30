@@ -279,24 +279,40 @@ class EsyalarSekmesi(object):
             messagebox.showerror("KO Takip", str(e))
             return
         try:
-            levels = itemdb.parse_levels(self.var_ilv.get())                 # 4.8: + seviyesi fiyatları
+            name = self._item_write(name, price, self.var_ikind.get(), old=self._item_sel,
+                                    noearn=self.var_iearn.get() == "haric", levels_text=self.var_ilv.get(),
+                                    bg=0 if self.var_ibg.get() == "0" else 1)
         except ValueError as e:
             messagebox.showerror("KO Takip", str(e))
             return
-        old = self._item_sel if self._item_sel in self.itemdb.items else None
-        kind = self.var_ikind.get()
-        name = self.itemdb.set(name, price, kind == "valuable", old_name=old, junk=kind == "junk",
-                               noearn=self.var_iearn.get() == "haric")
-        self.itemdb.set_base_grade(name, 0 if self.var_ibg.get() == "0" else 1)
-        had = set(self.itemdb.levels(name))
-        self.itemdb.set_levels(name, levels)
-        if kind == "valuable" and set(self.itemdb.levels(name)) - had:
-            self._market_force = True                                        # yeni seviyenin fiyatı pazardan sorulsun
-        self._items_changed()
         self._item_sel = name
         if self.items_tree.exists(name):
             self.items_tree.selection_set(name)
             self.items_tree.see(name)
+
+    def _item_write(self, name, price, kind, old=None, noearn=None, levels_text=None, bg=None):
+        """Eşyayı listeye yazar (Eşyalar formu ve web arayüzü aynı yoldan). price: coin ya da '1.5m' gibi metin;
+        levels_text: '5=27m, 7=120m' (None: seviye fiyatlarına dokunma); bg: düşen seviye 0 / 1 (None: dokunma).
+        Okunamayan fiyat / boş ad ValueError. Dönüş: eşyanın (boşlukları toparlanmış) adı."""
+        name = " ".join(str(name or "").split())
+        if not name:
+            raise ValueError("Eşya adını yaz.")
+        if isinstance(price, str):
+            price = itemdb.parse_price(price)
+        levels = itemdb.parse_levels(levels_text) if levels_text is not None else None
+        old = old if old in self.itemdb.items else None
+        if kind not in ("normal", "valuable", "junk"):
+            kind = "normal"
+        name = self.itemdb.set(name, price, kind == "valuable", old_name=old, junk=kind == "junk", noearn=noearn)
+        if bg in (0, 1, "0", "1"):
+            self.itemdb.set_base_grade(name, int(bg))
+        if levels is not None:
+            had = set(self.itemdb.levels(name))
+            self.itemdb.set_levels(name, levels)
+            if kind == "valuable" and set(self.itemdb.levels(name)) - had:
+                self._market_force = True                    # yeni seviyenin fiyatı pazardan sorulsun
+        self._items_changed()
+        return name
 
     def _item_delete(self):
         n = self._item_sel

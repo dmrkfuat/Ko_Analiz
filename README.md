@@ -57,6 +57,10 @@ Sürüm: **4.8.0**
 - Üstteki **Mini ekran** düğmesi (ya da tepsi menüsü) oyunun üstünde duran küçük bir pencere açar: durum, süre, tahmini kazanç ve saatlik hız, coin, mob, parti, envanter / ağırlık, son drop.
 - Başlıktan sürüklenir (yeri hatırlanır); başlat / duraklat, ana pencereyi aç, kapat düğmeleri var. Uyarıda başlık kırmızı yanıp söner; sağ tıkla saydamlık seçilir. Ana pencere tepsideyken de açık kalır.
 
+**Web arayüzü**
+- Üstteki **Web** düğmesi aynı takibi ayrı bir pencerede web sayfası olarak gösterir (Canlı, Drop'lar, Olaylar, Eşyalar, Geçmiş, Ayarlar): Başlat / Duraklat / Durdur, + seviyesi, satış fiyatı, eşya düzenleme, soruları cevaplama oradan da yapılır.
+- Yalnız bu bilgisayardan açılır (127.0.0.1) ve her açılışta yeni bir anahtar üretir. Bölge çizme, Test Et ve ayarların tamamı masaüstü penceresinde kalır.
+
 **Güncelleme:** açılışta yeni sürüm varsa üstte bildirim çıkar, tıklayınca indirme sayfası açılır.
 
 ## Kurulum

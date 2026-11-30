@@ -235,7 +235,8 @@ class MiniTepsiBolumu(object):
             t = traymod.Tray(ui(self.show_from_tray), ui(self.start), ui(self.stop), ui(self._close),
                              lambda: self.worker is not None, ui(self.toggle_pause),
                              lambda: bool(self.worker and self.worker.tracker.paused),
-                             on_mini=ui(self.toggle_mini), is_mini=lambda: self.mini is not None)
+                             on_mini=ui(self.toggle_mini), is_mini=lambda: self.mini is not None,
+                             on_web=ui(self.web_ac))
             self.tray = t if t.ok else None
         elif not want and self.tray:
             self.tray.stop()

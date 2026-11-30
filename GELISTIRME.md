@@ -90,6 +90,8 @@ git push
 | `bekci.py` | Kilitlenme bekçisi: arayüz / takip döngüsü 45 sn ilerlemezse iş parçacığı dökümünü `hata_kaydi.txt`'ye yazar, olay akışına ve Telegram'a haber verir (uykudan dönüş takılma sayılmaz) |
 | `bolge_bul.py` | 'Bölgeleri Ayarla' otomatik: arayüz parçaları karede bulunur (can / mana barları, renkli tablo barları, parti can barları, yarı saydam mesaj kutusunun kenar çizgileri, Location noktaları, envanter ızgarası), bölgeler yerleştirilip okuyucularla doğrulanır; oyunun arayüz ölçeği ölçülür (`son_olcek`, ayarda `ui_scale`) ve bütün uzaklıklar onunla çarpılır |
 | `arayuz/` | Ana pencere `App` (bkz. aşağıdaki tablo) |
+| `web/` | Web arayüzü: `veri.py` anlık görüntüden tarayıcıya giden sözlükler (Tk'siz, saf), `sunucu.py` yerel sunucu (yalnız 127.0.0.1, açılışta üretilen anahtar, `Host` denetimi, CSP), `pencere.py` Edge / Chrome uygulama kipinde pencere |
+| `webui/` | Web arayüzünün sayfası: `index.html`, `app.css`, `app.js` (kütüphanesiz; exe'ye `--add-data "webui;webui"` ile gömülür). Kaynaktan çalışırken dosyalar her istekte diskten okunur: sayfayı yenilemek yeter |
 | `metinler.py` | Telegram ve özet metinleri: `/durum`, saatlik özet, bitiş özeti, gün / hafta özeti, "Diğer hesaplarım" blokları (Tk'siz, saf işlevler) |
 | `tracker.py` | `Tracker`: bütün durum alanları (`reset`), duraklatma, olay kaydı, zamanlayıcılar, Test Et (`diagnose`) |
 | `takip/` | `Tracker`'ın parçaları: `satirlar` (coin, drop, mob), `parti`, `slot` (konum, yakındakiler, KS), `tur` (envanter, satış), `pot` (pot, kendi can, ağırlık), `devam` (`devam.json`, geçmişten devam), `durum` (`snapshot`, `durum.json`) |
@@ -125,6 +127,7 @@ git push
 | `pazar.py` | Pazar fiyatları, ortak eşya listesi eşitleme |
 | `guncelleme.py` | Güncelleme denetle / indir / uygula |
 | `mini_tepsi.py` | Mini ekran, sistem tepsisi, uyarı sesi |
+| `web.py` | Web arayüzünün bağlantısı: sunucuyu açar / kapatır, sunucudan gelen komutları (`_wk_<ad>`) arayüz iş parçacığında çalıştırır (`web_komut` → kuyruk → `_web_pump`). Web'e yeni komut: buraya `_wk_<ad>(self, b)` ekle; pencere açan (modal) yol kullanma, reddi `ValueError` ile bildir |
 | `ortak.py` | Ortak renkler, bölge açıklamaları |
 
 **Yeni bir ayar eklerken:**

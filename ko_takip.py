@@ -82,7 +82,7 @@ def main():
         return
     try:
         App(start_hidden="--tepside" in sys.argv, resume="--devam" in sys.argv,
-            updated="--guncellendi" in sys.argv).mainloop()
+            updated="--guncellendi" in sys.argv, web="--web" in sys.argv).mainloop()
     except Exception:
         tb = traceback.format_exc()
         log_error("ana", tb)

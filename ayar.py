@@ -165,6 +165,8 @@ DEFAULT_CONFIG = {
     "gb_tl": "", "gb_coin": 100000000,
     # oturum hedefi (coin): kazancın bu tutara ulaşınca bir kez haber verilir (olay + Telegram); 0 = hedef yok
     "goal": 0,
+    # 4.8 (birleştirme): web arayüzü program açılırken kendiliğinden açılsın (yoksa başlıktaki 'Web' düğmesiyle)
+    "web_auto": False,
 }
 
 

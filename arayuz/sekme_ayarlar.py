@@ -286,6 +286,9 @@ class AyarlarSekmesi(object):
 
         s = sec(1, "Sistem", "okuma ve uygulama", MUTED)
         switch(s, "tray_enabled", "Küçültünce sistem tepsisine gizle")
+        switch(s, "web_auto", "Açılışta web arayüzünü aç",
+               "web arayüzü ikinci bir penceredir (canlı durum, droplar, eşyalar, geçmiş); yalnız bu bilgisayardan "
+               "erişilir · istediğin an başlıktaki 'Web' düğmesiyle de açılır")
         switch(s, "autostart", "Windows açılınca başlat (tepside)")
         switch(s, "update_check", "Açılışta yeni sürüm var mı bak", "depodaki son sürümle karşılaştırır")
         switch(s, "items_sync", "Eşya fiyatlarını ortak listeden al",

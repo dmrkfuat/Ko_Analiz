@@ -253,11 +253,13 @@ class AnaEkranSekmesi(object):
         if f is None:
             return
         if not d:
+            self._rs_data = None                         # 4.8: web arayüzündeki kart da kalkar
             if self._rs_on:
                 f.pack_forget()
                 self._rs_on = False
             return
         head, why = self._resume_brief(d)
+        self._rs_data = {"baslik": head, "neden": why}
         self.lbl_rs.config(text=head)
         self.lbl_rs_sub.config(text="%s. Devam edersen kapalı kalınan süre duraklama sayılır; 'Raporla ve bitir' son "
                                     "kayda kadar olanı rapora ve geçmişe yazar." % why)
