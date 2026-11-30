@@ -136,6 +136,8 @@ class AyarlarSekmesi(object):
         s = sec(0, "Envanter ve altın", "envanter penceresi açık kalmalı", ui.BLUE)
         switch(s, "inv_enabled", "Envanter dolunca uyar", "dolu slotlar piksel ölçülerek sayılır")
         row(s, "Kaç boş slot kalınca", lambda p: self._spin(p, strv("inv_free"), 0, 20), "0 = tamamen dolunca")
+        row(s, "Dolmadan kaç dk önce haber", lambda p: self._spin(p, strv("inv_warn_min"), 0, 120),
+            "doluş hızına göre tahmin · 0 = kapalı")
         row(s, "Izgara sütun / satır", lambda p: self._grid_pair(p), "Knight Online: 7 × 4")
         switch(s, "gold_enabled", "Envanterdeki altını oku", "net bakiye değişimi (harcamalar dahil)")
         switch(s, "inv_msg", "Oyundaki 'envanter dolu' mesajına da bak")
@@ -205,6 +207,8 @@ class AyarlarSekmesi(object):
         switch(s, "party_change_enabled", "Parti üyesi katılınca / ayrılınca",
                "ad ad bildirir (coin paylaşımı değişir); Telegram'a da gider, alarm çalmaz")
         switch(s, "alarm_game", "Oyun penceresi kapanınca / çökünce")
+        switch(s, "alarm_freeze", "Oyun donunca",
+               "pencere açık ama oyun yanıt vermiyor ya da 45 sn'dir yeni görüntü üretmiyor (oyun öndeyken)")
         switch(s, "valuable_enabled", "Değerli drop düşünce", "Eşyalar'da ★ Değerli işaretli olanlar")
         self.sv["valuable_scope"] = tk.StringVar(value=c.get("valuable_scope", "all"))
         row(s, "Değerli drop kimin için", lambda p: ui.Segmented(p, self.sv["valuable_scope"],
@@ -265,7 +269,8 @@ class AyarlarSekmesi(object):
         switch(s, "tg_alarm", "Uyarıları gönder", "ölüm, DC, parti, envanter, Genie, can")
         switch(s, "tg_valuable", "Değerli drop'ları gönder")
         switch(s, "tg_photo", "Ekran görüntüsüyle gönder")
-        switch(s, "tg_commands", "Komutlara yanıt ver", "/durum /goruntu /pot /yakin /ozet /gun /hafta /rapor /duraklat /devam")
+        switch(s, "tg_commands", "Komutlara yanıt ver", "/menu (düğmeli menü) · /durum /goruntu /ozet /rapor /baslat /durdur /guncelle … (/yardim)")
+        switch(s, "tg_buttons", "Uyarıların altında düğmeler", "Görüntü · Durum · Gördüm (uyarıyı telefondan onayla)")
         row(s, "Özet aralığı (dk)", lambda p: self._spin(p, strv("tg_summary_min"), 0, 720), "her X dk kazanç özeti · 0 = kapalı")
         row(s, "Hatırlatma (dk)", lambda p: self._spin(p, strv("tg_repeat_min"), 0, 120),
             "ölüm / DC / oyun kapalı / takılma sürerse X dk'da bir yeniden · 0 = kapalı")
@@ -356,7 +361,7 @@ class AyarlarSekmesi(object):
         c, sv = dict(self.cfg), self.sv
         try:
             for k in ("ref_party", "genie_minutes", "stop_after_h", "report_min_min", "fps",
-                      "inv_free", "inv_cols", "inv_rows", "self_mp_pct", "weight_pct",
+                      "inv_free", "inv_warn_min", "inv_cols", "inv_rows", "self_mp_pct", "weight_pct",
                       "stall_min", "stuck_min", "tg_summary_min", "tg_repeat_min", "stranger_learn_sec",
                       "stranger_repeat_min", "stranger_gap_min", "ks_drop_pct", "ks_window_min", "slot_radius",
                       "dry_value", "dry_mult", "tur_min_slots"):

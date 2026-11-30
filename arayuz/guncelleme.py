@@ -37,10 +37,14 @@ class GuncellemeBolumu(object):
                 trusted = url.startswith(core.UPDATE_HOSTS) and m is not None
 
                 def show():
+                    new = not self._upd_release or self._upd_release[0] != tag.lstrip("vV")
                     if asset and FROZEN and trusted:      # 4.8: yalnız bizim depo + sürüm notundaki SHA256 ile
                         self._upd_release = (tag.lstrip("vV"), url, int(asset.get("size") or 0), m.group(1).lower())
                     self._update_label()
                     self.add_event("Yeni sürüm %s çıktı: %s" % (tag, core.RELEASES_URL), "info")
+                    if new and self._upd_release and self.tg.ready():        # 4.8: telefondan kurulabilir
+                        self.tg.send_text("⬆ KO Takip %s çıktı (kurulu: %s). Kurmak için /guncelle" % (tag, core.VERSION),
+                                          silent=True, kind="surum")
                 self.q.put(("ui", show, None))
         threading.Thread(target=job, daemon=True).start()
 
@@ -77,9 +81,10 @@ class GuncellemeBolumu(object):
         else:
             self._open_releases()
 
-    def _download_update(self, ver, url, size, sha256):
-        if not url or not messagebox.askokcancel(
-                "KO Takip", "KO Takip %s indirilsin mi? (~%d MB)\n\nİnince güncelleme için onay istenir." % (ver, size // 1048576 or 190)):
+    def _download_update(self, ver, url, size, sha256, ask=True):
+        """ask=False: onay pencereleri açılmaz (Telegram'dan /guncelle: komutu yazmak onaydır)."""
+        if not url or (ask and not messagebox.askokcancel(
+                "KO Takip", "KO Takip %s indirilsin mi? (~%d MB)\n\nİnince güncelleme için onay istenir." % (ver, size // 1048576 or 190))):
             return
         self._upd_busy = True
         part = os.path.join(APP_DIR, "KO_Takip_%s_yeni.exe.part" % ver)
@@ -128,13 +133,19 @@ class GuncellemeBolumu(object):
                     log_error("güncelleme indirme", err)
                     self.lbl_update.config(text="⬆  İndirme başarısız — tekrar denemek için tıkla")
                     self.add_event("Güncelleme indirilemedi: %s" % err, "warn")
+                    if not ask:
+                        self.tg.send_text("Güncelleme indirilemedi: %s" % err)
                     return
                 self._check_staged()
+                if not ask:
+                    self.tg.send_text("⟳ %s indi, kuruluyor: program yeniden açılacak." % ver)
+                    self.after(3000, lambda: self._apply_update(final, ver, ask=False))
+                    return
                 self._apply_update(final, ver)              # indirilen (SHA256'sı doğrulanmış) dosya
             self.q.put(("ui", done, None))
         threading.Thread(target=job, daemon=True).start()
 
-    def _apply_update(self, new_exe, new_ver):
+    def _apply_update(self, new_exe, new_ver, ask=True):
         resume = bool(self.worker)
         msg = ("KO Takip %s → %s\n\n%s"
                "Program kapanıp yeni sürümle açılacak%s. Bir önceki sürüm yedek olarak klasörde kalır.\n\nDevam?" % (
@@ -142,7 +153,7 @@ class GuncellemeBolumu(object):
                    "Süren takip bitirilmez: kaydedilip yeni sürümde kaldığı yerden devam eder (drop'lar, coin, "
                    "süre, saatlik özet).\n" if resume else "",
                    " ve takip kendiliğinden devam edecek" if resume else ""))
-        if not os.environ.get("KO_TAKIP_TEST_GUNCELLE") and not messagebox.askokcancel("KO Takip — güncelle", msg):
+        if ask and not os.environ.get("KO_TAKIP_TEST_GUNCELLE") and not messagebox.askokcancel("KO Takip — güncelle", msg):
             return
         try:
             pids = [os.getpid()]
@@ -175,7 +186,10 @@ class GuncellemeBolumu(object):
                               "-File", ps1], creationflags=flags, close_fds=True, env=env)
         except Exception:
             log_error("güncelleme", traceback.format_exc())
-            messagebox.showerror("KO Takip", "Güncelleme başlatılamadı (hata_kaydi.txt).")
+            if ask:
+                messagebox.showerror("KO Takip", "Güncelleme başlatılamadı (hata_kaydi.txt).")
+            else:
+                self.tg.send_text("Güncelleme başlatılamadı (ayrıntı: hata_kaydi.txt).")
             return
         self._quit_for_update()
 

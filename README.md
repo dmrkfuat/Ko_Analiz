@@ -23,8 +23,9 @@ Sürüm: **4.8.0**
 - **TL karşılığı ve oturum hedefi:** 1 GB'nin TL fiyatını girersen kazancın TL karşılığı her yerde yazar (`/gb 380`); oturum hedefi koyarsan yüzdesi ve kalan süre görünür, ulaşınca bir kez haber verilir (`/hedef 20m`).
 
 **Uyarılar** (ses + ekran + isteğe bağlı Telegram, olay anının ekran görüntüsüyle)
-- Karakter öldü, bağlantı koptu (DC), oyun penceresi kapandı.
-- Parti kişi sayısı azaldı.
+- Karakter öldü (ölüm yazısı ya da can 0), bağlantı koptu (DC), oyun penceresi kapandı, **oyun dondu** (pencere açık ama görüntü gelmiyor).
+- Envanter dolmadan önce haber (doluş hızına göre 10 dk kala).
+- Parti kişi sayısı azaldı (Party War Board kapalıyken sayı sağdaki parti panelinden).
 - Manan düştü, ağırlık doldu, envanter doldu.
 - Potlar (uyarı yok, yalnız gösterilir): `potlar/` klasöründeki simgeler envanterde **kendiliğinden bulunur**, adetleri, harcanan adet ve ne kadar yeteceği Potlar kartında yazar. Hazır simgeler: 1920 MP, 1920 MP DC (satın alınan, mor), 720 HP, 480 MP, Wolf, Genie, Genie Hammer (Wolf ve Genie için kalan süre = adet × kullanım süresi).
 - **Bitiş tahmini:** potlar ne kadar yeter, envanter / ağırlık ne zaman dolar.
@@ -34,7 +35,8 @@ Sürüm: **4.8.0**
 - **KS uyarısı:** son 15 dk'da kesilen mob normalin %60'ının altına inerken sol alttaki `Location` listesinde tanımadığın biri varsa. Etraftaki farmcılar kazancını düşürmedikçe uyarı çalmaz. Tanıdıklar: kendin, parti üyelerin, ayardaki liste ve takip başlarken etrafta olanlar. İstersen "her yabancı gelince" moduna alınır.
 
 **Telegram**
-- Uyarılar ve değerli drop'lar ekran görüntüsüyle gelir.
+- Uyarılar ve değerli drop'lar ekran görüntüsüyle gelir; altlarında **Görüntü · Durum · Gördüm** düğmeleri.
+- `/menu` düğmeli menü açar; yazı kutusunun yanındaki Menü (/) düğmesi komutları listeler. Telefondan `/baslat`, `/durdur`, `/guncelle`.
 - Saatlik özet, takip bitince özet; ikisinde ve `/durum`'da masraf dökümü (Genie 2 × 421K = 842K …, toplam masraf, net kazanç).
 - Gün sonu özeti ve pazartesi haftalık grafikli özet (program o saatte kapalıysa açılınca gelir).
 - Sessiz saatler: bu aralıkta sadece kritik uyarılar (ölüm, DC, oyun kapanması) sesli gelir.

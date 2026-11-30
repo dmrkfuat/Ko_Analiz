@@ -59,7 +59,8 @@ class Cerceve(object):
         self._tg_err = ""
         self.tg = tgmod.Telegram(self.cfg, status_fn=self._tg_status, shot_fn=self._tg_shot,
                                  log_fn=lambda t: self.q.put(("ui", lambda: self._tg_error(t), None)),
-                                 cmd_fn=self._tg_command)
+                                 cmd_fn=self._tg_command,
+                                 state_fn=lambda: (bool(self.worker), bool(self.worker and self.worker.tracker.paused)))
         self._sum_base = None          # 4.2: Telegram özeti için son özetteki değerler
         self._min_t = time.time() - 50     # 4.6: dakikalık işler (açılıştan ~10 sn sonra ilk kez)
         self._dry_cache, self._dry_note = None, None

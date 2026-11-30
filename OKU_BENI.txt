@@ -287,6 +287,78 @@ KO TAKIP v4.8.0 - kullanim
   cagiramaz. Ayardaki token / anahtar alanlari sayfaya hic gonderilmez; sayfa disariya istek atmaz. Sunucu dugmeye
   basilana dek acilmaz, program kapaninca kapanir; program yeniden acilinca eski sayfa gecersiz olur (dugmeye yeniden
   bas). Gorunum Engin'in arayuzunun dilini izler; kod bizim veri yapimiza gore yeniden yazildi.
+- BIRLESTIRME - TEK PROJE: iki programin (bu program ve Engin'in ko_analiz'i) mantigi alan alan karsilastirildi ve
+  daha iyi olan taraf tek programda toplandi. Karsilastirma olcumle yapildi (30.11): programin kaydettigi 595 olay
+  goruntusu, 9 saatlik satir gunlugu (1511 drop satiri) ve canli pazar servisi. Asagidaki BIRLESTIRME maddeleri bu
+  turda Engin'in programindan alinanlardir; hangi alanda neyin neden secildigi ve alinmayanlar GELISTIRME.md'de
+  ('Iki programin birlestirilmesi').
+- BIRLESTIRME - PARTI PANELI OKUYUCUSU (Engin'in programindan): parti panelindeki uyeler artik renge degil yapiya
+  bakilarak bulunur (mavi mana bari + hemen ustunde can bari). Eski okuyucu yalniz kirmizi seride bakiyordu: etki
+  altindaki uyenin turuncu / mor bari, olu uye ve manasi biten uye gorulmuyordu. Olcum (595 goruntu, ayni kutu):
+  parti tablosunun gosterdigi kisi sayisini eski okuyucu goruntulerin %54'unde, yenisi %83'unde buldu (panelin
+  gorundugu goruntulerde %96). Paneldeki ad satirlari da yeni yontemle okunur (%34 yerine %93 tablodaki adla ayni /
+  benzer).
+- BIRLESTIRME - PARTI TABLOSU KAPALIYKEN KISI SAYISI PANELDEN: Party War Board'u surekli acik tutmak zorunda
+  degilsin. Tablo gorunmuyorsa partideki kisi sayisi sagdaki parti panelinden sayilir; Parti kartinda '4/4 uye
+  (panelden)' yazar, kisi azalinca 'parti azaldi' uyarisi yine gelir. KIMIN katildigi / ayrildigi (adlar, coin
+  payi, ortak loot'ta o an partide olanlar) icin tablo gerekir: panelde adlar oyun dunyasinin ustune yazildigi icin
+  yalniz %42'si birebir okunuyor. Tablo kapaliyken son okunan adlar gecerli kalir; tabloyu ara sira acman yeter.
+  Ayar: 'party_panel' (acik). Parti paneli bolgesi takip basinda otekiler gibi denetlenir / duzeltilir.
+- BIRLESTIRME - ADI OKUNAMAYAN DROP ARTIK SAYILIR (Engin'in programindan): partideyken drop satirindaki ad bilinen
+  uyelere baglanamazsa drop eskiden hic sayilmiyordu (ayni ad ikinci kez gorulene dek). Artik:
+  * parti tablosu tam okunuyorsa (herkesin adi belli) ad yeni biri olamaz, bozuk okunmustur: belirgin bicimde en
+    yakin uyeye yazilir ('achh' -> shh); kimseye benzemiyorsa Drop'lar'da 'Okunamayan ad' satirinda toplanir,
+  * tablo tam degilse ad adaydir: drop 'Okunamayan ad'da bekler, ayni ad ikinci kez gorulunce kisi acilir ve
+    bekleyen droplari ona tasinir (yan hesap gibi duran ad - PressDreasen / PressDreas - tablo tamken de boyledir).
+  'Okunamayan ad' satirindaki droplar parti toplamina girer ama kimsenin kazancina yazilmaz ve ORTAK LOOT'TA PAY
+  EDILMEZ; satira sag tik > 'Bu kisi aslinda...' ile dogru kisiye tasiyinca payi da hesaplanir. Olcum: 9 saatlik
+  gunlukte 1511 drop satirinin hepsinde ad dogru okunmustu (bu kural okuma bozuldugunda devreye girer).
+- BIRLESTIRME - OLUM: 'CAN 0' IKINCI SINYAL (Engin'in programindan): karakterin cani art arda 4 okumada (~8 sn) 0
+  ise ekranda olum yazisi gorunmese de 'KARAKTER OLDU (can 0 okunuyor)' uyarisi gelir (uyari bolgesi kaymissa,
+  yazi kapatilmissa). Olum yazisi eskisi gibi calisir; iki kaynak birbirinin uyarisini acip kapatmaz, durum ikisi
+  de bitince sona erer. Can, bardan degil sayidan okunur (olcumde sayi okumasi kesin, bar yuzdesi goruntulerin
+  %5'inde yanlisti). 'Kendi can / mana' okumasi kapaliysa bu sinyal yoktur.
+- BIRLESTIRME - OYUN DONDU UYARISI (Engin'in programindan): oyun penceresi acik kalip goruntu uretmeyi birakirsa
+  (kilitlenme, 'yanit vermiyor') 'OYUN DONDU' uyarisi gelir: pencere 15 sn yanit vermezse ya da 45 sn yeni goruntu
+  gelmezse (Ayarlar > Uyarilar > 'Oyun donunca'; sure 'freeze_sec'). Eskiden pencere acik oldugu icin 'oyun
+  kapandi' uyarisi gelmiyor, durum ancak 10 dk sonra 'kazanc yok' uyarisiyla fark ediliyordu.
+- BIRLESTIRME - ENVANTER DOLMADAN ONCE HABER (Engin'in programindan): envanter dolus hizina gore 10 dk icinde
+  dolacaksa bir kez haber verilir ('Envanter yaklasik 8 dk sonra dolacak (4 bos slot kaldi)'; Telegram'a da gider).
+  Ayarlar > Envanter ve altin > 'Dolmadan kac dk once haber' (0 = kapali). 'Kac bos slot kalinca' uyarisi ayridir.
+- BIRLESTIRME - SPOT ORTALAMASINA GORE (Engin'in programindan): bu oturumun saatlik kazanci ayni spotun gecmis
+  ortalamasiyla karsilastirilir ('spot ort. +12%'): ana ekranda 'Tahmini / saat' kartinin altinda, web arayuzunde
+  'Saatte' karosunda ve Telegram /durum'da. Ilk 10 dakikadan sonra ve o spotta 10 dk'dan uzun gecmis oturum varsa
+  gorunur.
+- BIRLESTIRME - TELEGRAM: DUGMELI MENU (Engin'in programindan): komutlari ezberlemek gerekmez.
+  * /menu: dugmeli menu (Durum, Goruntu, Degerli droplar, Rapor, Ortak loot, Potlar; takip durumuna gore Takibi
+    baslat ya da Duraklat / Devam et / Bitir). Yazi kutusunun yanindaki Menu (/) dugmesi de komutlari listeler.
+  * Uyari ve degerli drop mesajlarinin altinda 'Goruntu', 'Durum', 'Gordum' dugmeleri: 'Gordum' bilgisayardaki
+    uyari sesini keser (Ayarlar > Telegram > 'Uyarilarin altinda dugmeler').
+  * Yeni komutlar: /baslat (takibi baslat), /durdur (takibi bitir; once sorar, '/durdur evet' sormaz), /gordum,
+    /guncelle (yeni surum varsa onay penceresi acmadan kurar ve yeniden baslatir; takip kaldigi yerden surer;
+    indirilen dosya her zamanki gibi yalniz bizim depodan ve SHA256 tutuyorsa kurulur). Yeni surum cikinca
+    Telegram'a 'Kurmak icin /guncelle' mesaji gelir.
+  Dugme basislari ve komutlar yalniz kayitli sohbetten kabul edilir.
+- BIRLESTIRME - PAZAR: KUYRUK (Engin'in programindan): pazar servisine istekler bekletilmeden sorulur
+  ('wait=false'). Onbellekte olmayan esya icin servis 'tazeleniyor, 3 sn sonra sor' der; once butun esyalar bir kez
+  sorulur, sonra sirada bekleyenler sureleri doldukca yinelenir (bir turda en cok 10 dk; sure dolarsa eldeki eski
+  ilanlar kullanilir ve not dusulur, hic ilan gelmediyse son bilinen fiyat kalir). Eskiden onbelleksiz her esya
+  baglantiyi 150 sn'ye kadar acik tutuyordu. Degerli esyada esya basina 2 istek (satis + alis) yeter: butun +
+  seviyeleri ayni yanittan secilir (eskiden 2-4 istek). 1000 ilani asan esyada sonraki sayfalar da okunur; servis
+  tek bir esyayi veremezse (503) yalniz o esya atlanir. Canli olcum: 10 degerli esya + 2 pot icin 22 istek, 6 sn;
+  fiyatlar onceki yontemle birebir ayni. Fiyatin secilme kurali degismedi (en dusuk satis / en yuksek alis).
+- BIRLESTIRME - ENGIN'IN DOSYALARI OKUNUR: ko_analiz'in ayar (ko_takip.json), esya (esyalar.json) ve gecmis
+  (gecmis.json) dosyalari bu programin klasorune konunca oldugu gibi calisir: 'kazanc disi' esyalar (track),
+  + seviye fiyatlari, GB'nin TL fiyati, kendi can bolgesi, pazar adresi ve gecmisteki mob / pot masrafi alanlari
+  bizdeki karsiliklarina cevrilir. Ortak esya listesine Engin'in listesinde olup bizde olmayan 32 esya eklendi
+  (senin degistirdiklerin korunur).
+- BIRLESTIRME - COKME KAYDI, KILITLENMEYEN PENCERE LISTESI, ESYA ADI DEGISIMI (Engin'in programindan): program
+  iz birakmadan kapanirsa o anda her is parcaciginin nerede oldugu 'cokme_kaydi.txt'ye yazilir. Pencere basliklari
+  pencereye mesaj gondermeden okunur (programin kendi penceresi sorgulanirken kilitlenme olasiligi kalkti). Takip
+  surerken bir esyanin ADI degistirilirse o takipteki sayimi, + seviyesi isaretli droplari, drop kaydi ve satis
+  fiyati yeni ada tasinir (eskiden eski adla kalip degeri 0 gorunuyordu).
+- DUZELTME - 'BU KISI ASLINDA...' SONRASI ORTAK LOOT PAYI ESKI KALIYORDU: Drop'lar'da bir kisi baska bir kisiye
+  birlestirilince ortak loot payi, yeni bir drop gelene dek eski adla hesaplanmis kaliyordu; artik hemen yenilenir.
 - DUZELTME - GECMISTE AYNI NUMARALI IKI KAYIT: ayni saniyede baslamis iki oturum kaydi olusursa Gecmis sekmesi
   cizilirken hata veriyordu; ayni numarali kayit artik ikinci kez eklenmez, yenisi eskisinin yerine gecer.
 - DUZELTME - ENVANTER IZGARASI BIR SIRA KAYABILIYORDU: envanter neredeyse doluyken izgaranin yeri bir sira /

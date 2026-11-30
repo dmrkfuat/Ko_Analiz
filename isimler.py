@@ -3,6 +3,10 @@
 benzerlik yardımcıları."""
 import re, difflib, collections
 
+# 4.8 (birleştirme): partideyken sahibinin adı okunamayan droplar bu 'kişi'de toplanır (sayılır, kimseye yazılmaz)
+UNREAD_NAME = "Okunamayan ad"
+UNREAD = ("x", UNREAD_NAME)
+
 
 # ---------------------------------------------------------- metin işleme
 def _ds(x):
@@ -44,6 +48,21 @@ def distinct_names(a, b):
     return len(s) >= 4 and l.startswith(s) and len(l) - len(s) >= 2
 
 
+def other_char(ka, kb):
+    """4.8: ortak başlangıç / son atılınca kalan farklı parçalar uzun ve birbirine benzemiyorsa başka karakterdir
+    ('PressNaughtyHunter' / 'PressNaughtyThief': 'hunter' / 'thief'; 'SilentArcher' / 'SilentBoss': 'archer' / 'boss').
+    OCR'ın yuttuğu / değiştirdiği 1-2 harf ('NaughtyThlef', 'Degisikhenf', 'achh' / 'shh') bundan etkilenmez.
+    ka, kb: karşılaştırma anahtarları (_nk)."""
+    i = 0
+    while i < min(len(ka), len(kb)) and ka[i] == kb[i]:
+        i += 1
+    j = 0
+    while j < min(len(ka), len(kb)) - i and ka[-1 - j] == kb[-1 - j]:
+        j += 1
+    da, db = ka[i:len(ka) - j], kb[i:len(kb) - j]
+    return max(len(da), len(db)) >= 4 and _ratio(da, db) < 0.5
+
+
 def same_player(a, b):
     """İki okunan oyuncu adı aynı kişi mi? (OCR: 54adali54 ~ S4adalis4, Degisikherif ~ Degisikhenf)"""
     ka, kb = _nk(a), _nk(b)
@@ -56,14 +75,7 @@ def same_player(a, b):
     # 4.8: ortak başlangıç / son atılınca kalan farklı parçalar uzun ve birbirine benzemiyorsa başka karakter
     # ('PressNaughtyHunter' / 'PressNaughtyThief': 'hunter' / 'thief'; ortak 'Press' eki benzerliği %80'e çıkarıyordu).
     # OCR'ın yuttuğu / değiştirdiği 1-2 harf ('NaughtyThlef', 'Degisikhenf') bundan etkilenmez.
-    i = 0
-    while i < min(len(ka), len(kb)) and ka[i] == kb[i]:
-        i += 1
-    j = 0
-    while j < min(len(ka), len(kb)) - i and ka[-1 - j] == kb[-1 - j]:
-        j += 1
-    da, db = ka[i:len(ka) - j], kb[i:len(kb) - j]
-    if max(len(da), len(db)) >= 4 and _ratio(da, db) < 0.5:
+    if other_char(ka, kb):
         return False
     n = min(len(ka), len(kb))
     if n < 5:                                   # kısa adlarda tek harf bile başka kişi demek
@@ -174,6 +186,8 @@ class NameBook(object):
 
     def merge(self, src, dst):
         """src kişisini dst kişisine katar (ör. '54mGG' aslında 'SamGG'). Anahtarlar ('p'|'o', k)."""
+        if "x" in (src[0], dst[0]):
+            return                      # 'Okunamayan ad' bir yazım değildir: öğrenilmez
         sb = self.party if src[0] == "p" else self.other
         db = self.party if dst[0] == "p" else self.other
         if src == dst or src[1] not in sb.spell:
@@ -183,6 +197,8 @@ class NameBook(object):
         sb.fixed.pop(src[1], None)
 
     def find(self, display):
+        if display == UNREAD_NAME:
+            return UNREAD
         for ns, b in (("p", self.party), ("o", self.other)):
             for k in b.spell:
                 if b.display(k) == display:
@@ -275,6 +291,48 @@ class NameBook(object):
                 hits.add(k)
         return hits.pop() if len(hits) == 1 else None
 
+    def _trusted_spells(self):
+        for k in self.party.spell:
+            if k in self.trusted:
+                yield k, [v for v, _ in self.party.spell[k].most_common(4)] + (
+                    [self.party.fixed[k]] if k in self.party.fixed else [])
+
+    def twin(self, raw):
+        """4.8 (birleştirme): okunan ad, güvenilir bir üyenin adından TÜREMİŞ başka bir karakter mi? Üyenin adını içerip
+        3+ harf uzun (yan hesap: 'PressDreasen' / 'Dreasen') ya da aynı başlayıp sonu 2+ harf uzun / kısa
+        ('PressDreasen' / 'PressDreas'). Böyle bir ad bozuk okuma değildir: en yakın üyeye yazılmaz, aday olur. Satır
+        başı kesik okunan ad ('ntBoss') buraya girmez (o, üyenin adının SONUDUR: bkz. _suffix_member)."""
+        d = _nk(_clean_name(raw))
+        for _k, vs in self._trusted_spells():
+            for v in vs:
+                e = _nk(v)
+                if not e or d == e:
+                    continue
+                if longer_name(d, e):
+                    return True
+                s, l = (d, e) if len(d) <= len(e) else (e, d)
+                if len(s) >= 4 and l.startswith(s) and len(l) - len(s) >= 2:
+                    return True
+        return False
+
+    def nearest(self, raw, min_ratio=0.55, margin=0.12):
+        """4.8 (birleştirme): partinin tamamı biliniyorken bozuk okunan ad -> belirgin biçimde en yakın güvenilir üye
+        (anahtar) ya da None. Eşikler Engin'in gerçek bir oturumundaki bozuk okumalardan: 'achh' (shh) 0,57 bağlanır,
+        'UsingThrust' 0,52 bağlanmaz. Başka karakter olduğu belli adlar (distinct_names) puan almaz; yazım öğrenilmez
+        (tek seferlik bozuk okuma kişinin yazımları arasına girip sonraki okumaları çekmesin)."""
+        nm = _clean_name(raw)
+        keys = [k for k in self.party.spell if k in self.trusted]
+        if len(nm) < 3 or not keys or self.twin(nm):
+            return None
+        sc = self.party.scores(nm, keys)
+        b1 = sc[0][0]
+        b2 = sc[1][0] if len(sc) > 1 else 0.0
+        if b1 < min_ratio or b1 - b2 < margin:
+            return None
+        # ortak eki olan ama gövdesi başka ad ('PressBoss' / 'SilentBoss') en yakın üyeye yazılmaz
+        vs = dict(self._trusted_spells())[sc[0][1]]
+        return sc[0][1] if any(not other_char(_nk(nm), _nk(v)) for v in vs) else None
+
     def resolve(self, raw, party_only=False, create=True):
         """party_only: partideyken drop satırları sadece parti üyelerinden gelir; en yakın üye seçilir.
         4.7.4 create=False: güvenilir kişilerden (tablo / ayar / ana karakter) hiçbirine benzemiyorsa None döner;
@@ -330,6 +388,8 @@ class NameBook(object):
 
     def display(self, key):
         ns, k = key
+        if ns == "x":
+            return k                    # 'Okunamayan ad'
         return (self.party if ns == "p" else self.other).display(k)
 
 

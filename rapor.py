@@ -66,6 +66,7 @@ def goal_text(s):
 
 # --------------------------------------------------------------- rapor
 EVENT_KINDS = {"dead": "ölüm", "dc": "bağlantı kopması", "parti": "parti uyarısı", "oyun": "oyun kapanması",
+               "donma": "oyun donması",
                "genie": "Genie uyarısı", "envanter": "envanter dolu", "can": "düşük can", "degerli": "değerli drop",
                "takilma": "kazanç yok (takılma)", "kendi_can": "kendi canın düşük", "mana": "mana az",
                "agirlik": "ağırlık dolu", "pot": "pot azaldı", "yabanci": "yabancı oyuncu"}

@@ -62,6 +62,26 @@ class AnaEkranSekmesi(object):
         self.events_live.bind("<Double-Button-1>", self._open_event_shot)
         self.events = self.events_live         # 4.8: Olaylar sekmesi kalktı; tek olay listesi burası
 
+    def spot_bench(self, s):
+        """4.8 (birleştirme): bu oturumun saatlik kazancı, aynı spotun geçmiş ortalamasına göre:
+        {"avg": geçmiş ort. / saat, "n": oturum sayısı, "pct": fark yüzdesi | None (ilk 10 dk)} ya da None (spot adı
+        yok / o spotta 10 dk'dan uzun geçmiş oturum yok). Arayüz saniyede bir sorar: ortalama, geçmiş değişince
+        yeniden hesaplanır."""
+        spot = (self.cfg.get("spot") or "").strip()
+        hist = self.__dict__.get("history")            # (pencere kurulmadan çağrılırsa geçmiş yoktur)
+        if not spot or not s or hist is None:
+            return None
+        key = (spot.casefold(), len(hist.sessions))
+        if (self.__dict__.get("_bench_c") or (None, None))[0] != key:
+            self._bench_c = (key, hist.spot_avg(spot))
+        avg, n = self._bench_c[1]
+        if not n or avg <= 0:
+            return None
+        sec = s.get("active_sec") or 0
+        if sec < 600:
+            return {"avg": int(avg), "n": n, "pct": None}
+        return {"avg": int(avg), "n": n, "pct": int(round((s["value_me"] * 3600.0 / sec / avg - 1) * 100))}
+
     def _render_valuable(self, s, force=False):
         if not hasattr(self, "lbl_valuable") or (not force and time.time() - self._valuable_t < 2.0):
             return
@@ -154,6 +174,8 @@ class AnaEkranSekmesi(object):
             self._pill("● ÇALIŞIYOR", GREEN, "#10281d")
         if st.get("game"):
             self.chip_dc.set("OYUN KAPALI", BAD)
+        elif st.get("frozen"):                                   # 4.8 (birleştirme)
+            self.chip_dc.set("OYUN DONDU", BAD)
         else:
             self.chip_dc.set("KOPTU" if st["dc"] else "Bağlı", BAD if st["dc"] else GOOD)
         self.chip_dead.set(("ÖLDÜ" if st["dead"] else "Hayatta") if s["main"] == "Karakter" else
@@ -179,7 +201,9 @@ class AnaEkranSekmesi(object):
             self.chip_party.set("okunuyor…", FG, sub=who)
         else:
             ref = "/%d" % s["ref"] if s["ref"] else ""
-            self.chip_party.set("%d%s üye" % (s["party_now"], ref), WARN if st["party_low"] or tk_ else GOOD, sub=who)
+            src = " (panelden)" if s.get("party_src") == "panel" else ""        # 4.8: tablo kapalı, panelden sayılıyor
+            self.chip_party.set("%d%s üye%s" % (s["party_now"], ref, src), WARN if st["party_low"] or tk_ else GOOD,
+                                sub=who)
         net = s.get("gold_net")
         self.chip_coin.set(core.fmt_coin(s["coins"]) + (" · %s%s" % ("+" if net >= 0 else "−", core.fmt_coin(abs(net)))
                                                         if net is not None else ""), GOLD,
@@ -188,8 +212,10 @@ class AnaEkranSekmesi(object):
         act = max(1, s.get("active_sec", 0))
         rate = s["value_me"] * 3600.0 / act if act >= 120 else 0
         # 4.8 (birleştirme): saatlik hızın TL karşılığı ve oturum hedefi (girildiyse) kartın alt satırında
+        bn = self.spot_bench(s) if rate else None                  # 4.8 (birleştirme): spot ortalamasına göre
         rsub = " · ".join(x for x in (core.tl_text(s.get("tl_rate"), rate, "≈ ") + " / sa" if rate and s.get("tl_rate") else "",
-                                      core.goal_text(s)) if x)
+                                      core.goal_text(s),
+                                      "spot ort. %+d%%" % bn["pct"] if bn and bn["pct"] is not None else "") if x)
         self.chip_rate.set("~%s / sa" % core.fmt_coin(rate) if rate else "—", GREEN if rate else MUTED,
                            sub=rsub if (rsub or self.chip_rate.sub is not None) else None)
         inv = s.get("inv") or {}

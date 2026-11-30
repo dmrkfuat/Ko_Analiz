@@ -105,7 +105,8 @@ class SatirBolumu(object):
         label = self.itemsb.display(ik)
         if ik[0] == "v" and self.itemdb.junk(label):
             return                                  # değersiz: listede ve olaylarda görünmez
-        self.drop_log.append((time.time(), who, label))
+        ts = time.time()
+        self.drop_log.append((ts, who, label))
         self.emit("drop", "%s: %s" % (who, label), "info")
         if is_me and self.state["inv"] and self._inv_src == "msg" and time.time() - self._inv_t > 20:
             self.state["inv"] = False
@@ -123,6 +124,7 @@ class SatirBolumu(object):
             # 4.8: listede olmayan eşya (30.11: Priest Impact): değerli mi diye sorulur
             self.log("esya", "🆕 Yeni eşya düştü: %s → %s (listede yok). Değerli mi? Ana ekrandan cevapla · Telegram: "
                              "/degerli %s 5m · /normal %s · /degersiz %s" % (who, label, label, label, label), "notice")
+        return ts                                   # drop kaydındaki zamanı (değersiz eşyada kayıt yok: None)
 
     # ---------------------------------------------- 4.8: okunan satır günlüğü
     JOURNAL_MAX = 1500000          # dosya bu boyutu geçince '_eski' olur
@@ -354,16 +356,19 @@ class SatirBolumu(object):
                 if ik is None:
                     self._jr(text, "eşya adı okunamadı")
                     return
+                rec, note = None, ""
                 if nk is None:
-                    nk = self._unknown_member(p[1], ik)
-                    if nk is None:
-                        self._jr(text, "sayılmadı: '%s' partide tanınmadı (aynı ad 2. kez görülünce sayılır)" % p[1])
-                        return
-                self._add_item(nk, ik)
+                    nk, rec, note = self._unknown_member(p[1])
+                ts = self._add_item(nk, ik)
+                if rec is not None:                     # aday ad: kişi açılırsa bu drop ona taşınacak
+                    rec["items"].append(ik)
+                    if ts is not None:
+                        rec["ts"].append(ts)
                 who = self.main_display() if nk in (MAIN, self.main_key) else self.names.display(nk)
                 label = self.itemsb.display(ik)
-                self._jr(text, "%s → %s%s" % (who, label, " (listede yok)" if ik[0] == "u" else (
-                    " ★ değerli" if self.itemdb.valuable(label) else (" (değersiz)" if self.itemdb.junk(label) else ""))))
+                self._jr(text, "%s → %s%s%s" % (who, label, " (listede yok)" if ik[0] == "u" else (
+                    " ★ değerli" if self.itemdb.valuable(label) else (" (değersiz)" if self.itemdb.junk(label) else "")),
+                    note))
                 for i, (_t, pk) in enumerate(self.pending):     # aynı eşyanın 'Picked up' satırı
                     if pk == ik:
                         del self.pending[i]
@@ -371,28 +376,64 @@ class SatirBolumu(object):
                 else:
                     self.recent_got.append((time.time(), ik))
 
-    def _unknown_member(self, raw, ik):
-        """4.7.4: partideyken drop satırında tanınmayan ad. Bozuk okunan satırların adı ('yvemos', 'egisimen') tek
-        seferliktir; gerçek yeni üye (tabloda / ayarda yok, ör. SilentBoss) tekrar tekrar görünür. Aynı ad 2. kez
-        görülünce parti üyesi sayılır ve ilk drop'u da yazılır; tek görülenler sayılmaz."""
+    def _roster_full(self):
+        """Parti tablosu şu an okunuyor ve tablodaki herkesin adı onaylı mı (sen + onaylı üyeler >= tablodaki kişi)?"""
+        n = self.party_now or 0
+        return n >= 2 and self._party_seen is not None and len(self._party_seen) + 1 >= n
+
+    def _unknown_member(self, raw):
+        """Partideyken drop satırındaki ad bilinen üyelere bağlanamadı -> (kişi anahtarı, aday kaydı | None, günlük
+        notu). Drop her durumda SAYILIR (4.8 birleştirme: Engin'in kuralı bizim ad defterine uyarlandı; eskiden tek
+        görülen ad hiç sayılmıyordu, parti toplamı eksik kalıyordu):
+          * Parti tablosu tam okunuyorsa (herkesin adı belli) bu ad yeni biri OLAMAZ, bozuk okunmuştur: belirgin biçimde
+            en yakın üyeye yazılır (NameBook.nearest); o da yoksa 'Okunamayan ad' satırında toplanır.
+          * Tablo tam değilse ya da ad bilinen bir üyenin yan hesabı gibi duruyorsa (PressDreasen / PressDreas) ad
+            ADAYDIR: drop 'Okunamayan ad'da bekler, aynı ad 2. kez görülünce parti üyesi sayılır ve bekleyen dropları
+            ona taşınır (4.7.4: bozuk okunan ad tek seferliktir, gerçek yeni üye tekrar tekrar görünür).
+        'Okunamayan ad'daki droplar Drop'lar'da 'Bu kişi aslında…' ile doğru kişiye taşınır."""
         nm = core._clean_name(raw)
-        if len(nm) < 4:
-            return None
+        full = self._roster_full()
+        if len(nm) < 4 or (full and not self.names.twin(nm)):
+            k = self.names.nearest(nm) if full else None
+            if k is not None:
+                return ("p", k), None, " · ad bozuk okundu ('%s'): en yakın üye" % nm
+            return core.UNREAD, None, " · ad okunamadı ('%s'): Drop'lar'da 'Bu kişi aslında…' ile taşıyabilirsin" % nm
         d = core._ds(nm)
-        key = next((k for k in self._unk_names if core._ratio(d, core._ds(k)) >= 0.85), None)
-        rec = self._unk_names.setdefault(key or nm, {"n": 0, "items": []})
+        key = next((k for k in self._unk_names if core._ratio(d, core._ds(k)) >= 0.85
+                    and not core.distinct_names(core._nk(nm), core._nk(k))), None)
+        rec = self._unk_names.setdefault(key or nm, {"n": 0, "items": [], "ts": []})
         rec["n"] += 1
         if rec["n"] < 2:
-            rec["items"].append(ik)
-            return None
+            return core.UNREAD, rec, " · '%s' partide tanınmadı: aynı ad 2. kez görülünce o kişiye taşınır" % nm
         self._unk_names.pop(key or nm, None)
         k = self.names.party.add(nm)
         self.names.trusted.add(k)
         nk = ("p", k)
-        for it in rec["items"]:
-            self._add_item(nk, it)
+        self._unread_move(nk, rec)
         self.log("parti", "Partide yeni ad: %s (tabloda / ayarda yok; 'Parti üyeleri'ne ekleyebilirsin)" % nm)
-        return nk
+        return nk, None, ""
+
+    def _unread_move(self, nk, rec):
+        """Aday adın 'Okunamayan ad'da bekleyen droplarını açılan kişiye taşır (adetler + drop kaydı)."""
+        held = self.items.get(core.UNREAD)
+        if held is None:
+            return
+        for it in rec["items"]:
+            if held.get(it, 0) > 0:
+                held[it] -= 1
+                if held[it] <= 0:
+                    del held[it]
+                self.items[nk][it] += 1
+        if not held:
+            del self.items[core.UNREAD]
+        ts = set(rec["ts"])
+        if ts:
+            disp = self.names.display(nk)
+            self.drop_log = collections.deque(
+                ((t, disp if (w == core.UNREAD_NAME and t in ts) else w, l) for t, w, l in self.drop_log),
+                maxlen=self.drop_log.maxlen)
+        self._ortak_c = (None, None)
+        self.version += 1
 
     def _flush_pending(self, now):
         """'Picked up X' satırının ardından '<ad> got X' gelmediyse (partisiz oyun) eşyayı sana yazar."""
@@ -535,6 +576,20 @@ class SatirBolumu(object):
         self.version += 1
 
     # ------------------------------------------------------- ölüm / dc
+    def _dead_src(self, src, val, now):
+        """4.8 (birleştirme): ölüm durumu iki kaynaktan — 'yazi' (ekrandaki ölüm yazısı) ve 'can' (kendi can 0
+        okunuyor). Biri yeterse karakter ölü sayılır; ikisi de bitince durum sona erer (iki kaynak birbirinin
+        uyarısını açıp kapatmasın). Kilit altında çağrılır."""
+        self._dead[src] = bool(val)
+        dead = any(self._dead.values())
+        if dead and not self.state["dead"]:
+            self.state["dead"] = True
+            self._dead_t = now                              # 4.7: ölüp town'da doğunca satış -> yeni tur
+            self._alarm("dead", "KARAKTER ÖLDÜ" + (" (can 0 okunuyor)" if src == "can" else ""), self.on("alarm_dead"))
+        elif not dead and self.state["dead"]:
+            self.state["dead"] = False
+            self.log("dead", "KARAKTER ÖLDÜ durumu sona erdi")
+
     def process_alert(self, frame):
         # 4.8 hız: 2x yerine 1,5x (2 sn'de bir okunan en pahalı iş). 21 gerçek ölüm / DC görüntüsünün hepsi 1,25x'te
         # bile yakalandı, değerli drop karelerinde yanlış alarm yok; pay bırakmak için 1,5x.
@@ -548,15 +603,19 @@ class SatirBolumu(object):
                 if val:
                     self._pos[key] += 1
                     self._neg[key] = 0
-                    if self._pos[key] >= 2 and not self.state[key]:
-                        self.state[key] = True
+                    if self._pos[key] >= 2:
                         if key == "dead":
-                            self._dead_t = now                  # 4.7: ölüp town'da doğunca satış -> yeni tur
-                        self._alarm(key, msg, self.on(opt))
+                            self._dead_src("yazi", True, now)
+                        elif not self.state[key]:
+                            self.state[key] = True
+                            self._alarm(key, msg, self.on(opt))
                 else:
                     self._neg[key] += 1
                     self._pos[key] = 0
                     # tek karelik okuma hatası durumu sıfırlamasın
-                    if self.state[key] and self._neg[key] >= 3:
-                        self.state[key] = False
-                        self.log(key, msg.split(" (")[0] + " durumu sona erdi")
+                    if self._neg[key] >= 3:
+                        if key == "dead":
+                            self._dead_src("yazi", False, now)
+                        elif self.state[key]:
+                            self.state[key] = False
+                            self.log(key, msg.split(" (")[0] + " durumu sona erdi")

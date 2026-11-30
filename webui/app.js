@@ -156,7 +156,9 @@ SAYFA.canli = {
     yaz($('#c-k3'), karoDugme('gb', 'TL karşılığı', tlOran() && kaz > 0 ? tl(kaz) : '—',
       D.gb_tl ? '1 GB = ' + esc(D.gb_tl) + ' ₺ ▾' : '<span class="dikkat">GB fiyatını gir ▾</span>', 'GB fiyatı (TL): coin tutarlarının TL karşılığı bununla hesaplanır'));
     yaz($('#c-k4'), karo('Saatte', o.sure >= 120 && kaz ? '~' + fCoin(saatlik) : '—',
-      o.sure >= 120 ? ['yalnız coin ~' + fCoin(coin * 3600 / o.sure), tlOran() && kaz ? tl(saatlik) : ''].filter(Boolean).join(' · ') : 'ilk 2 dakikadan sonra'));
+      o.sure >= 120 ? ['yalnız coin ~' + fCoin(coin * 3600 / o.sure), tlOran() && kaz ? tl(saatlik) : '',
+        ben && D.kiyas && D.kiyas.pct != null ? 'spot ort. ' + (D.kiyas.pct >= 0 ? '+' : '−') + Math.abs(D.kiyas.pct) + '%' : ''].filter(Boolean).join(' · ') : 'ilk 2 dakikadan sonra',
+      '', ben && D.kiyas && D.kiyas.pct != null ? ' title="Bu spotun geçmiş ortalaması ~' + fCoin(D.kiyas.avg) + ' / saat (' + D.kiyas.n + ' oturum)"' : ''));
     yaz($('#c-k5'), karo('Kesilen mob', fInt(o.mob.n), [o.mob.saatlik ? '~' + fInt(o.mob.saatlik) + '/sa' : '', esc(o.mob.ad)].filter(Boolean).join(' · ') || 'coin satırlarından sayılır'));
     yaz($('#c-k6'), o.pot_masraf ? karo('Net kazanç', fCoin(o.net), 'pot −' + fCoin(o.pot_masraf) + (tlOran() ? ' · ' + tl(o.net) : ''))
       : karo('Altın net', o.altin.net == null ? '—' : isaretli(o.altin.net), o.altin.net == null ? 'envanteri aç' : 'envanterdeki gerçek değişim'));
@@ -242,11 +244,11 @@ function hedefKart(o) {
 
 function haplar(o, st) {
   const h = [], p = o.parti, e = o.envanter, g = o.genie;
-  h.push(st.game ? hap('Bağlantı', 'OYUN KAPALI', 'kotu') : hap('Bağlantı', st.dc ? 'KOPTU' : 'bağlı', st.dc ? 'kotu' : 'iyi'));
+  h.push(st.game ? hap('Bağlantı', 'OYUN KAPALI', 'kotu') : st.frozen ? hap('Bağlantı', 'OYUN DONDU', 'kotu') : hap('Bağlantı', st.dc ? 'KOPTU' : 'bağlı', st.dc ? 'kotu' : 'iyi'));
   h.push(hap('Karakter', esc(o.ana) + (st.dead ? ' · ÖLDÜ' : ''), st.dead ? 'kotu' : ''));
   if (p.solo && p.simdi != null) h.push(hap('Parti', 'solo', 'soluk'));
   else if (p.simdi == null) h.push(hap('Parti', 'okunuyor…', 'soluk'));
-  else h.push(hap('Parti', p.simdi + (p.ref ? '/' + p.ref : '') + ' üye', st.party_low || Object.keys(p.takilan).length ? 'dikkat' : 'iyi', [o.ana].concat(p.adlar).join(' · ')));
+  else h.push(hap('Parti', p.simdi + (p.ref ? '/' + p.ref : '') + ' üye' + (p.kaynak === 'panel' ? ' (panelden)' : ''), st.party_low || Object.keys(p.takilan).length ? 'dikkat' : 'iyi', [o.ana].concat(p.adlar).join(' · ')));
   h.push(hap('Genie', g.durum === 'acik' ? 'açık' : g.durum === 'kapali' ? 'KAPALI · ' + g.dk + ' dk' : 'bilinmiyor', g.durum === 'acik' ? 'iyi' : g.durum === 'kapali' ? (g.uyari ? 'kotu' : 'dikkat') : 'soluk'));
   if (e.gorunur && e.toplam) h.push(hap('Envanter', e.dolu + '/' + e.toplam + (e.kalan_sn ? ' · ~' + kalan(e.kalan_sn) + ' içinde dolar' : ''), st.inv ? 'kotu' : ''));
   else h.push(hap('Envanter', e.okundu ? 'görünmüyor' : 'okunuyor…', 'soluk'));

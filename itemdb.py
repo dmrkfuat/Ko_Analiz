@@ -115,8 +115,9 @@ class ItemDB(object):
         if isinstance(data, dict) and isinstance(data.get("items"), list):
             for it in data["items"]:
                 if isinstance(it, dict) and it.get("name"):
+                    # 4.8 (birleştirme): Engin'in ko_analiz eşya dosyası da okunur: 'track' (kazanç dışı) = bizde 'noearn'
                     nm = db.set(it["name"], it.get("price", 0), it.get("valuable", False), it.get("aliases", []),
-                                junk=it.get("junk", False), noearn=bool(it.get("noearn", False)))
+                                junk=it.get("junk", False), noearn=bool(it.get("noearn", it.get("track", False))))
                     if it.get("bg") in (0, 1) and not isinstance(it.get("bg"), bool):   # 4.8: + seviyesi alanları
                         db.items[nm]["bg"] = int(it["bg"])
                     if isinstance(it.get("lv"), dict):
@@ -360,6 +361,16 @@ def merge_remote(db, remote, base=None):
     return added, updated
 
 
+def _session_compat(s):
+    """4.8 (birleştirme): Engin'in ko_analiz geçmiş kaydı (gecmis.json) da okunur: kesilen mob 'mobs' -> 'kills', pot
+    masrafı 'cost_coin' -> 'pot_cost'. Bizim kayıtlarda bu alanlar zaten var: dokunulmaz."""
+    if "kills" not in s and isinstance(s.get("mobs"), (int, float)) and not isinstance(s.get("mobs"), bool):
+        s["kills"] = int(s["mobs"])
+    if "pot_cost" not in s and isinstance(s.get("cost_coin"), (int, float)) and not isinstance(s.get("cost_coin"), bool):
+        s["pot_cost"] = int(s["cost_coin"])
+    return s
+
+
 class History(object):
     """Oturum geçmişi (gecmis.json)."""
 
@@ -373,7 +384,7 @@ class History(object):
             with open(self.path, encoding="utf-8") as f:
                 data = json.load(f)
             if isinstance(data, list):
-                return [s for s in data if isinstance(s, dict) and s.get("id")]
+                return [_session_compat(s) for s in data if isinstance(s, dict) and s.get("id")]
         except (OSError, ValueError):
             pass
         return []
@@ -412,6 +423,18 @@ class History(object):
         self.sessions = [s for s in self.sessions if s["id"] != sid]
         self._deleted.add(sid)
         self.save()
+
+    def spot_avg(self, spot, min_sec=600):
+        """4.8 (birleştirme): bu spotun geçmiş ortalaması: (kazanç / saat, oturum sayısı). En az min_sec süren
+        oturumlar sayılır (birkaç dakikalık denemeler ortalamayı bozmasın)."""
+        key = (spot or "").strip().casefold()
+        val = sec = n = 0
+        for s in self.sessions:
+            if key and (s.get("spot") or "").strip().casefold() == key and (s.get("duration") or 0) >= min_sec:
+                val += s.get("value_main", s.get("value_total", 0)) or 0
+                sec += s["duration"]
+                n += 1
+        return (val * 3600.0 / sec if sec else 0.0), n
 
     def spots(self):
         seen = []

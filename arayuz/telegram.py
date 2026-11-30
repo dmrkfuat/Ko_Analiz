@@ -14,7 +14,7 @@ import ko_piyasa
 import metinler
 import ko_telegram as tgmod
 from arayuz.ortak import GOOD, WARN, AMBER
-from ortam import REPORT_DIR, log_error, save_cfg_file
+from ortam import FROZEN, REPORT_DIR, log_error, save_cfg_file
 from okuma import grab_game
 
 
@@ -60,7 +60,13 @@ class TelegramBolumu(object):
         w = self.worker
         if not w:
             return "KO Takip açık, takip ÇALIŞMIYOR."
-        return metinler.status_text(self.cfg, w.tracker.snapshot())
+        s = w.tracker.snapshot()
+        txt = metinler.status_text(self.cfg, s)
+        bn = self.spot_bench(s)                         # 4.8 (birleştirme): bu spotun geçmiş ortalamasına göre
+        if bn and bn["pct"] is not None:
+            txt += "\nSpot ortalamasına göre: %+d%% (geçmiş ort. ~%s / sa, %d oturum)" % (
+                bn["pct"], core.fmt_coin(bn["avg"]), bn["n"])
+        return txt
 
     # ------------------------------------------------- 4.2: Telegram ekleri
     _extra_lines = staticmethod(metinler.extra_lines)
@@ -500,6 +506,23 @@ class TelegramBolumu(object):
                 return "Takip çalışmıyor."
             text = core.build_report(w.tracker)
             return text if len(text) <= 3900 else text[:3900] + "\n… (devamı uygulamadaki raporda)"
+        if cmd in ("/baslat", "/başlat", "/start_takip"):                 # 4.8 (birleştirme)
+            if w:
+                return "Takip zaten çalışıyor."
+            self.q.put(("ui", self._tg_start, None))
+            return "▶ Takip başlatılıyor…"
+        if cmd in ("/durdur", "/stop", "/bitir"):                         # 4.8: onayı ko_telegram ister
+            if not w:
+                return "Takip zaten çalışmıyor."
+            self.q.put(("ui", self._tg_stop, None))
+            return "⏹ Takip bitiriliyor; rapor birazdan gelir."
+        if cmd in ("/gordum", "/gördüm", "/sustur", "/tamam"):            # 4.8: süren uyarıyı onayla
+            if not getattr(self, "alarm", None):
+                return "Süren uyarı yok."
+            self.q.put(("ui", self.ack_alarm, None))
+            return "✓ Uyarı onaylandı (bilgisayardaki ses kesildi)."
+        if cmd in ("/guncelle", "/güncelle", "/update"):                  # 4.8: telefondan güncelle
+            return self._tg_update()
         if cmd in ("/duraklat", "/pause"):
             if not w:
                 return "Takip çalışmıyor."
@@ -515,6 +538,50 @@ class TelegramBolumu(object):
             self.q.put(("ui", self.toggle_pause, None))
             return "▶ Takip devam ediyor."
         return None
+
+    # ------------------------------------------------- 4.8 (birleştirme): telefondan başlat / bitir / güncelle
+    def _tg_start(self):
+        """/baslat (arayüz iş parçacığında). Başlamazsa nedeni (olay akışına düşen son uyarı) yazılır."""
+        if self.worker:
+            return
+        mark = self._ev_log[-1] if self._ev_log else None
+        if self.start(quiet=True):                      # quiet: uyarılar pencere açmaz, olay akışına düşer
+            self.tg.send_text("▶ Takip başladı.")
+        else:
+            self.tg.send_text("Takip başlatılamadı: %s" % (self._web_son_uyari(mark) or "ayrıntı programın ekranında"))
+
+    def _tg_stop(self):
+        """/durdur (arayüz iş parçacığında): rapor penceresi / fiyat sorusu açılmaz; rapor yazılır, 'Takip bitti'
+        özeti Telegram'a her zamanki gibi gider."""
+        if not self.worker:
+            return
+        self.stop(show=False)
+        try:
+            self._price_pr(blocking=False)
+        except Exception:
+            log_error("fiyat PR (telegram)", traceback.format_exc())
+
+    def _tg_update(self):
+        """/guncelle (Telegram iş parçacığından): hazır bekleyen ya da depoda görülen yeni sürüm onay penceresi
+        açılmadan kurulur (komutu yazmak onaydır). İndirilen dosya her zamanki gibi yalnız bizim depodan ve sürüm
+        notundaki SHA256 tutuyorsa kurulur."""
+        if not FROZEN:
+            return "Güncelleme yalnız KO_Takip.exe ile çalışırken yapılabilir."
+        if self._upd_busy:
+            return "Güncelleme zaten indiriliyor."
+        st, rel = getattr(self, "_upd_staged", None), self._upd_release
+        if st:
+            # mesaj gitsin diye biraz beklenir (program kapanınca gönderim iş parçacığı da kapanır)
+            self.q.put(("ui", lambda: self.after(3000, lambda: self._apply_update(st[0], st[1], ask=False)), None))
+            return "⟳ %s kuruluyor: program kapanıp yeni sürümle açılacak%s." % (
+                st[1], ", takip kaldığı yerden sürecek" if self.worker else "")
+        if rel:
+            self.q.put(("ui", lambda: self._download_update(*rel, ask=False), None))
+            return "⬇ %s indiriliyor (~%d MB). İnince kurulup yeniden açılacak%s." % (
+                rel[0], (rel[2] // 1048576) or 190, "; takip kaldığı yerden sürecek" if self.worker else "")
+        self.q.put(("ui", self._check_update, None))
+        return "Yeni sürüm görünmüyor (kurulu: %s). Yeniden denetleniyor; çıkarsa haber veririm, sonra /guncelle yaz." \
+               % core.VERSION
 
     # ------------------------------------------------- 4.6: gün / hafta özeti, değerli drop gelmiyor
     def _all_sessions(self):

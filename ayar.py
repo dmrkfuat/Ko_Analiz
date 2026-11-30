@@ -53,8 +53,13 @@ DEFAULT_CONFIG = {
     "regions_space": "client",   # bölgeler oyun penceresinin içine göre (eski sürüm: "screen")
     # uyarılar (aç/kapa)
     "alarm_dead": True, "alarm_dc": True, "alarm_party": True, "alarm_game": True,
+    # 4.8 (birleştirme): oyun dondu / yanıt vermiyor (pencere açık kalır): freeze_sec sn yeni görüntü yoksa uyar
+    "alarm_freeze": True, "freeze_sec": 45,
     "genie_enabled": True, "genie_minutes": 5, "genie_party": False,
     "hp_enabled": False,           # 4.8: parti can barları okunmaz (Parti sekmesi kaldırıldı)
+    "tg_buttons": True,            # 4.8 (birleştirme): uyarı / değerli drop mesajlarının altında düğmeler
+    # 4.8 (birleştirme): parti tablosu (Party War Board) kapalıyken kişi sayısı sağdaki parti panelinden sayılır
+    "party_panel": True,
     "gold_enabled": True, "party_members": "",
     "own_chars": "",               # 4.8: diğer hesaplarım (virgülle): saatlik Telegram özetinde onların kazancı da yazılır
     # 4.8: ortak loot — değerli drop o an partideki kişilere eşit pay edilir (ortak_drop)
@@ -70,6 +75,8 @@ DEFAULT_CONFIG = {
     "region_check": True,          # 4.8: Başlat'ta bölgeleri dene, okunamayanı otomatik bul ve düzelt
     "ui_scale": 1.0,               # 4.8: oyunun arayüz ölçeği (otomatik bölge bulucu ölçer; yakındakiler okuyucusu kullanır)
     "inv_enabled": True, "inv_free": 0, "inv_cols": 7, "inv_rows": 4, "inv_msg": False,
+    # 4.8 (birleştirme): envanter doluş hızına göre şu kadar dk içinde dolacaksa önceden haber (0 = kapalı)
+    "inv_warn_min": 10,
     "inv_keywords": "inventory is full|inventory full|not enough space|cannot carry|can't carry|bag is full",
     "valuable_enabled": True, "valuable_scope": "all",
     "shots_enabled": True, "shots_valuable": True,
@@ -329,7 +336,7 @@ POT_DIRS = [os.path.join(APP_DIR, "potlar"), os.path.join(RES_DIR, "potlar")]   
 
 
 # Kritik uyarılar: Telegram'ın sessiz saatlerinde de sesli gelir
-CRITICAL_KINDS = ("dead", "dc", "oyun", "kendi_can")
+CRITICAL_KINDS = ("dead", "dc", "oyun", "donma", "kendi_can")
 
 
 ITEM_VOCAB = [
@@ -369,6 +376,24 @@ def _valid_box(v):
             and v[2] > v[0] and v[3] > v[1])
 
 
+def engin_ayari(user):
+    """4.8 (birleştirme): Engin'in ko_analiz programının ayar dosyası (ko_takip.json) da okunur — dosyalar bu programın
+    klasörüne taşınınca ayarlar kaybolmaz. Ortak adlı ayarlar (Telegram, parti üyeleri, bölgeler, spot...) zaten aynıdır;
+    adı farklı olanlar burada çevrilir. Bizim ayarı olan dosyaya dokunulmaz (yalnız eksik olan doldurulur)."""
+    ur = user.get("regions")
+    if isinstance(ur, dict) and "self_hp" not in ur and _valid_box(ur.get("self")):
+        b = [int(x) for x in ur["self"]]        # onda barların çerçevesiyle; bizde içindeki sayılar ('1690/2373')
+        box = [b[0] + 10, b[1] + 3, b[2] - 30, b[3] - 6]
+        if _valid_box(box):
+            ur["self_hp"] = box
+    if not str(user.get("gb_tl") or "").strip() and str(user.get("gb_manual") or "").strip():
+        user["gb_tl"] = str(user["gb_manual"]).strip()              # GB'nin TL fiyatı
+    if "market_api" not in user and str(user.get("market_url") or "").lower().startswith("https://") \
+            and "enucuzgb" not in str(user.get("market_url")).lower():
+        user["market_api"] = str(user["market_url"]).strip()        # pazar servisi adresi
+    return user
+
+
 def load_config(path):
     cfg = json.loads(json.dumps(DEFAULT_CONFIG))
     try:
@@ -380,6 +405,7 @@ def load_config(path):
         return cfg
     if "regions" in user and "regions_space" not in user:
         user["regions_space"] = "screen"        # v2.0 ve öncesi: ekran koordinatı
+    engin_ayari(user)
     for k, v in user.items():
         if k == "regions" and isinstance(v, dict):
             for rk, rv in v.items():
@@ -404,11 +430,13 @@ def load_config(path):
                             for k, v in (cfg.get("hesap_setleri") or {}).items() if k and isinstance(v, dict)}
     cfg["genie_minutes"] = max(1, min(120, cfg["genie_minutes"]))
     cfg["inv_free"] = max(0, min(20, cfg["inv_free"]))
+    cfg["inv_warn_min"] = max(0, min(120, cfg["inv_warn_min"]))
     cfg["inv_cols"] = max(1, min(12, cfg["inv_cols"]))
     cfg["inv_rows"] = max(1, min(10, cfg["inv_rows"]))
     cfg["stop_after_h"] = max(0, min(48, cfg["stop_after_h"]))
     cfg["report_min_min"] = max(0, min(240, cfg["report_min_min"]))
     cfg["goal"] = max(0, min(10 ** 13, cfg["goal"]))                      # 4.8: oturum hedefi
+    cfg["freeze_sec"] = max(15, min(600, cfg["freeze_sec"]))
     cfg["gb_coin"] = max(1, min(10 ** 12, cfg["gb_coin"]))
     if not gb_price(cfg):
         cfg["gb_tl"] = ""

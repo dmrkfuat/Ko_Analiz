@@ -304,6 +304,8 @@ class EsyalarSekmesi(object):
         if kind not in ("normal", "valuable", "junk"):
             kind = "normal"
         name = self.itemdb.set(name, price, kind == "valuable", old_name=old, junk=kind == "junk", noearn=noearn)
+        if old and old != name and self.worker:
+            self.worker.tracker.rename_item(old, name)       # 4.8: süren takipteki sayım da yeni ada geçer
         if bg in (0, 1, "0", "1"):
             self.itemdb.set_base_grade(name, int(bg))
         if levels is not None:

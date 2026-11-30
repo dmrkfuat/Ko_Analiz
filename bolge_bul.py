@@ -419,7 +419,7 @@ def _check(key, crop, cfg, k=1.0):
         n, idx = core.read_board(crop)                      # ilk sıra (1.) kutuda olmalı: tablonun üstü kesilmesin
         return n >= 1 and (min(idx) == 1 if idx else True), "%d kişi" % n
     if key == "party_hp":
-        s = detectors.PartyHP().analyze(crop)
+        s = detectors.PartyHP(k).analyze(crop)
         return bool(s), "%d can barı" % len(s)
     if key == "nearby":
         names = detectors.NearbyReader(k).read(crop)
@@ -576,7 +576,7 @@ def bul(frame, cfg=None):
 # burada yok: onların kayması okuma döngüsünde zaten izlenir (satır başı kesik uyarısı, sol kenar düzeltmesi).
 KONTROL = (("hud", None), ("board", None), ("self_hp", "self_enabled"), ("pos", None), ("gold", "gold_enabled"),
            ("weight", "weight_enabled"), ("inventory", "inv_enabled"), ("nearby", "stranger_enabled"),
-           ("party_hp", "hp_enabled"))
+           ("party_hp", "party_panel"))
 
 
 def kontrol(frame, cfg):

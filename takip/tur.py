@@ -4,6 +4,7 @@ import collections, re, time
 
 import core
 import detectors
+from takip.ortak import trend_eta
 
 
 class TurBolumu(object):
@@ -59,6 +60,17 @@ class TurBolumu(object):
                 self.inv_hist.clear()                    # eşya satıldı / atıldı: hız yeniden ölçülsün
             self.inv_hist.append((now, r["used"]))
             free = r["total"] - r["used"]
+            # 4.8 (birleştirme): envanter dolmadan ÖNCE haber (Engin'in programındaki ön uyarı). Doluş hızına göre
+            # 'inv_warn_min' dk içinde dolacaksa bir kez bildirilir (Telegram'a da gider); süre iki katına çıkınca
+            # (eşya satıldı, hız düştü) yeniden kurulur. 'Kaç boş slot kalınca' uyarısından bağımsızdır.
+            warn = int(self.cfg.get("inv_warn_min", 10) or 0)
+            eta = trend_eta(self.inv_hist, now, r["total"], rising=True) if warn else None
+            if eta and 0 < eta[1] <= warn * 60 and free > lim and not self._inv_warned:
+                self._inv_warned = True
+                self.log("envanter", "Envanter yaklaşık %d dk sonra dolacak (%d boş slot kaldı)"
+                         % (max(1, int(round(eta[1] / 60.0))), free), "notice")
+            elif not eta or eta[1] > warn * 120:
+                self._inv_warned = False
             if free <= lim:
                 self._inv_full_n += 1
                 if self._inv_full_n >= 3 and not self.state["inv"]:     # ~6 sn üst üste dolu

@@ -122,6 +122,7 @@ def oturum(s, db):
         "tl": s.get("tl_rate"),
         "durum": {a: bool(b) for a, b in st.items()}, "aktif": list(s.get("active") or []),
         "parti": {"simdi": s.get("party_now"), "ref": s.get("ref") or 0, "solo": bool(s.get("solo")),
+                  "kaynak": s.get("party_src") or "",
                   "adlar": list(s.get("party_names") or []), "takilan": dict(s.get("takilan") or {})},
         "genie": genie,
         "envanter": {"dolu": inv.get("used"), "toplam": inv.get("total"), "gorunur": bool(inv.get("visible")),
@@ -181,8 +182,11 @@ def durum(app):
            "oturum": None, "saat": 0, "son_rapor": getattr(app, "_web_son_rapor", None)}
     if w is not None:
         tr = w.tracker
-        out["oturum"] = oturum(tr.snapshot(), tr.itemdb)
+        snap = tr.snapshot()
+        out["oturum"] = oturum(snap, tr.itemdb)
         out["saat"] = int(tr.active_seconds())
+        bench = getattr(app, "spot_bench", None)        # 4.8 (birleştirme): spot ortalamasına göre
+        out["kiyas"] = bench(snap) if bench else None
     return out
 
 

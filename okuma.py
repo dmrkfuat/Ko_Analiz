@@ -76,7 +76,7 @@ class Worker(threading.Thread):
     # 4.6.8: yavaş (OCR'lı) işler ayrı iş parçacığında: log kutusu her karede okunsun. Eskiden hepsi aynı döngüdeydi;
     # altın / uyarı / parti tablosu / can / ağırlık aynı tura denk gelince log 2-5 sn okunmuyor, savaşta kutu akıp
     # gidiyor ve coin / drop satırları kaçıyordu. (ad, kaç saniyede bir, açan ayar)
-    SIDE_JOBS = (("board", 1.3, None), ("gold", 2.0, "gold_enabled"), ("alert", 2.0, None),
+    SIDE_JOBS = (("board", 1.3, None), ("party_hp", 2.0, "party_panel"), ("gold", 2.0, "gold_enabled"), ("alert", 2.0, None),
                  ("self_hp", 2.0, "self_enabled"), ("nearby", 2.0, "stranger_enabled"), ("weight", 4.0, "weight_enabled"),
                  ("pos", 5.0, "spot_auto"), ("pots", 6.7, "pots_enabled"), ("hud", 10.0, None))
 
@@ -142,7 +142,7 @@ class Worker(threading.Thread):
         H, W = frame.shape[:2]
         box = core.clamp_box(self.cfg["regions"].get(k), W, H, min_h=6)
         if box is None:
-            if k not in ("gold", "weight", "self_hp", "nearby", "pos"):
+            if k not in ("gold", "weight", "self_hp", "nearby", "pos", "party_hp"):
                 self.tracker.dbg["warn"] = "'%s' bölgesi oyun görüntüsünün dışında" % core.REGION_NAMES.get(k, k)
             return None
         x0, y0, x1, y1 = box
@@ -151,7 +151,8 @@ class Worker(threading.Thread):
     def _side_loop(self):
         """Yavaş işler: en son kareyle, her biri kendi aralığında (en çok gecikmiş olan önce), sırayla."""
         tr = self.tracker
-        fns = {"board": tr.process_board, "gold": tr.process_gold, "alert": tr.process_alert, "self_hp": tr.process_self,
+        fns = {"board": tr.process_board, "party_hp": tr.process_panel, "gold": tr.process_gold, "alert": tr.process_alert,
+               "self_hp": tr.process_self,
                "nearby": tr.process_nearby, "weight": tr.process_weight, "pos": tr.process_pos, "pots": tr.process_pots,
                "hud": tr.read_main_name}
         last = {}
@@ -175,6 +176,29 @@ class Worker(threading.Thread):
             except Exception:
                 self._err(name, traceback.format_exc())
 
+    def _frozen_why(self, cap):
+        """4.8 (birleştirme, Engin'in uyarısı): OYUN DONDU — pencere açık kaldığı için 'oyun kapandı' gelmez. Ölçü:
+        Windows pencereye 15 sn'dir 'yanıt vermiyor' diyor, ya da oyun öndeyken (ya da arkadayken de çiziyorken)
+        freeze_sec saniyedir yeni kare üretmedi. Simge durumundaki oyun çizmez: bakılmaz. Dönüş: neden ('' = donmadı).
+        Bu yan denetim okuma döngüsünü asla durdurmaz: hata olursa bir kez kaydedilir ve donmadı sayılır."""
+        try:
+            hwnd = getattr(cap, "hwnd", None)
+            if not hwnd or capture.is_iconic(hwnd):
+                self._hung_since = None
+                return ""
+            self._hung_since = (self._hung_since or time.time()) if capture.is_hung(hwnd) else None
+            if self._hung_since and time.time() - self._hung_since >= 15:
+                return "oyun penceresi yanıt vermiyor"
+            age = cap.frame_age()
+            lim = max(15, int(self.cfg.get("freeze_sec", 45) or 45))
+            if age is not None and age >= lim and (capture.is_foreground(hwnd) or cap.rates.get("arkada", 0) >= 1.0):
+                return "%d sn'dir yeni görüntü yok" % age
+        except Exception:
+            if not self._frozen_err:
+                self._frozen_err = True
+                log_error("oyun dondu denetimi", traceback.format_exc())
+        return ""
+
     def run(self):
         try:
             cap = capture.Capturer(self.cfg.get("capture"), self.cfg.get("game_process"), self.cfg.get("game_title"))
@@ -186,6 +210,7 @@ class Worker(threading.Thread):
         tick = 0
         tr = self.tracker
         lost_since = None
+        self._hung_since, self._frozen_err = None, False
         diag_written = False
         self._side = threading.Thread(target=self._side_loop, daemon=True)
         self._side.start()
@@ -221,6 +246,8 @@ class Worker(threading.Thread):
                     else:
                         lost_since = None
                         tr.set_game_lost(False)
+                    why = self._frozen_why(cap)
+                    tr.set_frozen(bool(why), why)
                     if frame is None:
                         tr.dbg["warn"] = warn or "Görüntü alınamadı"
                     else:

@@ -11,8 +11,13 @@ from takip.ortak import trend_eta
 class PotBolumu(object):
     """Tracker'ın pot, kendi can / mana ve ağırlık metotları."""
 
+    HP_ZERO_N = 4             # 4.8: can art arda bu kadar okumada 0 ise (≈ 8 sn) karakter ölü sayılır
+
     def process_self(self, frame):
         if not self.on("self_enabled"):
+            if self._dead["can"]:
+                with self.lock:
+                    self._dead_src("can", False, time.time())
             return
         v = core.read_fracs(frame)
         if not v:
@@ -22,6 +27,18 @@ class PotBolumu(object):
             mp = v[1] if len(v) > 1 else None
             self.self_st = {"hp": hp, "mp": mp, "t": time.time()}
             self.version += 1
+            # 4.8 (birleştirme): can 0 okunuyorsa karakter ölüdür — ekranda ölüm yazısı görünmese de (uyarı bölgesi
+            # kaymış, yazı kapatılmış). Engin'in programındaki ikinci kaynak; bizde can SAYISINDAN okunur (bar değil:
+            # 30.11 ölçümünde sayı okuması kesin, bar yüzdesi görüntülerin %5'inde yanlıştı). Tek okuma yetmez: aynı
+            # ölçümde 556 görüntünün 1'inde can yanlışlıkla 0 okundu.
+            if hp[1] > 0 and hp[0] == 0:
+                self._hp_zero, self._hp_alive = self._hp_zero + 1, 0
+                if self._hp_zero >= self.HP_ZERO_N:
+                    self._dead_src("can", True, time.time())
+            elif hp[0] > 0:
+                self._hp_zero, self._hp_alive = 0, self._hp_alive + 1
+                if self._hp_alive >= 2:
+                    self._dead_src("can", False, time.time())
             # 4.7.4: kendi can eşiği uyarısı kaldırıldı (kullanıcı isteği); can okunup gösterilmeye devam eder
             mthr = int(self.cfg.get("self_mp_pct", 0) or 0)
             if mthr and mp:

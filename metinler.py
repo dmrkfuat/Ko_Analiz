@@ -114,12 +114,15 @@ def status_text(cfg, s):
     L = ["KO Takip · %s%s" % (core._hms(s.get("active_sec", 0)), " · DURAKLATILDI" if s.get("paused") else "")]
     if cfg.get("spot"):
         L.append("Spot: %s%s" % (cfg["spot"], " (%s %d, %d)" % s["pos"] if s.get("pos") else ""))
-    L.append("Bağlantı: %s" % ("OYUN KAPALI" if st.get("game") else ("KOPTU ❌" if st["dc"] else "bağlı ✅")))
+    L.append("Bağlantı: %s" % ("OYUN KAPALI" if st.get("game") else "OYUN DONDU ❌" if st.get("frozen") else
+                              ("KOPTU ❌" if st["dc"] else "bağlı ✅")))
     L.append("Karakter: %s%s" % (s["main"], " — ÖLDÜ ❌" if st["dead"] else " ✅"))
     if s.get("solo"):
         L.append("Parti: solo")
     elif s["party_now"] is not None:
-        L.append("Parti: %d%s kişi%s" % (s["party_now"], "/%d" % s["ref"] if s["ref"] else "", " ⚠" if st["party_low"] else ""))
+        L.append("Parti: %d%s kişi%s%s" % (s["party_now"], "/%d" % s["ref"] if s["ref"] else "",
+                                           " (panelden)" if s.get("party_src") == "panel" else "",
+                                           " ⚠" if st["party_low"] else ""))
         if s.get("takilan"):                                                        # 4.8
             L.append("⚠ Takılmış olabilir: " + ", ".join("%s (%d dk drop yok)" % (n, m) for n, m in s["takilan"].items()))
     inv = s.get("inv") or {}

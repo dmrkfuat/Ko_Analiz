@@ -160,8 +160,8 @@ def view(s, ctx):
         rows.append(("Mob", t, "fg"))
     else:
         rows.append(("Mob", "—", "muted"))
-    if st.get("game"):
-        rows.append(("Parti", "OYUN KAPALI", "bad"))
+    if st.get("game") or st.get("frozen"):
+        rows.append(("Parti", "OYUN KAPALI" if st.get("game") else "OYUN DONDU", "bad"))
     elif s.get("solo") and s.get("party_now") is not None:
         rows.append(("Parti", "Solo", "muted"))
     elif s.get("party_now") is None:

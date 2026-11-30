@@ -14,6 +14,7 @@ class DurumBolumu(object):
         """Şu an süren ve açık olan uyarılar (arayüz ve durum dosyası için)."""
         m = [("dc", "alarm_dc", "Bağlantı koptu"), ("dead", "alarm_dead", "Karakter öldü"),
              ("party_low", "alarm_party", "Parti azaldı"), ("game", "alarm_game", "Oyun penceresi kapalı"),
+             ("frozen", "alarm_freeze", "Oyun dondu"),
              ("genie", "genie_enabled", "Genie kapalı"), ("inv", "inv_enabled", "Envanter dolu"),
              ("stall", "stall_enabled", "Kazanç yok (takılma)"),
              ("self_mp", "self_enabled", "Mana az"), ("weight", "weight_enabled", "Ağırlık dolu"),
@@ -79,6 +80,7 @@ class DurumBolumu(object):
                 "coins_member": dict(mcoin),                           # 4.8: üye başına (katıldığından beri)
                 "state": dict(self.state), "active": self.active_alarms(),
                 "party_now": self.party_now, "ref": self.ref, "party_hp": [dict(m) for m in self.party_hp],
+                "party_src": self.party_src,
                 "genie": {k: dict(v) for k, v in self.genie.items()}, "my_genie": dict(me) if me else None,
                 "events": [list(e) for e in self.events], "dbg": dict(self.dbg),
                 "gaps": self.log_reader.gaps, "started": self.started, "ended": self.ended,
@@ -260,6 +262,7 @@ class DurumBolumu(object):
             "sure_sn": s["active_sec"],
             "aktif_uyarilar": s["active"],
             "durum": {"baglanti_koptu": s["state"]["dc"], "oldu": s["state"]["dead"],
+                      "oyun_dondu": s["state"].get("frozen", False),
                       "parti_azaldi": s["state"]["party_low"], "oyun_kapali": s["state"]["game"],
                       "genie_kapali": s["state"]["genie"], "envanter_dolu": s["state"]["inv"],
                       "can_dusuk": s["state"]["hp"]},

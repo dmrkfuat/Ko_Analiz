@@ -767,7 +767,7 @@ class DroplarSekmesi(object):
         m.tk_popup(e.x_root, e.y_root)
 
     def _char_menu(self, e, name):
-        others = [n for n in self._tree_names.values() if n != name]
+        others = [n for n in self._tree_names.values() if n != name and n != core.UNREAD_NAME]
         m = tk.Menu(self, tearoff=0, bg=PANEL, fg=FG, activebackground="#2f6fed")
         m.add_command(label="Yalnız bunu açık bırak", command=lambda: self._tree_set_all(False, keep=name))   # 4.8
         m.add_command(label="Hepsini kapat", command=lambda: self._tree_set_all(False))
@@ -777,7 +777,8 @@ class DroplarSekmesi(object):
         for o in others:
             sub.add_command(label=o, command=lambda o=o: self._merge(name, o))
         m.add_cascade(label="Bu kişi aslında… (birleştir)", menu=sub, state="normal" if others else "disabled")
-        m.add_command(label="Parti üyelerine ekle (Ayarlar)", command=lambda: self._add_member(name))
+        m.add_command(label="Parti üyelerine ekle (Ayarlar)", command=lambda: self._add_member(name),
+                      state="disabled" if name == core.UNREAD_NAME else "normal")
         m.tk_popup(e.x_root, e.y_root)
 
     def _merge(self, src, dst):
@@ -878,6 +879,8 @@ class DroplarSekmesi(object):
                     return
                 k = var_kind.get()
                 name = self.itemdb.set(name, price, k == "valuable", old_name=label if known else None, junk=k == "junk")
+                if known and name != label and self.worker:
+                    self.worker.tracker.rename_item(label, name)   # 4.8: süren takipteki sayım da yeni ada geçer
                 if name != label and not known:
                     self.itemdb.add_alias(name, label)      # okunan yazım da bu eşyaya bağlansın
                 msg = "'%s' eşya listesine kaydedildi" % name
