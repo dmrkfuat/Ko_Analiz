@@ -195,6 +195,14 @@ KO TAKIP v4.8.0 - kullanim
   bu uc ayar ondan yuklenir (Olaylar: 'Hesap seti yuklendi: ...'). Ana hesaplarla Press hesaplari arasinda gidip
   gelince gruplar birikmez. Ilk geciste set yoksa yan hesap adlari eskisi gibi ayara eklenir, sonraki geciste o
   set saklanir. Ayarlar > Karakter ve parti > 'Hesap setleri' kayitli setleri gosterir.
+- DUZELTME - COIN MIKTARINDA 9 YERINE 3: okuyucu satiri satir araligina gore kestigi icin bazen komsu satirin
+  kenari da kesime giriyor, 690 / 900 / 990 coin 630 / 300 / 930 okunuyordu (karsilastirma olcumunde 182 coin
+  satirinda 3 hata). Artik coin satirinin miktari, satirin kendi yazisinin sinirlarindan kesilerek ikinci kez okunur;
+  iki okuma tutmazsa ucuncu okuma (baska olcek) hakemdir. Kayitli 5 dakikalik kutuda rakam hatasi kalmadi (890'i 8390
+  okuyan ham okuma da duzeldi).
+- BIRLESTIRME (Engin'in okuyucusundan) - SATIRLAR TOPLU OKUNUYOR: bir karede okunacak satirlarin hepsi tek OCR
+  isleminde okunur (eskiden satir basina bir islem aciliyordu). Hizli akan kutuda okuma suresi yariya indi (kayitli
+  5 dakikalik kutu 145 sn yerine 74 sn; coin ve drop sonuclari ayni). Coin dogrulamasi da toplu yapilir.
 - DUZELTME - PRESSDREASEN'IN DROPU PRESSDREAS'A YAZILIYORDU: 'Parti uyeleri'nde ikisi birden varken (tam karakter
   listesi) drop satirindaki 'PressDreasen' PressDreas'a baglaniyordu (adlar %91 benzer). Ilk 4+ harfi ayni olup biri
   otekinin sonuna 2+ harf eklenmis hali olan duzgun ad artik BASKA KISIDIR (PressDreasen / PressDreas, Dreasen /

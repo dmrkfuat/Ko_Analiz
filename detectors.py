@@ -40,6 +40,34 @@ def _strict(a, b):
     return float(np.abs(a - b).reshape(12, 16, 8).mean(axis=(0, 2)).max())
 
 
+_COIN_NUM = re.compile(r"(icked\s*up\D{0,4})(\d[\d.,']*)(\s*C)", re.I)
+
+
+def _tight_span(frame, a, b, pad=2, ctx=8):
+    """4.8: satırın yazısının gerçek üst / alt sınırı. Izgara kırpması (satır aralığına göre) komşu satırın
+    kenarını da alabiliyor; o artık 9'u 3 okutuyordu (690 -> 630). Yazı maskesi bağlamlı hesaplanır (ince şeritte
+    arka plan bulanıklığı bozulmasın), [a-pad, b+pad] içinde ızgarayla en çok örtüşen mürekkep satırı alınır;
+    satırlar birbirine değmişse ızgaranın ±1 pikseline kırpılır."""
+    H = frame.shape[0]
+    c0, c1 = max(0, a - ctx), min(H, b + ctx)
+    m = core.text_mask(frame[c0:c1]).any(axis=1)
+    lo, hi = max(c0, a - pad), min(c1, b + pad)
+    runs, s0 = [], None
+    for y in range(lo, hi + 1):
+        v = y < hi and m[y - c0]
+        if v and s0 is None:
+            s0 = y
+        elif not v and s0 is not None:
+            runs.append((s0, y))
+            s0 = None
+    if not runs:
+        return a, b
+    ra, rb = max(runs, key=lambda r: min(r[1], b) - max(r[0], a))
+    if rb - ra > (b - a) + 3:
+        ra, rb = max(ra, a - 1), min(rb, b + 1)
+    return ra, rb
+
+
 class LineReader(object):
     """Kayan bir yazı kutusundan (mesaj kutusu, sohbet) yalnızca YENİ satırları okur.
 
@@ -68,7 +96,7 @@ class LineReader(object):
         self.cache = collections.deque(maxlen=300)        # (imza, metin)
         self.stats = {"rows": 0, "blue": 0, "ocr": 0, "align_fail": 0, "last": "", "cached": 0,
                       "skipped": 0, "late": 0, "pitch": 0.0, "veto": 0, "recover": 0, "recovered": 0,
-                      "mem_veto": 0}
+                      "mem_veto": 0, "coin_check": 0, "coin_fix": 0}
         self.recent = collections.deque(maxlen=120)        # 4.6.8: sırayla okunan mavi satırlar (sade metin)
         # 4.8: okunmuş (sayılmış ya da okunmuş sayılan) mavi satırların imzaları, kutudaki sırayla. Kutu yukarı
         # kaydırılıp (fare tekerleği / sohbet sekmesi) geri gelince eskiden son satırlar yeniden sayılıyordu: önceki
@@ -281,6 +309,50 @@ class LineReader(object):
         if len(self.mem) > self.MEM:
             del self.mem[:len(self.mem) - self.MEM]
 
+    def _ocr_rows(self, frame, spans):
+        """Satırları okur: [(a, b)] -> [metin].
+        4.8 (birleştirme, Engin'in okuyucusundan): bir karenin satırları TEK tesseract işleminde okunur (her işlem
+        açılışı 80-250 ms; hızlı akan kutuda kare başına birkaç satır geliyordu).
+        4.8: coin satırında miktar ikinci kez, satırın KENDİ yazısının sınırlarından kesilerek okunur; iki okuma
+        tutmazsa üçüncü okuma (ölçek 5) hakemdir. 30.11 ölçümü: ızgara kırpmasına komşu satırın kenarı girince 9 -> 3
+        okunuyordu (690 / 900 / 990 coin 630 / 300 / 930; 182 coin satırında 3 hata). Doğrulamalar da topludur:
+        kare başına en çok 3 tesseract işlemi."""
+        if not spans:
+            return []
+        texts = [t.strip() for t in core.ocr_many(
+            [core.prep_for_ocr(frame[max(0, a - 2):b + 2], 4) for a, b in spans], psm=7)]
+        chk = [(k, m) for k, m in ((k, _COIN_NUM.search(t)) for k, t in enumerate(texts)) if m]
+        if not chk:
+            return texts
+        crops = []
+        for k, _m in chk:
+            ta, tb = _tight_span(frame, *spans[k])
+            crops.append(frame[max(0, ta - 1):tb + 1])
+        second = core.ocr_many([core.prep_for_ocr(c, 4) for c in crops], psm=7)
+        self.stats["coin_check"] += len(chk)
+        bad = []
+        for j, (k, m) in enumerate(chk):
+            r0 = re.sub(r"\D", "", m.group(2))
+            m2 = _COIN_NUM.search(second[j])
+            r1 = re.sub(r"\D", "", m2.group(2)) if m2 else ""
+            if not (r1 and r1 == r0):
+                bad.append((j, k, m, r0, r1))
+        if bad:
+            third = core.ocr_many([core.prep_for_ocr(crops[j], 5) for j, _k, _m, _r0, _r1 in bad], psm=7)
+            self.stats["coin_check"] += len(bad)
+            for (j, k, m, r0, r1), t3 in zip(bad, third):
+                m3 = _COIN_NUM.search(t3)
+                r2 = re.sub(r"\D", "", m3.group(2)) if m3 else ""
+                best = collections.Counter(r for r in (r0, r1, r2) if r).most_common(1)
+                val = best[0][0] if best and best[0][1] >= 2 else (r1 or r0)
+                if val != r0:
+                    self.stats["coin_fix"] += 1
+                    texts[k] = texts[k][:m.start(2)] + val + texts[k][m.end(2):]
+        return texts
+
+    def _ocr_row(self, frame, a, b):
+        return self._ocr_rows(frame, [(a, b)])[0]
+
     def read(self, frame, want):
         """want(mavi_mi) -> bool : o satır okunsun mu. Dönüş: [(mavi_mi, metin)]"""
         if self.crop_right:
@@ -370,6 +442,7 @@ class LineReader(object):
                 strong = old is not None
                 mem_old = {cur_blue[k][0] for k in (old or ())}
         counted = set()
+        plan = []                                             # [(satır, önbellekteki metin | None)]
         for i in range(N):
             if not has[i]:
                 continue
@@ -399,9 +472,13 @@ class LineReader(object):
             # coin/drop satırları her zaman yeniden okunur.
             if text is not None and blue[i] and not _noise(text):
                 text = None
+            plan.append((i, text))
+        # 4.8: okunacak satırlar tek seferde (toplu) okunur, sonra eski sırayla işlenir
+        need = [i for i, t in plan if t is None]
+        got = dict(zip(need, self._ocr_rows(frame, [span[i] for i in need])))
+        for i, text in plan:
             if text is None:
-                a, b = span[i]
-                text = core.ocr_text(core.prep_for_ocr(frame[max(0, a - 2):b + 2], 4), psm=7).strip()
+                text = got[i]
                 self.stats["ocr"] += 1
                 if not blue[i] or _noise(text):
                     self.cache.append((sigs[i], text))
@@ -442,11 +519,15 @@ class LineReader(object):
                 new = [k for k in range(len(vis)) if k not in old and k > last_k]
                 self.stats["mem_veto"] += sum(1 for k in range(len(vis)) if k in old or k <= last_k)
                 out = []
+                pl = []
                 for k in new:
                     t = self._cached(vis[k])
-                    if t is None or not _noise(t):
-                        a, b = span[rows[k]]
-                        t = core.ocr_text(core.prep_for_ocr(frame[max(0, a - 2):b + 2], 4), psm=7).strip()
+                    pl.append((k, None if (t is None or not _noise(t)) else t))
+                nd = [k for k, t in pl if t is None]
+                gt = dict(zip(nd, self._ocr_rows(frame, [span[rows[k]] for k in nd])))
+                for k, t in pl:
+                    if t is None:
+                        t = gt[k]
                         self.stats["ocr"] += 1
                         if _noise(t):
                             self.cache.append((vis[k], t))
@@ -456,11 +537,15 @@ class LineReader(object):
                 self._mem_update(vis, chain, True, set(new))
                 return out
         texts = []
+        pl = []
         for i in rows:
             t = self._cached(sigs[i])
-            if t is None or not _noise(t):
-                a, b = span[i]
-                t = core.ocr_text(core.prep_for_ocr(frame[max(0, a - 2):b + 2], 4), psm=7).strip()
+            pl.append((i, None if (t is None or not _noise(t)) else t))
+        nd = [i for i, t in pl if t is None]
+        gt = dict(zip(nd, self._ocr_rows(frame, [span[i] for i in nd])))
+        for i, t in pl:
+            if t is None:
+                t = gt[i]
                 self.stats["ocr"] += 1
                 if _noise(t):
                     self.cache.append((sigs[i], t))
