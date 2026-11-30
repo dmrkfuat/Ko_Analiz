@@ -923,6 +923,232 @@
    "valuable": false,
    "junk": false,
    "aliases": []
+  },
+  {
+   "name": "Elixir Staff",
+   "price": 0,
+   "valuable": true,
+   "junk": false,
+   "aliases": []
+  },
+  {
+   "name": "Key of Hell",
+   "price": 0,
+   "valuable": false,
+   "junk": false,
+   "aliases": []
+  },
+  {
+   "name": "Blessed Elemental Scroll",
+   "price": 975000,
+   "valuable": true,
+   "junk": false,
+   "aliases": []
+  },
+  {
+   "name": "Shard",
+   "price": 12777777,
+   "valuable": true,
+   "junk": false,
+   "aliases": []
+  },
+  {
+   "name": "Priest Plate Pauldron",
+   "price": 0,
+   "valuable": false,
+   "junk": false,
+   "aliases": []
+  },
+  {
+   "name": "Mage Silk Pants",
+   "price": 0,
+   "valuable": false,
+   "junk": false,
+   "aliases": []
+  },
+  {
+   "name": "Blessed Enchant Scroll(HP)",
+   "price": 200000,
+   "valuable": false,
+   "junk": false,
+   "aliases": [
+    "Blessed Enchant Scroll(HP"
+   ]
+  },
+  {
+   "name": "Blessed Enchant Scroll(INT)",
+   "price": 0,
+   "valuable": false,
+   "junk": false,
+   "aliases": []
+  },
+  {
+   "name": "Bone of Dragon tooth",
+   "price": 15000,
+   "valuable": false,
+   "junk": false,
+   "aliases": []
+  },
+  {
+   "name": "Dispell Scroll(Fire)",
+   "price": 0,
+   "valuable": false,
+   "junk": false,
+   "aliases": []
+  },
+  {
+   "name": "Flame Resistance Potion",
+   "price": 650,
+   "valuable": false,
+   "junk": false,
+   "aliases": []
+  },
+  {
+   "name": "Gargoyle Skin",
+   "price": 0,
+   "valuable": false,
+   "junk": true,
+   "aliases": []
+  },
+  {
+   "name": "Hand Axe",
+   "price": 1286,
+   "valuable": false,
+   "junk": false,
+   "aliases": []
+  },
+  {
+   "name": "Hell Hound's Teeth",
+   "price": 0,
+   "valuable": false,
+   "junk": true,
+   "aliases": []
+  },
+  {
+   "name": "Low Quality Gem",
+   "price": 5000,
+   "valuable": false,
+   "junk": false,
+   "aliases": []
+  },
+  {
+   "name": "Potion of Wisdom",
+   "price": 4000,
+   "valuable": false,
+   "junk": false,
+   "aliases": []
+  },
+  {
+   "name": "Prayer of grace",
+   "price": 0,
+   "valuable": false,
+   "junk": false,
+   "aliases": []
+  },
+  {
+   "name": "Priest Chitin Gauntlets",
+   "price": 0,
+   "valuable": false,
+   "junk": false,
+   "aliases": []
+  },
+  {
+   "name": "Priest Impact",
+   "price": 0,
+   "valuable": false,
+   "junk": false,
+   "aliases": []
+  },
+  {
+   "name": "Priest Plate Gauntlets",
+   "price": 0,
+   "valuable": false,
+   "junk": false,
+   "aliases": []
+  },
+  {
+   "name": "Rogue Chitin Shell Gauntlets",
+   "price": 0,
+   "valuable": false,
+   "junk": false,
+   "aliases": []
+  },
+  {
+   "name": "Rogue Chitin Shell Pauldron",
+   "price": 0,
+   "valuable": false,
+   "junk": false,
+   "aliases": []
+  },
+  {
+   "name": "Rogue Plate Gauntlets",
+   "price": 0,
+   "valuable": false,
+   "junk": false,
+   "aliases": []
+  },
+  {
+   "name": "Short Blade",
+   "price": 0,
+   "valuable": false,
+   "junk": false,
+   "aliases": []
+  },
+  {
+   "name": "Short Bow",
+   "price": 0,
+   "valuable": false,
+   "junk": false,
+   "aliases": []
+  },
+  {
+   "name": "Spell of life",
+   "price": 5000,
+   "valuable": false,
+   "junk": false,
+   "aliases": []
+  },
+  {
+   "name": "Stiletto",
+   "price": 0,
+   "valuable": false,
+   "junk": false,
+   "aliases": []
+  },
+  {
+   "name": "Stone of life",
+   "price": 5000,
+   "valuable": false,
+   "junk": false,
+   "aliases": []
+  },
+  {
+   "name": "Talisman of Destruction",
+   "price": 2500,
+   "valuable": false,
+   "junk": false,
+   "aliases": []
+  },
+  {
+   "name": "War Axe",
+   "price": 2768,
+   "valuable": false,
+   "junk": false,
+   "aliases": []
+  },
+  {
+   "name": "Water of favors",
+   "price": 3500,
+   "valuable": false,
+   "junk": false,
+   "aliases": []
+  },
+  {
+   "name": "Wings of Harpy",
+   "price": 0,
+   "valuable": false,
+   "junk": true,
+   "aliases": []
   }
  ]
 }
