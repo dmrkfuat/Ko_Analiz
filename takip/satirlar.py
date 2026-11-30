@@ -5,6 +5,7 @@ import collections, os, re, time
 
 import core
 import detectors
+import itemdb
 from takip.ortak import MAIN
 
 _JR_HINT = re.compile(r"\bgot\b|icked|btain", re.I)       # 4.8: okunamayan drop / coin satırı da günlüğe
@@ -253,6 +254,52 @@ class SatirBolumu(object):
             self.log("bilgi", "Drop düzeltildi: %s %d × %s → %s%s" % (who, n, label, to, " (★ değerli)" if val else ""),
                      "info")
             return n
+
+    def set_grade(self, who, label, level, ts=None):
+        """4.8 (birleştirme): bir dropun + seviyesini işaretler. Oyunun mesajında seviye yazmaz; işaretlenmeyen drop
+        eşyanın varsayılan seviyesinde sayılır (silah / zırh +1, takı +0). Drop 'Ad (+N)' etiketine taşınır (varsayılan
+        seviye: ekisiz 'Ad'); adet, kazanç, ortak loot payı ve rapor o seviyenin fiyatıyla. ts: dropun zamanı
+        (verilmezse kişinin bu etiketteki SON dropu). Dönüş: yeni etiket; yapılamazsa ValueError (nedeniyle)."""
+        with self.lock:
+            try:
+                level = int(level)
+            except (TypeError, ValueError):
+                raise ValueError("+ seviyesi sayı olmalı")
+            if not 0 <= level <= itemdb.MAX_GRADE:
+                raise ValueError("+ seviyesi 0 ile %d arasında olmalı" % itemdb.MAX_GRADE)
+            db = self.itemdb
+            base, _old = db.resolve(label)
+            if base not in db.items:
+                raise ValueError("Önce eşyayı listeye ekle: %s" % label)
+            new = itemdb.grade_label(base, level, db.base_grade(base))
+            idx = None
+            for i in range(len(self.drop_log) - 1, -1, -1):
+                t, w, l = self.drop_log[i]
+                if w == who and l == label and (ts is None or abs(t - float(ts)) < 0.002):
+                    idx = i
+                    break
+            if idx is None:
+                raise ValueError("Bu drop bulunamadı: %s · %s" % (who, label))
+            if new == label:
+                return new
+            main = self.main_display()
+            nk = next((k for k in self.items if self.items[k].get(("v", label), 0) > 0
+                       and (main if k in (MAIN, self.main_key) else self.names.display(k)) == who), None)
+            if nk is None:
+                raise ValueError("Bu drop sayımda bulunamadı: %s · %s" % (who, label))
+            ctr = self.items[nk]
+            ctr[("v", label)] -= 1
+            if ctr[("v", label)] <= 0:
+                del ctr[("v", label)]
+            ctr[("v", new)] += 1
+            self.drop_log[idx] = (self.drop_log[idx][0], who, new)
+            self._ortak_c = (None, None)
+            self.version += 1
+            price = self._prices().get(new, 0)
+            shown = new if new != base else "%s (+%d)" % (base, level)
+            self.log("bilgi", "+ seviyesi: %s · %s → %s%s" % (who, label, shown,
+                                                           " · tanesi %s" % core.fmt_coin(price) if price else ""), "info")
+            return new
 
     def handle_line(self, text):
         with self.lock:

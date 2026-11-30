@@ -222,6 +222,8 @@ class Tracker(SatirBolumu, PartiBolumu, SlotBolumu, TurBolumu, PotBolumu, DevamB
             self.item_questions = []
             self._item_q_seen = set()
             self.sale_prices = {}                # 4.8: gerçek satış fiyatı {eşya: tanesi}: bu takipte kazanç bununla
+            self.goal_hit = False                # 4.8: oturum hedefine ulaşıldı (bir kez haber verilir)
+            self._goal_t = 0.0
             self.line_log = collections.deque(maxlen=3000)   # 4.8: okunan satır günlüğü (ne okundu, neye bağlandı)
             self._line_new = []                  # dosyaya henüz yazılmamış günlük satırları
             # 4.6: pot masrafı — harcanan pot adedi (alım sayılmaz) ve zamanı (slot bazlı masraf için)
@@ -406,6 +408,14 @@ class Tracker(SatirBolumu, PartiBolumu, SlotBolumu, TurBolumu, PotBolumu, DevamB
                 self._ks_t = now
                 self._check_ks(now)
             self._check_stuck(now)                      # 4.8: parti üyesi takıldı (DC / AFK)
+            # 4.8 (birleştirme): oturum hedefi — kazancın hedefe ulaşınca bir kez haber verilir (20 sn'de bir bakılır)
+            goal = int(self.cfg.get("goal") or 0)
+            if goal > 0 and not self.goal_hit and not self.paused and now - self._goal_t >= 20:
+                self._goal_t = now
+                if self.snapshot()["value_me"] >= goal:
+                    self.goal_hit = True
+                    self.log("hedef", "🎯 Oturum hedefine ulaşıldı: %s (%s)" % (
+                        core.fmt_coin(goal), core._hms(self.active_seconds())), "notice")
             # 4.2: takılma — X dakikadır hiç coin/drop gelmedi (karakter takıldı, mob bitti, Genie durdu...)
             smin = int(self.cfg.get("stall_min", 10) or 10)
             if (self.on("stall_enabled") and not self.paused and not self.state["stall"]
@@ -413,6 +423,15 @@ class Tracker(SatirBolumu, PartiBolumu, SlotBolumu, TurBolumu, PotBolumu, DevamB
                 self.state["stall"] = True
                 self._alarm("takilma", "%d DAKİKADIR KAZANÇ YOK (coin/drop gelmedi) — karakter takılmış, mob bitmiş "
                                        "ya da Genie durmuş olabilir" % smin, True)
+
+    def set_goal(self, goal):
+        """4.8: oturum hedefini değiştirir (coin; 0 = hedef yok). Yeni hedef zaten aşılmışsa haber verilmez."""
+        with self.lock:
+            self.cfg["goal"] = max(0, min(10 ** 13, int(goal or 0)))
+            self.goal_hit = bool(self.cfg["goal"]) and self.snapshot()["value_me"] >= self.cfg["goal"]
+            self._goal_t = 0.0
+            self.version += 1
+            return self.cfg["goal"]
 
     def _gain_back(self):
         if self.state.get("stall"):

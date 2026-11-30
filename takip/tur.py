@@ -219,8 +219,24 @@ class TurBolumu(object):
         db = self.itemdb
         p = {n: v["price"] for n, v in db.items.items() if v.get("price") and not v.get("noearn")}
         p.update({n: v for n, v in (self.market_item_prices or {}).items() if not db.noearn(n)})
+        # 4.8: + seviyesi işaretli droplar ('Ad (+N)'): pazardan geldiyse o; yoksa listedeki seviye fiyatı; o da
+        # girilmemişse varsayılan seviyenin fiyatı (hiç değilse eşya değersiz görünmesin)
+        for label in self._grade_labels():
+            if label not in p and not db.noearn(label):
+                v = db.level_price(label) or p.get(db.resolve(label)[0], 0)
+                if v:
+                    p[label] = v
         p.update({n: v for n, v in (getattr(self, "sale_prices", None) or {}).items() if v})   # 4.8: gerçek satış
         return p
+
+    def _grade_labels(self):
+        """Bu takipte + seviyesi işaretlenmiş drop etiketleri ('Raptor (+7)'). Kilit altında çağrılır."""
+        db, out = self.itemdb, set()
+        for ctr in self.items.values():
+            for ik in ctr:
+                if ik[0] == "v" and ik[1].endswith(")") and db.resolve(ik[1])[1] is not None:
+                    out.add(ik[1])
+        return out
 
     def new_tur(self, reason="elle", auto=False, sold=None, learn=False):
         """Yeni tur: önceki tur kapanır (geçmişte kalır), ekran bundan sonrasını gösterir. Parti üyeleri sıfırlanmaz."""

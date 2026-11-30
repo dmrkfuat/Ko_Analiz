@@ -160,6 +160,11 @@ DEFAULT_CONFIG = {
     # 4.8: Drop'lar tablosu: drop_open: açık/kapalı satırlar (görünüm başına {"d": varsayılan, "n": {ad: açık mı}}),
     # drop_sort: adet / birim (Birim değer), drop_sort_asc: azdan çoğa, drop_coin: Coin satırları görünsün
     "drop_open": {}, "drop_sort": "adet", "drop_sort_asc": False, "drop_coin": True,
+    # 4.8 (birleştirme): kazancın TL karşılığı. gb_tl: 1 GB'nin TL fiyatı (elle girilir, ör. '380' ya da '380,50';
+    # boş = TL gösterilmez; pazar servisi coin fiyatı verir, GB'nin TL fiyatını vermez). gb_coin: 1 GB kaç coin.
+    "gb_tl": "", "gb_coin": 100000000,
+    # oturum hedefi (coin): kazancın bu tutara ulaşınca bir kez haber verilir (olay + Telegram); 0 = hedef yok
+    "goal": 0,
 }
 
 
@@ -267,6 +272,35 @@ def update_script(app_dir, new_exe, cur_ver, new_ver, pids, resume, log_path):
     ]) + "\r\n"
 
 
+def parse_dec(v, default=0.0):
+    """'380' / '380,50' / '1.234,5' / '380.5' / 380.5 -> ondalık sayı; okunamazsa default."""
+    if isinstance(v, (int, float)) and not isinstance(v, bool):
+        return float(v)
+    s = str(v or "").strip().replace("₺", "").replace("TL", "").replace("tl", "").replace(" ", "")
+    if "," in s:
+        s = s.replace(".", "").replace(",", ".")
+    try:
+        return float(s)
+    except ValueError:
+        return default
+
+
+def gb_price(cfg):
+    """1 GB'nin TL fiyatı (Ayarlar > Karakter durumu > '1 GB kaç TL'; elle girilir) ya da None."""
+    p = parse_dec(cfg.get("gb_tl"), 0.0)
+    return p if 0 < p < 1e7 else None
+
+
+def tl_rate(cfg):
+    """1 coin kaç TL (GB fiyatı / 1 GB'nin coin karşılığı); GB fiyatı girilmemişse None."""
+    p = gb_price(cfg)
+    try:
+        per = int(cfg.get("gb_coin") or 0)
+    except (TypeError, ValueError):
+        per = 0
+    return p / float(per) if p and per > 0 else None
+
+
 def version_tuple(v):
     """'v4.3.1' -> (4, 3, 1)"""
     return tuple(int(x) for x in re.findall(r"\d+", v or "")[:4])
@@ -372,6 +406,10 @@ def load_config(path):
     cfg["inv_rows"] = max(1, min(10, cfg["inv_rows"]))
     cfg["stop_after_h"] = max(0, min(48, cfg["stop_after_h"]))
     cfg["report_min_min"] = max(0, min(240, cfg["report_min_min"]))
+    cfg["goal"] = max(0, min(10 ** 13, cfg["goal"]))                      # 4.8: oturum hedefi
+    cfg["gb_coin"] = max(1, min(10 ** 12, cfg["gb_coin"]))
+    if not gb_price(cfg):
+        cfg["gb_tl"] = ""
     try:
         cfg["mini_alpha"] = max(0.3, min(1.0, float(cfg.get("mini_alpha", 1.0))))     # 4.8: mini ekran saydamlığı
     except (TypeError, ValueError):

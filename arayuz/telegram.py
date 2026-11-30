@@ -179,6 +179,16 @@ class TelegramBolumu(object):
             L.append("Pazar sitesi yine cevap verirse yeni pazar fiyatı bunun yerine geçer.")
         return "\n".join(L)
 
+    def _goal_tl_saved(self):
+        """Telegram'dan yazılan GB fiyatı / oturum hedefi: ayar dosyasına ve açık ayar ekranına."""
+        save_cfg_file(self.cfg)
+        sv = getattr(self, "sv", {})
+        if sv.get("gb_tl") is not None:
+            sv["gb_tl"].set(self.cfg.get("gb_tl", ""))
+        if sv.get("goal") is not None:
+            sv["goal"].set(itemdb.price_text(self.cfg.get("goal")) if self.cfg.get("goal") else "")
+        self.last_version = -1
+
     def _pots_price_saved(self):
         """Telegram'dan yazılan pot fiyatını ayar dosyasına ve açık ayar ekranına yazar."""
         save_cfg_file(self.cfg)
@@ -270,6 +280,44 @@ class TelegramBolumu(object):
         self.last_version = -1
         return ("✅ Düzeltildi: %s %d × %s → %s" % (who, moved, frm_c, to_c)) if moved else "Düzeltilemedi."
 
+    def _tg_grade(self, arg):
+        """4.8: '/seviye Raptor 7' — o eşyanın SON dropunun + seviyesi işaretlenir (başkasının dropu: başa adını yaz).
+        Telegram iş parçacığından: takipçi kilit altında değişir, eşya listesi / pazar arayüz iş parçacığında."""
+        w = self.worker
+        if not w:
+            return "Takip çalışmıyor."
+        m = re.match(r"^\s*(.+?)\s+\+?(\d{1,2})\s*$", arg or "")
+        if not m:
+            return ("Kullanım: /seviye Raptor 7 — o eşyanın son dropu +7 sayılır (oyun mesajında seviye yazmaz).\n"
+                    "Başkasının dropu: /seviye SilentBoss Raptor 7")
+        rest, level = m.group(1).strip(), int(m.group(2))
+        s = w.tracker.snapshot()
+        who = None
+        parts = rest.split(None, 1)
+        if len(parts) == 2:
+            people = list(s["items"]) + [s["main"]] + list(s.get("party_names") or [])     # dropu olmayan da kişidir
+            cand = [p for p in people if p.casefold() == parts[0].casefold()]
+            if cand:
+                who, rest = cand[0], parts[1].strip()
+        base = self.itemdb.resolve(self._canon_item(rest))[0]
+        if base not in self.itemdb.items:
+            return "'%s' eşya listesinde yok (adı Eşyalar sekmesindeki gibi yaz)." % rest
+        hit = next(((t, wh, l) for t, wh, l in reversed(s["drops"])
+                    if (who is None or wh == who) and self.itemdb.resolve(l)[0] == base), None)
+        if hit is None:
+            return "%s%s dropu yok." % ("%s için " % who if who else "Bu takipte ", base)
+        t, wh, label = hit
+        try:
+            new = w.tracker.set_grade(wh, label, level, t)
+        except ValueError as e:
+            return "Yapılamadı: %s" % e
+        self.q.put(("ui", lambda: self._grade_after(new), None))
+        p = w.tracker.snapshot()["prices"].get(new)
+        return "✅ + seviyesi: %s · %s → %s%s%s" % (
+            wh, label, new if new != base else "%s (+%d)" % (base, level), " · tanesi %s" % core.fmt_coin(p) if p else "",
+            "" if self.itemdb.level_price(new) or new == base else
+            "\nBu seviyenin fiyatı girilmedi: pazardan sorulur; elle: Eşyalar → + seviye fiyatları")
+
     def _tg_journal(self, arg):
         w = self.worker
         q = arg.strip()
@@ -295,6 +343,45 @@ class TelegramBolumu(object):
             return self._tg_sale(arg)
         if cmd in ("/duzelt", "/düzelt"):                                                              # 4.8
             return self._tg_fix(arg)
+        if cmd in ("/seviye", "/arti", "/artı"):                                                       # 4.8
+            return self._tg_grade(arg)
+        if cmd in ("/gb", "/tl"):                                         # 4.8: 1 GB'nin TL fiyatı
+            a = arg.strip()
+            if a:
+                if a.lower() in ("sil", "yok", "0"):
+                    self.cfg["gb_tl"] = ""
+                else:
+                    p = core.parse_dec(a, -1.0)
+                    if not 0 < p < 1e7:
+                        return "Kullanım: /gb 380 (1 GB'nin TL fiyatı; ör. 380 ya da 380,50) · kaldır: /gb sil"
+                    self.cfg["gb_tl"] = a.replace("₺", "").replace("TL", "").strip()
+                self.q.put(("ui", self._goal_tl_saved, None))
+            rate = core.tl_rate(self.cfg)
+            if not rate:
+                return "GB fiyatı girilmedi: TL karşılığı gösterilmiyor. Yaz: /gb 380"
+            L = ["💱 1 GB = %s ₺ (1 GB = %s coin)" % (core.fmt_tl(core.gb_price(self.cfg)),
+                                                    core.fmt_coin(int(self.cfg.get("gb_coin") or 0)))]
+            if w:
+                s = w.tracker.snapshot()
+                L.append("Bu takip: %s %s" % (core.fmt_coin(s["value_me"]), core.tl_text(rate, s["value_me"])))
+            return "\n".join(L)
+        if cmd in ("/hedef", "/goal"):                                    # 4.8: oturum hedefi
+            a = arg.strip()
+            if a:
+                try:
+                    g = 0 if a.lower() in ("sil", "yok", "kapat") else int(itemdb.parse_price(a))
+                except ValueError:
+                    return "Kullanım: /hedef 20m (bu takipte ulaşmak istediğin kazanç) · kaldır: /hedef sil"
+                if w:
+                    w.tracker.set_goal(g)
+                else:
+                    self.cfg["goal"] = max(0, g)
+                self.q.put(("ui", self._goal_tl_saved, None))
+            g = int(self.cfg.get("goal") or 0)
+            if not g:
+                return "Oturum hedefi yok. Yaz: /hedef 20m"
+            return "🎯 Oturum " + (core.goal_text(w.tracker.snapshot()) if w else "hedefi %s (takip başlayınca izlenir)"
+                                    % core.fmt_coin(g))
         if cmd in ("/satirlar", "/satırlar", "/gunluk", "/günlük"):                                    # 4.8
             return self._tg_journal(arg)
         if cmd in ("/degerli", "/değerli"):                               # 4.8

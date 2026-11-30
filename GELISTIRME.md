@@ -102,8 +102,8 @@ git push
 | `rapor.py` | Biçim (`fmt_coin`) ve rapor (txt / html / csv), olay adları (`EVENT_KINDS`) |
 | `capture.py` | Oyun penceresinden görüntü alma (WGC / PrintWindow / ekran) |
 | `ko_telegram.py` | Telegram gönderim kuyruğu ve komut dinleme |
-| `itemdb.py` | Eşya listesi (`esyalar.json`) ve oturum geçmişi |
-| `ko_piyasa.py` | Oyun pazarından eşya fiyatı (4.8: Pazar Fiyat API, `X-API-Key`; önceden enucuzgb.com): tekilleştirme, uç değer atma, medyan, önbellek |
+| `itemdb.py` | Eşya listesi (`esyalar.json`) ve oturum geçmişi; + seviyesi: `split_grade` / `grade_label`, eşyada `lv` (seviye fiyatları) ve `bg` (düşen seviye), `ItemDB.resolve('Raptor (+7)')` → (asıl eşya, seviye) |
+| `ko_piyasa.py` | Oyun pazarından eşya fiyatı (4.8: Pazar Fiyat API, `X-API-Key`; önceden enucuzgb.com): tekilleştirme, uç değer atma, medyan, önbellek; `fetch_grades`: bir eşyanın bütün + seviyeleri tek istekte |
 | `ortak_drop.py` | Ortak loot: ortak kasılan slotlarda değerli dropun partideki kişilere pay edilmesi, kişi başı net ve en az aktarımla hesaplaşma (takip/durum.py snapshot'ta çağırır) |
 | `analiz.py` | Geçmişten slot karşılaştırması, drop şansı, gün / hafta özeti ve haftalık grafik (arayüzden bağımsız) |
 | `ko_fiyat_pr.py` | Fiyat değişikliklerini depoya PR olarak gönderme |

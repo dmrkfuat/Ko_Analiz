@@ -244,6 +244,33 @@ def fetch(item, server, get=_http_get, kind="sell", match=None, base=DEFAULT_API
     return out
 
 
+def fetch_grades(item, server, get=_http_get, kind="sell", base=DEFAULT_API, info=None):
+    """4.8 (birleştirme): bir eşyanın BÜTÜN + seviyelerinin ilanları tek istekte ('match=contains'):
+    {seviye: [(satıcı, fiyat, sunucu kanalı)]}. Pazardaki yazım silah / zırhta 'Raptor (+7)', takılarda boşluksuz
+    'Kekuri Ring(+1)'; eki olmayan ad (takının +0'ı, seviyesiz eşya) 0. seviyedir. Adı başka olan ilanlar
+    ('Hepas Raptor (+3)', 'Exceptional Raptor (+1)') sayılmaz."""
+    want = itemdb.split_grade(item)[0].strip()
+    q = urllib.parse.urlencode({"item": want, "server": server.upper(), "side": kind, "match": "contains", "limit": 1000})
+    d = get((base or DEFAULT_API).rstrip("/") + API_PATH + "?" + q)
+    if not isinstance(d, dict) or not isinstance(d.get("items"), list):
+        raise ValueError("pazar cevabı beklenmedik: %s" % str(d)[:120])
+    if info is not None:
+        info["status"] = str((d.get("cache") or {}).get("status") or "")
+        info["t"] = _iso_t((d.get("summary") or {}).get("price_updated_at"))
+    out = {}
+    for it in d["items"]:
+        try:
+            name = str(it.get("item_name", "") or "")
+            price = int(it.get("item_price") or 0)
+        except (AttributeError, TypeError, ValueError):
+            continue
+        b, g = itemdb.split_grade(name)
+        srv = str(it.get("server_name") or "")
+        if b.lower() == want.lower() and price > 0 and srv.upper().startswith(server.upper()):
+            out.setdefault(g or 0, []).append((str(it.get("user_name") or ""), price, srv))
+    return out
+
+
 def robust_price(listings, mode="medyan", min_n=MIN_N):
     """(fiyat, tekil ilan sayısı, atılan uç değer sayısı) | None. mode: 'medyan' ya da 'ortalama'."""
     uniq = sorted({(s, p) for s, p, _ in listings}, key=lambda x: x[1])
@@ -432,10 +459,18 @@ class Market(object):
             new[name.lower()] = {"name": name, "item": item, "price": r[0], "n": r[1], "out": r[2],
                                  "t": stamp(inf, item)}
         esya = {}
+        # 4.8: 'Ad (+N)' etiketleri (kullanıcının + seviyesi işaretlediği droplar) eşya başına tek istekle sorulur
+        levels = {}
+        for name in items or []:
+            b, lv = itemdb.split_grade(name)
+            if lv is not None:
+                levels.setdefault(b, []).append((name, lv))
         if items and cfg.get("market_items_auto", True):
             for name in items:
                 if st["blocked"]:
                     break
+                if itemdb.split_grade(name)[1] is not None:
+                    continue                           # seviye etiketi: aşağıda, asıl eşyasıyla birlikte
                 inf = {}
                 try:
                     s_l = fetch(name, server, get, "sell", base=base, info=inf)
@@ -454,6 +489,21 @@ class Market(object):
                     continue
                 esya[name.lower()] = {"name": name, "sell": r[0], "buy": r[1], "ns": r[2], "nb": r[3], "var": var,
                                       "t": stamp(inf, name)}
+            for b, labels in levels.items():
+                if st["blocked"]:
+                    break
+                inf = {}
+                try:
+                    s_g = fetch_grades(b, server, get, "sell", base=base, info=inf)
+                    b_g = fetch_grades(b, server, get, "buy", base=base)
+                except Exception as e:
+                    errs.append("%s (+ seviyeleri): %s" % (b, str(e)[:80]))
+                    continue
+                t = stamp(inf, b)
+                for label, lv in labels:
+                    r = best_prices(s_g.get(lv, []), b_g.get(lv, []))
+                    esya[label.lower()] = {"name": label, "sell": r[0], "buy": r[1], "ns": r[2], "nb": r[3], "var": "",
+                                           "t": t, "lv": lv}
         with self.lock:
             for k, v in new.items():
                 self.data[k] = v

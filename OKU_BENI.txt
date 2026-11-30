@@ -244,6 +244,29 @@ KO TAKIP v4.8.0 - kullanim
   araligini ona gore alir. Olcek 1.0'da kutular eskisiyle ayni. NOT: gercek olcekli oyun goruntusu elimde yok;
   gercek kareler 0.9 / 1.1 / 1.25 / 1.5 kat buyutulup denendi (11 bolgenin 9'u 1-2 piksel icinde; tablo ve
   parti paneli birkac piksel genis). Pot sayaci olcekli arayuzde denenmedi.
+- BIRLESTIRME - + SEVIYESI (Engin'in programindan): oyunun mesajinda esyanin + seviyesi yazmaz ('Picked up
+  Raptor'); drop esyanin varsayilan seviyesinde sayilir (silah / zirh +1, taki +0) ve listedeki fiyat o seviyenin
+  fiyatidir. Farkli seviyede dusen dropu isaretle: Drop'lar'da satira sag tik > '+ seviyesi isaretle...' (kisinin
+  o esyadaki droplari listelenir; dropu sec, seviyesine bas) ya da Telegram '/seviye Raptor 7' (o esyanin son
+  dropu; baskasinin dropu: '/seviye SilentBoss Raptor 7'). Isaretlenen drop 'Raptor (+7)' diye ayri satirda
+  sayilir; kazanc, ortak loot payi, rapor ve gecmis o seviyenin fiyatiyla. Seviye fiyati: Esyalar > '+ seviye
+  fiyatlari' (or. 5=27m, 7=120m). Esya Degerli ise seviyenin fiyati pazardan da cekilir (esya basina tek istekle
+  butun seviyeler; takilarda pazardaki bosluksuz yazim 'Kekuri Ring(+1)' de taninir) ve pazar fiyati listedekinin
+  onune gecer; gercek satis fiyati (/satis) hepsinin onundedir. Fiyati girilmemis ve pazarda ilani olmayan seviye,
+  varsayilan seviyenin fiyatiyla sayilir. 'Dusen seviye' (+1 / +0) Esyalar'dan secilir; pazarda duz adiyla ilani
+  olan esyada kendiliginden +0 olur. Seviye fiyatlari yalniz bu bilgisayarda durur (ortak listeye gonderilmez).
+- BIRLESTIRME - TL KARSILIGI (Engin'in programindan): Ayarlar > Karakter durumu > '1 GB kac TL' (or. 380 ya da
+  380,50; Telegram: /gb 380). Girilince tahmini kazancin ve saatlik hizin TL karsiligi ana ekran kartlarinda, mini
+  ekranda, raporda, Gecmis toplaminda ve Telegram metinlerinde (/durum, /ozet, 'Takip bitti') yazar. Pazar servisi
+  coin fiyati verir, GB'nin TL fiyatini vermez: elle girilir. Bos birakilirsa hicbir yerde TL gorunmez. O gunku
+  oran gecmis kaydina yazilir.
+- BIRLESTIRME - OTURUM HEDEFI (Engin'in programindan): Ayarlar > Karakter durumu > 'Oturum hedefi' (or. 20m;
+  Telegram: /hedef 20m). Kazancin hedefe ulasinca BIR KEZ haber verilir (canli olaylar + Telegram; alarm calmaz).
+  Ana ekranda 'Tahmini / saat' kartinin altinda ve mini ekranda yuzdesi ve kalan sure yazar ('hedef 20M · %62 ·
+  ~1 sa 12 dk kaldi'). Program kapanip acilinca haber yinelenmez; hedef yukseltilince yeniden izlenir. Mini
+  ekrandaki saatlik hedef ayridir ve eskisi gibi calisir.
+- DUZELTME - GECMISTE AYNI NUMARALI IKI KAYIT: ayni saniyede baslamis iki oturum kaydi olusursa Gecmis sekmesi
+  cizilirken hata veriyordu; ayni numarali kayit artik ikinci kez eklenmez, yenisi eskisinin yerine gecer.
 - DUZELTME - ENVANTER IZGARASI BIR SIRA KAYABILIYORDU: envanter neredeyse doluyken izgaranin yeri bir sira /
   sutun kayabiliyor, okuyucu kaymis izgarayi da envanter sayiyordu. Altin satiri izgaranin hemen ustunde sabit
   yerdedir: artik altini okunan ilk aday dogru izgara kabul edilir.

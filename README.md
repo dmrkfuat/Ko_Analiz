@@ -19,6 +19,8 @@ Sürüm: **4.8.0**
 - **Slot karşılaştırması:** slot başına mob / coin / drop / kazanç / pot / net kazanç (saatlik), KS uyarısı ve en iyi saat.
 - **Drop şansı:** mob başına her eşya kaç mobda bir ve ne sıklıkla düşüyor.
 - TXT / HTML / CSV rapor.
+- **+ seviyesi:** oyun mesajında eşyanın + seviyesi yazmaz; drop varsayılan seviyede sayılır. Farklı düşen dropu işaretle (Drop'lar'da sağ tık, Telegram `/seviye Raptor 7`, web arayüzünde satıra tıkla): kazanç o seviyenin fiyatıyla (Eşyalar'daki seviye fiyatı ya da pazar).
+- **TL karşılığı ve oturum hedefi:** 1 GB'nin TL fiyatını girersen kazancın TL karşılığı her yerde yazar (`/gb 380`); oturum hedefi koyarsan yüzdesi ve kalan süre görünür, ulaşınca bir kez haber verilir (`/hedef 20m`).
 
 **Uyarılar** (ses + ekran + isteğe bağlı Telegram, olay anının ekran görüntüsüyle)
 - Karakter öldü, bağlantı koptu (DC), oyun penceresi kapandı.

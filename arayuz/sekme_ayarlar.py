@@ -10,6 +10,7 @@ from PIL import Image, ImageTk
 import bolge_bul
 import capture
 import core
+import itemdb
 import tracker
 import ui
 from arayuz.ortak import REGION_STEPS, BG, FG, PANEL, MUTED, GREEN, AMBER, PURPLE, CAPTURE_MODES
@@ -188,6 +189,14 @@ class AyarlarSekmesi(object):
             "Satış: en düşük satış ilanı (varsayılan) · Alış: en yüksek alış teklifi (çok düşük teklifler olabilir) · "
             "Orta: ikisinin ortalaması · pazarda düz adıyla yoksa '(+1)' ilanları kullanılır (silah droplarının çoğu +1)")
         row(s, "Son pazar fiyatları", market_lbl, "kaydedince ~1 dk içinde yenilenir · Telegram: /fiyat")
+        # 4.8 (birleştirme): TL karşılığı ve oturum hedefi
+        row(s, "1 GB kaç TL", lambda p: self._entry(p, strv("gb_tl"), 12),
+            "kazancın TL karşılığı bununla hesaplanır (ör. 380 ya da 380,50) · boş = TL gösterilmez · pazar servisi "
+            "GB'nin TL fiyatını vermez, elle girilir · Telegram: /gb 380")
+        self.sv["goal"] = tk.StringVar(value=itemdb.price_text(c.get("goal")) if c.get("goal") else "")
+        row(s, "Oturum hedefi", lambda p: self._entry(p, self.sv["goal"], 12),
+            "bu takipte ulaşmak istediğin kazanç (ör. 20m) · ulaşınca bir kez haber verilir (olay + Telegram), ana ekranda "
+            "ve mini ekranda yüzdesi görünür · boş = hedef yok · Telegram: /hedef 20m")
 
         s = sec(1, "Uyarılar", "acil durum bildirimleri", ui.RED)
         switch(s, "alarm_dead", "Karakter ölünce", "kırmızı şerit + ses + görev çubuğu")
@@ -357,6 +366,15 @@ class AyarlarSekmesi(object):
         except ValueError as e:
             messagebox.showerror("KO Takip", str(e) if "Saat" in str(e) else "Sayı alanlarına sadece rakam yaz.")
             return
+        try:                                                          # 4.8: TL karşılığı ve oturum hedefi
+            gb = sv["gb_tl"].get().strip()
+            if gb and not 0 < core.parse_dec(gb, -1.0) < 1e7:
+                raise ValueError("'1 GB kaç TL' sayı olmalı (ör. 380 ya da 380,50); boş = TL gösterilmez.")
+            goal = itemdb.parse_price(sv["goal"].get())
+        except ValueError as e:
+            messagebox.showerror("KO Takip", str(e))
+            return
+        c["gb_tl"], c["goal"] = gb, max(0, int(goal))
         for k, v in sv.items():
             if isinstance(v, tk.BooleanVar):
                 c[k] = bool(v.get())
@@ -395,6 +413,8 @@ class AyarlarSekmesi(object):
         if bool(old_auto) != bool(self.cfg["autostart"]):
             if not set_autostart(self.cfg["autostart"]):
                 messagebox.showwarning("KO Takip", "Windows açılışında başlatma ayarlanamadı (ayrıntı: hata_kaydi.txt).")
+        if self.worker:
+            self.worker.tracker.set_goal(self.cfg.get("goal"))            # 4.8: yeni hedef (aşılmışsa haber verilmez)
         self._setup_tray()
         self.cmb_spot.configure(values=self._spot_values())
         self.lbl_set.config(text="Kaydedildi %s" % datetime.datetime.now().strftime("%H:%M:%S"))

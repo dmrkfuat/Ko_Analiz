@@ -135,8 +135,11 @@ def status_text(cfg, s):
         L.append("Altın: başlangıç %s → şimdi %s" % (core.fmt_int(s["gold_start"]), core.fmt_int(s["gold_now"])
                                                        if s.get("gold_now") is not None else "okunmadı (envanteri aç)"))
     act = max(1, s.get("active_sec", 0))
-    L.append("Tahmini kazancın: %s%s" % (core.fmt_coin(s["value_me"]),
-                                          " (saatte ~%s)" % core.fmt_coin(s["value_me"] * 3600.0 / act) if act >= 300 else ""))
+    L.append("Tahmini kazancın: %s%s%s" % (core.fmt_coin(s["value_me"]),
+                                            " (saatte ~%s)" % core.fmt_coin(s["value_me"] * 3600.0 / act) if act >= 300 else "",
+                                            " · " + core.tl_text(s.get("tl_rate"), s["value_me"]) if s.get("tl_rate") else ""))
+    if s.get("goal"):                              # 4.8: oturum hedefi
+        L.append("🎯 Oturum %s" % core.goal_text(s))
     rows = own_block(cfg, s)                       # 4.8: partide bulunmuş diğer hesaplar (bu takipte)
     for n, c, d, v in rows:
         L.append("👤 %s: coin %s · drop %d · tahmini %s" % (n, core.fmt_coin(c), d, core.fmt_coin(v)))
@@ -174,7 +177,11 @@ def session_text(cfg, s):
         L.append("Altın: %s → %s" % (core.fmt_int(s["gold_start"]), core.fmt_int(s["gold_now"])))
         L.append("Altın net: %s%s (saatte ~%s)" % ("+" if net >= 0 else "−", core.fmt_coin(abs(net)),
                                                    core.fmt_coin(abs(net) * 3600.0 / act)))
-    L.append("Coin: %s · tahmini kazancın %s" % (core.fmt_coin(s["coins"]), core.fmt_coin(s["value_me"])))
+    L.append("Coin: %s · tahmini kazancın %s%s" % (core.fmt_coin(s["coins"]), core.fmt_coin(s["value_me"]),
+                                                   " (%s)" % core.tl_text(s.get("tl_rate"), s["value_me"])
+                                                   if s.get("tl_rate") else ""))
+    if s.get("goal"):                               # 4.8: oturum hedefi
+        L.append("🎯 Oturum %s" % core.goal_text(s))
     cl = core.cost_lines(s.get("pots_used"), s.get("pot_prices"), s["value_me"], act, s.get("pot_cost") or None)
     if cl:                                          # 4.6.6: masraf dökümü
         L += cl
@@ -232,7 +239,10 @@ def summary_text(cfg, s, base, started_at):
     L.append("Drop: senin %d · parti %d" % (cur["drops"] - b["drops"], cur["pdrops"] - b["pdrops"]))
     # 4.6.6: bu aralıktaki kazanç, masraf dökümü ve net
     dv = cur["value"] - b.get("value", 0)
-    L.append("Tahmini kazanç: +%s" % core.fmt_coin(dv))
+    L.append("Tahmini kazanç: +%s%s" % (core.fmt_coin(dv), " (%s)" % core.tl_text(s.get("tl_rate"), dv)
+                                        if s.get("tl_rate") else ""))
+    if s.get("goal"):                               # 4.8: oturum hedefi
+        L.append("🎯 Oturum %s" % core.goal_text(s))
     du = {k: n - (b.get("used") or {}).get(k, 0) for k, n in cur["used"].items()}
     L += core.cost_lines(du, s.get("pot_prices"), dv, (now - b["t"]), (cur["cost"] - b.get("cost", 0)) or None)
     if rows:

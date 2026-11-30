@@ -63,6 +63,7 @@ class Cerceve(object):
         self._min_t = time.time() - 50     # 4.6: dakikalık işler (açılıştan ~10 sn sonra ilk kez)
         self._dry_cache, self._dry_note = None, None
         self.market = ko_piyasa.Market(MARKET_PATH)          # 4.6.4
+        self._learn_base_grades()                            # 4.8: düşen + seviyesi, pazarın son kaydından
         self._market_force = True                            # 4.7.3: açılışta güncel pazar verisi (6 sa beklemeden)
         self._market_apply_until = 0                         # bu ana kadar gelen veri süren takibe de uygulanır
         self.lbl_market = None

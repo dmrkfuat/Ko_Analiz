@@ -187,7 +187,11 @@ class AnaEkranSekmesi(object):
                            else ("başlangıç: envanteri aç" if self.worker else ""))
         act = max(1, s.get("active_sec", 0))
         rate = s["value_me"] * 3600.0 / act if act >= 120 else 0
-        self.chip_rate.set("~%s / sa" % core.fmt_coin(rate) if rate else "—", GREEN if rate else MUTED)
+        # 4.8 (birleştirme): saatlik hızın TL karşılığı ve oturum hedefi (girildiyse) kartın alt satırında
+        rsub = " · ".join(x for x in (core.tl_text(s.get("tl_rate"), rate, "≈ ") + " / sa" if rate and s.get("tl_rate") else "",
+                                      core.goal_text(s)) if x)
+        self.chip_rate.set("~%s / sa" % core.fmt_coin(rate) if rate else "—", GREEN if rate else MUTED,
+                           sub=rsub if (rsub or self.chip_rate.sub is not None) else None)
         inv = s.get("inv") or {}
         if not self.cfg.get("inv_enabled"):
             self.chip_inv.set("izlenmiyor", MUTED)
@@ -603,7 +607,8 @@ class AnaEkranSekmesi(object):
         self.chip_value.set(core.fmt_int(val), GOLD if val else MUTED,
                             sub="coin %s · eşya %s%s" % (core.fmt_coin(coin_val), core.fmt_coin(items_val),
                                                          " · pot −%s" % core.fmt_coin(pot) if pot else "")
-                            + (" · %s" % ("bu tur" if s.get("_tur") else "oturum")))
+                            + (" · %s" % ("bu tur" if s.get("_tur") else "oturum"))
+                            + (" · " + core.tl_text(s.get("tl_rate"), val) if s.get("tl_rate") and val else ""))
         act = max(1, s.get("active_sec", 0))
         net = s.get("gold_net")
         if act >= 120:

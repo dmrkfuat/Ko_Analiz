@@ -13,7 +13,22 @@ class PazarBolumu(object):
     """App'in pazar fiyatı ve eşya listesi eşitleme metotları."""
 
     def _valuable_names(self):
-        return sorted(n for n, v in self.itemdb.items.items() if v.get("valuable"))
+        """Pazardan fiyatı sorulan adlar: Değerli eşyalar ve onların kullanılan + seviyeleri ('Raptor (+7)')."""
+        return sorted(n for n, v in self.itemdb.items.items() if v.get("valuable")) + \
+            self.itemdb.level_labels(valuable=True)
+
+    def _learn_base_grades(self):
+        """4.8: eşyanın düştüğü + seviyesi pazardan öğrenilir: düz adıyla ilanı olan eşya +0'dır (takılar, seviyesiz
+        eşyalar), yalnız '(+1)' ekiyle bulunan +1 (silah / zırh). Bellekte tutulur, esyalar.json'a yazılmaz (pazar
+        turu eşya dosyasını değiştirmez); kullanıcının Eşyalar'daki seçimi önceliklidir. Değişen olduysa True."""
+        es = self.market.info().get("_esya") or {}
+        changed = False
+        for n in list(self.itemdb.items):
+            m = es.get(n.lower())
+            if not m or m.get("elle") or not (m.get("sell") or m.get("buy")):
+                continue
+            changed = self.itemdb.learn_base_grade(n, 1 if m.get("var") == "+1" else 0) or changed
+        return changed
 
     def _market_items_now(self):
         """4.6.9: değerli eşyaların pazardan drop değeri (ayar kapalıysa / sunucu yoksa boş: listedeki fiyat)."""
@@ -35,6 +50,8 @@ class PazarBolumu(object):
 
     def _market_done(self):
         w = self.worker
+        if self._learn_base_grades() and w:                      # 4.8: düşen + seviyesi (takılar +0)
+            w.tracker.update_itemdb(self.itemdb.copy())
         if w:
             # 4.8: pazardan yeni veri her geldiğinde SÜREN takip de en son fiyatlarla hesaplanır (pot masrafı, değerli
             # drop değeri). Eskiden takip başındaki fiyat sabitlenir, yalnız Başlat'tan sonraki 2 dk içinde gelen veri

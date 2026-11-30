@@ -38,6 +38,7 @@ class DevamBolumu(object):
                 "esya_soru": [dict(q) for q in self.item_questions],          # 4.8
                 "esya_soru_gorulen": [list(k) for k in self._item_q_seen],
                 "satis": dict(self.sale_prices),
+                "goal_hit": bool(self.goal_hit),                              # 4.8: oturum hedefi haberi verildi
                 "kill_times": list(self.kill_times), "coin_log": [list(x) for x in self.coin_log],
                 "loot_times": list(self.loot_times),
                 "coins_shared": self.coins_shared,
@@ -81,13 +82,16 @@ class DevamBolumu(object):
             self.hourly_kills = collections.Counter({int(k): int(v) for k, v in (st.get("hourly_kills") or {}).items()})
             self.items = collections.defaultdict(collections.Counter)
             for who, is_main, label, c in st.get("items") or []:
-                nk, ik = self._key_for(who, is_main), self.itemsb.resolve(label)
+                # 4.8: + seviyesi etiketi ('Raptor (+7)') ad eşleştirmesine girmez (yoksa 'Raptor'a bağlanırdı)
+                nk = self._key_for(who, is_main)
+                ik = ("v", label) if self.itemdb.resolve(label)[1] is not None else self.itemsb.resolve(label)
                 if nk and ik:
                     self.items[nk][ik] += int(c)
             self.drop_log = collections.deque((tuple(x) for x in st.get("drop_log") or []), maxlen=self.drop_log.maxlen)
             self.item_questions = [dict(q) for q in st.get("esya_soru") or [] if isinstance(q, dict) and q.get("name")]
             self._item_q_seen = set(tuple(k) for k in st.get("esya_soru_gorulen") or [] if len(k) == 2)
             self.sale_prices = {str(k): int(v) for k, v in (st.get("satis") or {}).items() if v}
+            self.goal_hit = bool(st.get("goal_hit"))
             self.kill_times = collections.deque(st.get("kill_times") or [], maxlen=self.kill_times.maxlen)
             self.coin_log = collections.deque((tuple(x) for x in st.get("coin_log") or []), maxlen=self.coin_log.maxlen)
             self.loot_times = collections.deque(st.get("loot_times") or [], maxlen=self.loot_times.maxlen)
