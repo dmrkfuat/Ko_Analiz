@@ -203,6 +203,15 @@ KO TAKIP v4.8.0 - kullanim
 - BIRLESTIRME (Engin'in okuyucusundan) - SATIRLAR TOPLU OKUNUYOR: bir karede okunacak satirlarin hepsi tek OCR
   isleminde okunur (eskiden satir basina bir islem aciliyordu). Hizli akan kutuda okuma suresi yariya indi (kayitli
   5 dakikalik kutu 145 sn yerine 74 sn; coin ve drop sonuclari ayni). Coin dogrulamasi da toplu yapilir.
+- BIRLESTIRME - ESYA ADI KURALI (iki programin kurali tek kuralda): okunan ad listedeki bir esyaya ancak her
+  kelimesi en cok 1 harf (8+ harfli kelimede 2 harf) farkla tutuyorsa baglanir; kisa ekler (HP / MP / INT, +7)
+  birebir tutmalidir; fazladan ya da eksik kelime baska esya demektir. Eskiden listede olmayan 'Priest Cracker'
+  listedeki 'Priest Hacker'a, 'Timber Axe' 'Lumber Axe'a sessizce yaziliyordu (160 esyalik listede 4 yanlis baglama;
+  simdi 0). Engin'in kuralindan iki noktada daha iyi: icinde 'rn' gecen kelimelerde (Horn, Morning, Warrior) tek
+  harf hatasi artik esyayi kacirtmaz, sondaki tek cop harf ('Potion of Soul F') kisa ekten sonra da affedilir.
+  Olcum (160 esya, 5400 bozuk okuma): tek harf bozulmasinda kacirma 0, yanlis esya 0 (eski kural: 6 kacirma, 1
+  yanlis; Engin'in kurali: 28 kacirma). Gercek 1008 drop satirinda sonuc degismedi. Listede olmayan esyalar da ayni
+  kuralla kumelenir: '...Scroll(STR)' ile '...Scroll(DEX)' ayri satirlarda kalir.
 - DUZELTME - PRESSDREASEN'IN DROPU PRESSDREAS'A YAZILIYORDU: 'Parti uyeleri'nde ikisi birden varken (tam karakter
   listesi) drop satirindaki 'PressDreasen' PressDreas'a baglaniyordu (adlar %91 benzer). Ilk 4+ harfi ayni olup biri
   otekinin sonuna 2+ harf eklenmis hali olan duzgun ad artik BASKA KISIDIR (PressDreasen / PressDreas, Dreasen /

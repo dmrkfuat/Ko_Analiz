@@ -333,15 +333,119 @@ class NameBook(object):
         return (self.party if ns == "p" else self.other).display(k)
 
 
-def _words(name):
-    """'Blessed Upgrade Scroll' / 'BlessedUpgradeScroll' -> ['blessed', 'upgrade', 'scroll'] (sade harf / rakam)."""
-    n = re.sub(r"(?<=[a-z])(?=[A-Z])", " ", name or "")
-    return [w for w in (re.sub(r"[^a-z0-9]", "", x.lower()) for x in re.split(r"[\s_]+", n)) if w]
+# ---- aynı eşya mı, yoksa adı benzeyen BAŞKA bir eşya mı?
+# 4.8 (birleştirme): iki programın kuralı tek kuralda. Adın tamamına bakan benzerlik (%82) OCR hatalarını tolere eder
+# ama aynı kalıptaki farklı eşyaları da yutar: 'Priest Cracker' ile 'Priest Hacker' %88, 'Timber Axe' ile 'Lumber Axe'
+# %80, 'Blessed Enchant Scroll(INT)' ile '(HP)' %89 benzer; listede yalnızca biri varsa öteki sessizce onun adına (ve
+# fiyatına) sayılıyordu. OCR hatası HARFLERİ bozar, farklı eşya ise bir KELİMEYİ değiştirir. Engin'in programındaki
+# kural: listedeki adın her kelimesi okunan metinde en çok 1 harf (8+ harfli kelimede 2 harf) farkla bulunmalı; ayırt
+# edici kısa ekler (parantez içi, BÜYÜK harfli kısaltma, sayı: HP / MP / INT / +7) 3 harfe kadar birebir tutmalı;
+# okunan metinde fazladan ya da eksik kelime olmamalı. Bizim eski kuralımız kelime benzerliğine (%65) bakıyordu:
+# 30.11 ölçümünde 160 eşyalık listede 4 yanlış bağlama (Cracker / Hacker / Breaker, Timber / Lumber), Engin'inkinde 0.
+# Engin'in kuralının zayıf yanı düzeltildi: 'rn' ile 'm' (ve 'vv' ile 'w') ÖNCEDEN tek harfe katlanıyordu, bu yüzden
+# içinde 'rn' geçen kelimede ('Horn', 'Morning', 'Warrior') tek harflik OCR hatası iki harf sayılıp eşya tanınmıyordu
+# (aynı ölçümde 28 kaçırma). Artık bu çiftler hizalama sırasında ücretsiz sayılır, harfler olduğu gibi karşılaştırılır.
+# İkinci düzeltme: adın SONUNA eklenen harf son kelimeye yazılıyordu; son kelime kısa bir ekse ('(HP)') tek çöp harf
+# eşyayı kaçırtıyordu. Gerçek okumalarda sonda tek çöp harf sıktır ('Potion of Soul F', 'Spiked Club x', 'Abyss Gem a':
+# 30.11 günlüğünde 1008 drop satırının 19'u), bu yüzden sondaki fazlalık ayrı sayılır ve 1 harfe kadar serbesttir.
+ITEM_TAIL_MAX = 1
+_ITEM_FOLD = str.maketrans({"0": "o", "1": "l", "i": "l", "5": "s", "8": "b", "6": "g", "9": "g", "q": "g",
+                            "2": "z", "3": "e", "4": "a", "7": "t"})
+_ITEM_WORD = re.compile(r"[A-Za-z0-9]+")
+_ITEM_PAIRS = (("rn", "m"), ("vv", "w"))          # OCR iki harfi tek harf (ya da tersini) okur: fark sayılmaz
+
+
+def _item_words(name):
+    """Eşya adının kelimeleri: [(OCR'ın karıştırdığı harfleri katlanmış kelime, ayırt edici mi)]."""
+    s = re.sub(r"['’`´]", "", name or "")
+    out, depth, pos = [], 0, 0
+    for m in _ITEM_WORD.finditer(s):
+        for ch in s[pos:m.start()]:
+            depth += 1 if ch in "([{" else -1 if ch in ")]}" and depth else 0
+        pos = m.end()
+        w = m.group(0)
+        strict = depth > 0 or (len(w) >= 2 and w.isupper()) or any(ch.isdigit() for ch in w)
+        f = w.lower().translate(_ITEM_FOLD)
+        if f:
+            out.append((f, strict))
+    return out
+
+
+def _word_budget(n, strict):
+    if strict and n <= 3:
+        return 0
+    return 1 if n <= 7 else 2
+
+
+def item_costs(raw, cand):
+    """Okunan 'raw' metni 'cand' adına hizalanır:
+    ([(kelime, ayırt edici mi, o kelimeye düşen harf farkı)], adın sonundan sonra kalan fazla harf sayısı).
+    Hizalanacak bir şey yoksa None."""
+    cw = _item_words(cand)
+    a = "".join(w for w, _s in _item_words(raw))
+    b = "".join(w for w, _s in cw)
+    if not a or not b:
+        return None
+    if a == b:
+        return [(w, st, 0) for w, st in cw], 0
+    word_of = [k for k, (w, _s) in enumerate(cw) for _ in w]         # b'nin her harfi hangi kelimede
+    n, m = len(a), len(b)
+    D = [list(range(m + 1))] + [[i] + [0] * m for i in range(1, n + 1)]
+    for i in range(1, n + 1):
+        ai, row, up = a[i - 1], D[i], D[i - 1]
+        for j in range(1, m + 1):
+            v = min(up[j - 1] + (ai != b[j - 1]), up[j] + 1, row[j - 1] + 1)
+            for two, one in _ITEM_PAIRS:
+                if i >= 2 and ai == two[1] and a[i - 2] == two[0] and b[j - 1] == one:
+                    v = min(v, D[i - 2][j - 1])
+                if j >= 2 and ai == one and b[j - 1] == two[1] and b[j - 2] == two[0]:
+                    v = min(v, up[j - 2])
+            row[j] = v
+    cost = [0] * len(cw)
+    i, j = n, m
+    tail = 0
+    while i > 0 and D[i][m] == D[i - 1][m] + 1:                      # adın sonundan sonra gelen fazla harfler
+        tail += 1
+        i -= 1
+    while i > 0 or j > 0:
+        hop = None
+        for two, one in _ITEM_PAIRS:
+            if i >= 2 and j >= 1 and a[i - 2:i] == two and b[j - 1] == one and D[i][j] == D[i - 2][j - 1]:
+                hop = (i - 2, j - 1)
+            elif i >= 1 and j >= 2 and a[i - 1] == one and b[j - 2:j] == two and D[i][j] == D[i - 1][j - 2]:
+                hop = (i - 1, j - 2)
+            if hop:
+                break
+        if hop:
+            i, j = hop
+        elif i > 0 and j > 0 and D[i][j] == D[i - 1][j - 1] + (a[i - 1] != b[j - 1]):
+            if a[i - 1] != b[j - 1]:
+                cost[word_of[j - 1]] += 1                             # harf değişmiş
+            i, j = i - 1, j - 1
+        elif j > 0 and D[i][j] == D[i][j - 1] + 1:
+            cost[word_of[j - 1]] += 1                                 # addaki harf okunan metinde yok
+            j -= 1
+        else:                                                         # okunan metinde fazladan harf: iki kelimenin
+            for k in {word_of[j - 1] if j > 0 else None, word_of[j] if j < m else None} - {None}:
+                cost[k] += 1                                          # arasındaysa ikisine de yazılır
+            i -= 1
+    return [(w, st, c) for (w, st), c in zip(cw, cost)], tail
+
+
+def same_item(raw, cand):
+    """Okunan 'raw' metni, 'cand' adındaki eşyanın (OCR hatalı da olsa) kendisi olabilir mi? Kelimelerinden biri
+    bütünüyle farklıysa, ya da okunan metinde fazladan / eksik bir kelime varsa başka bir eşyadır."""
+    res = item_costs(raw, cand)
+    if not res:
+        return False
+    cs, tail = res
+    return tail <= ITEM_TAIL_MAX and all(c <= _word_budget(len(w), st) for w, st, c in cs)
 
 
 class ItemBook(object):
     """Eşya adları: bilinen listeye (ad + takma adlar) benzerse oraya bağlanır;
-    bilinmeyen adlar kendi aralarında kümelenir (OCR varyantları tek satırda toplanır)."""
+    bilinmeyen adlar kendi aralarında kümelenir (OCR varyantları tek satırda toplanır).
+    Benzerlik tek başına yetmez: aday ayrıca same_item() denetiminden geçmelidir (adı benzeyen başka eşya yutulmasın)."""
 
     def __init__(self, vocab):
         self.unk = Clusters()
@@ -349,70 +453,37 @@ class ItemBook(object):
 
     def set_vocab(self, vocab):
         self.vds = []
-        self.vwords = {}
-        self.vqual = {}                 # 4.8: ad -> parantezli tür ('magic')
         for v in vocab:
             m, c = (v, v) if isinstance(v, str) else v
             d = _ds(m)
             if d:
-                self.vds.append((d, c))
-                self.vwords[d] = _words(m)
-                self.vqual[d] = self._qual(m)
-
-    @staticmethod
-    def _qual(name):
-        """4.8: adın sonundaki parantezli tür: 'Blessed Enchant Scroll(HP)' -> 'hp' (OCR ')'yi düşürebilir)."""
-        m = re.search(r"\(\s*([A-Za-z0-9 +]{1,12}?)\s*\)?\s*$", name or "")
-        return re.sub(r"[^a-z0-9]", "", m.group(1).lower()) if m else None
-
-    def _words_ok(self, raw_words, vd, qa=None):
-        """4.7.3: çok kelimeli adlarda kelime kelime de bak: OCR bir kelimenin birkaç harfini bozar ('Scrol',
-        'B1essed') ama onu bambaşka bir kelimeye çevirmez. 'Blessed Reduce Scroll' %82 benzerlikle 'Blessed
-        Upgrade Scroll' sayılıyordu (ve değerli drop uyarısı veriyordu)."""
-        vw = self.vwords.get(vd) or []
-        # 4.8: parantezli tür farkı belirleyicidir: 'Blessed Enchant Scroll(HP)' %85 benzerlikle '...(MAGIC)' sayılıp
-        # değerli drop uyarısı veriyordu. İkisinde de tür varsa ve birbirine benzemiyorsa aynı eşya değildir.
-        qb = self.vqual.get(vd)
-        if qa and qb and qa != qb and _ratio(qa, qb) < 0.6:
-            return False
-        if len(raw_words) != len(vw):
-            # 4.8: kelime sayısı farklı: OCR bir kelimeyi ikiye bölebilir ('Pot ion of Soul') ama koca bir kelime
-            # eklemez / düşürmez ('Upgrade Scroll' -> 'Blessed Upgrade Scroll', 'Rapt Bow' -> 'Raptor' değil)
-            ra, vj = "".join(raw_words), "".join(vw)
-            if abs(len(ra) - len(vj)) >= 4:
-                return False
-            for a in raw_words:
-                if len(a) >= 3 and a not in vj and max(
-                        _ratio(a, vj[i:i + len(a)]) for i in range(max(1, len(vj) - len(a) + 1))) < 0.65:
-                    return False
-            return True
-        if len(raw_words) < 2:
-            return True
-        for a, b in zip(raw_words, vw):
-            # 4.8: eşik 0.5 -> 0.65 ve 3 harfli kelimeler de: listede olmayan 'Priest Impact' %82 benzerlikle
-            # 'Priest Mace' sayılıyordu (impact / mace %60), değerli drop uyarısı da verilmiyordu; 'Great Axe' ->
-            # 'Great Mace' gibi. OCR bir kelimenin bir iki harfini bozar, bambaşka kelimeye çevirmez.
-            if min(len(a), len(b)) >= 3 and _ratio(a, b) < 0.65:
-                return False
-        return True
+                self.vds.append((d, c, m))
 
     def match_vocab(self, raw):
         d = _ds(raw)
         if len(d) < 3 or not self.vds:
             return None
-        best = {}
-        rw = _words(raw)
-        qa = self._qual(raw)
-        for vd, c in self.vds:
+        best, cands = {}, []
+        for vd, c, m in self.vds:
             r = _ratio(d, vd)
-            if r >= 0.72 and not self._words_ok(rw, vd, qa):
-                r = 0.0
             if r > best.get(c, 0):
                 best[c] = r
-        sc = sorted(best.items(), key=lambda x: -x[1])
-        c1, b1 = sc[0]
-        b2 = sc[1][1] if len(sc) > 1 else 0.0
-        if b1 >= 0.82 or (b1 >= 0.72 and b1 - b2 >= 0.15):
+            if r >= 0.72:
+                cands.append((r, c, m))
+        cands.sort(key=lambda x: -x[0])                  # (sıralama kararlı: eşit benzerlikte listedeki sıra korunur)
+        ok = []                                          # kelime denetiminden geçen eşyalar, benzerlik sırasıyla
+        for r, c, m in cands:
+            if c not in [x[1] for x in ok] and same_item(raw, m):
+                ok.append((r, c))
+        if not ok:
+            return None
+        b1, c1 = ok[0]
+        if b1 >= 0.82:
+            return c1
+        # %72-82: zayıf benzerlik. Ya öteki eşyalardan açık farkla öndedir, ya da kelime denetiminden geçen TEK
+        # eşyadır (kısa adda tek harf hatası benzerliği %80'e düşürür: 'Shard' / 'Sbard').
+        b2 = max([r for c, r in best.items() if c != c1] or [0.0])
+        if b1 - b2 >= 0.15 or len(ok) == 1:
             return c1
         return None
 
@@ -425,9 +496,12 @@ class ItemBook(object):
             return ("v", c)
         if " " not in raw:
             raw = re.sub(r"(?<=[a-z])(?=[A-Z])", " ", raw)
-        su = self.unk.scores(raw)
-        if su and su[0][0] >= 0.85:
-            return ("u", self.unk.add(raw, su[0][1]))
+        for r, k in self.unk.scores(raw):                # tanınmayan adlar da kelime denetimiyle kümelenir:
+            if r < 0.85:                                 # '…Scroll(STR)' ile '…Scroll(DEX)' ayrı satırlarda kalır
+                break
+            sp = [v for v, _ in self.unk.spell[k].most_common(4)] + ([self.unk.fixed[k]] if k in self.unk.fixed else [])
+            if any(same_item(raw, v) for v in sp):
+                return ("u", self.unk.add(raw, k))
         return ("u", self.unk.add(raw))
 
     def display(self, key):
