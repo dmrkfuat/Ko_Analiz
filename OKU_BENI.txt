@@ -195,6 +195,11 @@ KO TAKIP v4.8.0 - kullanim
   bu uc ayar ondan yuklenir (Olaylar: 'Hesap seti yuklendi: ...'). Ana hesaplarla Press hesaplari arasinda gidip
   gelince gruplar birikmez. Ilk geciste set yoksa yan hesap adlari eskisi gibi ayara eklenir, sonraki geciste o
   set saklanir. Ayarlar > Karakter ve parti > 'Hesap setleri' kayitli setleri gosterir.
+- DUZELTME - PRESSDREASEN'IN DROPU PRESSDREAS'A YAZILIYORDU: 'Parti uyeleri'nde ikisi birden varken (tam karakter
+  listesi) drop satirindaki 'PressDreasen' PressDreas'a baglaniyordu (adlar %91 benzer). Ilk 4+ harfi ayni olup biri
+  otekinin sonuna 2+ harf eklenmis hali olan duzgun ad artik BASKA KISIDIR (PressDreasen / PressDreas, Dreasen /
+  Dreas); OCR'in tek harf yuttugu okuma ('PressDreasn') yine dogru kisiye baglanir. Engin'in programiyla yapilan
+  karsilastirma olcumunde bulundu.
 - DEPO GITHUB'A TASINDI: kod artik https://github.com/dmrkfuat/Ko_Analiz (ozel depo). Yeni surum denetimi ve
   indirme, acilistaki ortak esya listesi ve fiyat PR'i oradan; depo ozel oldugu icin Ayarlar > Sistem > 'GitHub token'
   gerekir (github.com > Settings > Developer settings > Fine-grained tokens > Generate new token: yalniz

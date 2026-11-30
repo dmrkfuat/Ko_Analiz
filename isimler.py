@@ -33,6 +33,17 @@ def longer_name(read, known):
     return len(read) - len(known) >= 3 and known in read
 
 
+def distinct_names(a, b):
+    """4.8: iki düzgün ad kesinlikle başka karakter mi: biri ötekini içerip 3+ harf uzun (yan hesap: PressDreasen /
+    Dreasen) ya da ilk 4+ harfi ortak olup biri ötekinin sonuna 2+ harf eklenmiş hali (PressDreasen / PressDreas,
+    Dreasen / Dreas). 30.11 ölçümünde 'Parti üyeleri'nde ikisi birden varken PressDreasen'in dropu PressDreas'a
+    yazılıyordu. OCR adın sonuna iki harf eklemez / yutmaz; tek harf farkı (PressDreasn) yine aynı kişidir."""
+    if longer_name(a, b) or longer_name(b, a):
+        return True
+    s, l = (a, b) if len(a) <= len(b) else (b, a)
+    return len(s) >= 4 and l.startswith(s) and len(l) - len(s) >= 2
+
+
 def same_player(a, b):
     """İki okunan oyuncu adı aynı kişi mi? (OCR: 54adali54 ~ S4adalis4, Degisikherif ~ Degisikhenf)"""
     ka, kb = _nk(a), _nk(b)
@@ -40,7 +51,7 @@ def same_player(a, b):
         return False
     if ka == kb:
         return True
-    if longer_name(ka, kb) or longer_name(kb, ka):
+    if distinct_names(ka, kb):
         return False
     # 4.8: ortak başlangıç / son atılınca kalan farklı parçalar uzun ve birbirine benzemiyorsa başka karakter
     # ('PressNaughtyHunter' / 'PressNaughtyThief': 'hunter' / 'thief'; ortak 'Press' eki benzerliği %80'e çıkarıyordu).
@@ -96,7 +107,7 @@ class Clusters(object):
             if k in self.fixed:
                 cands.append(self.fixed[k])
             # 4.8: okunan ad bu kişinin adını içerip çok daha uzunsa (yan hesap) bu kişi değildir
-            best = max(0.0 if longer_name(d, self.keyfn(v)) else _ratio(d, self.keyfn(v)) for v in cands)
+            best = max(0.0 if distinct_names(d, self.keyfn(v)) else _ratio(d, self.keyfn(v)) for v in cands)
             out.append((best, k))
         out.sort(key=lambda x: -x[0])
         return out
@@ -129,6 +140,7 @@ def match_manual(raw, manual, min_ratio=0.6, margin=0.1):
     # başka bir üye): yalnız listedeki yan hesap adlarına (kendisi de bir adı içeren) bağlanabilir, yoksa hiçbirine.
     if any(longer_name(nm, _ds(m)) for m in manual):
         sc = [x for x in sc if any(longer_name(_ds(x[1]), _ds(m)) for m in manual)]
+    sc = [x for x in sc if not distinct_names(nm, _ds(x[1]))]       # PressDreasen ≠ PressDreas
     if not sc:
         return None
     b1 = sc[0][0]
