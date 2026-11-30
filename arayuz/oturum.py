@@ -272,8 +272,8 @@ class OturumBolumu(object):
             return
         head, why = self._resume_brief(d)
         if time.time() - float(st.get("saved") or 0) > self.RESUME_MAX_AGE:
-            self._finish_saved(st)
-            self.add_event("Yarım kalan takip son kaydından raporlandı: %s" % head, "info")
+            if self._finish_saved(st):
+                self.add_event("Yarım kalan takip son kaydından raporlandı: %s" % head, "info")
             return
         self._resume_card_show(d)
         msg = "Yarım kalan takip bulundu: %s. %s." % (head, why)
@@ -302,7 +302,7 @@ class OturumBolumu(object):
         d = self._load_resume()
         self._resume_card_show(None)
         if d:
-            self._finish_saved(d["tracker"])
+            self._finish_saved(d["tracker"], show=True)      # rapor penceresi de açılır (düğmeye basan görmek ister)
 
     RESUME_ASK_SEC = 1800       # devam kaydı bundan eskiyse (ör. güncellemeden sonra oyun açılmadı) sorulur
 
@@ -398,17 +398,23 @@ class OturumBolumu(object):
         if self.tg.ready():
             self.tg.notify("♻️ " + msg, "info", kind="devam")
 
-    def _finish_saved(self, st):
-        """Sürdürülmeyen devam kaydını bitmiş takip olarak rapora / geçmişe yazar."""
+    def _finish_saved(self, st, show=False):
+        """Sürdürülmeyen devam kaydını bitmiş takip olarak rapora / geçmişe yazar. True = yazıldı (kayıt silindi).
+        Yazılamazsa kayıt silinmez, devam.json.bozuk olarak kenara alınır (takip kaybolmasın; eskiden siliniyordu)."""
         try:
             tr = tracker.Tracker(self.cfg, lambda *a, **k: None, self.itemdb.copy())
             tr.import_state(st, now=float(st.get("saved") or time.time()))
             tr.finish()
             tr.ended = float(st.get("saved") or tr.ended)
-            self._end_session(tr, show=False)
+            self._end_session(tr, show=show)
+            return True
         except Exception:
             log_error("devam kaydını bitirme", traceback.format_exc())
-        self._drop_resume()
+            self._resume_quarantine()
+            self._resume_card_show(None)
+            self.add_event("Yarım kalan takip raporlanamadı (ayrıntı: hata_kaydi.txt); kayıt silinmedi, "
+                           "devam.json.bozuk adıyla saklandı", "warn")
+            return False
 
     def _end_session(self, tr, show=True, ask=False):
         """Takibin sonu. Rapor ve geçmiş yazılınca devam kaydı silinir (sonraki Başlat yeni takip açar). Yazılırken
