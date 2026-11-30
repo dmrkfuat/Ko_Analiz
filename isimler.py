@@ -360,10 +360,24 @@ class ItemBook(object):
         qb = self.vqual.get(vd)
         if qa and qb and qa != qb and _ratio(qa, qb) < 0.6:
             return False
-        if len(raw_words) < 2 or len(raw_words) != len(vw):
+        if len(raw_words) != len(vw):
+            # 4.8: kelime sayısı farklı: OCR bir kelimeyi ikiye bölebilir ('Pot ion of Soul') ama koca bir kelime
+            # eklemez / düşürmez ('Upgrade Scroll' -> 'Blessed Upgrade Scroll', 'Rapt Bow' -> 'Raptor' değil)
+            ra, vj = "".join(raw_words), "".join(vw)
+            if abs(len(ra) - len(vj)) >= 4:
+                return False
+            for a in raw_words:
+                if len(a) >= 3 and a not in vj and max(
+                        _ratio(a, vj[i:i + len(a)]) for i in range(max(1, len(vj) - len(a) + 1))) < 0.65:
+                    return False
+            return True
+        if len(raw_words) < 2:
             return True
         for a, b in zip(raw_words, vw):
-            if min(len(a), len(b)) >= 4 and _ratio(a, b) < 0.5:
+            # 4.8: eşik 0.5 -> 0.65 ve 3 harfli kelimeler de: listede olmayan 'Priest Impact' %82 benzerlikle
+            # 'Priest Mace' sayılıyordu (impact / mace %60), değerli drop uyarısı da verilmiyordu; 'Great Axe' ->
+            # 'Great Mace' gibi. OCR bir kelimenin bir iki harfini bozar, bambaşka kelimeye çevirmez.
+            if min(len(a), len(b)) >= 3 and _ratio(a, b) < 0.65:
                 return False
         return True
 

@@ -157,6 +157,12 @@ KO TAKIP v4.8.0 - kullanim
   (Press + NaughtyThief) ayni ek yan hesaplara da uygulanir: bu takipteki eski adli kayitlar tablodaki yan hesaba
   katilir, 'Diger hesaplarim'a ve 'Ayni kisinin hesaplari' gruplarina yan hesap adlari eklenir
   (or. Dreas+Dreasen+PressDreas+PressDreasen); ortak loot kisi sayisi dogru kalir.
+- LISTEDE OLMAYAN ESYA BASKA ESYAYA YAZILMAZ: 30.11'de dusen 'Priest Impact' esya listesinde yoktu; okunan ad
+  %82 benzerlikle 'Priest Mace' sayildi (degersiz, fiyatsiz), degerli drop uyarisi verilmedi, ortak loot'a girmedi.
+  Artik kelimeler tek tek karsilastirilir: bir kelime bambaska ise (Impact / Mace, Axe / Mace) ya da koca bir kelime
+  eksik / fazlaysa (Upgrade Scroll / Blessed Upgrade Scroll) baska esya sayilmaz; ad kendi yazilisiyla 'taninmayan'
+  olarak kaydedilir ve Esyalar'da degerli / fiyatli yapilabilir. OCR'in bir iki harfi bozdugu okumalar yine dogru
+  esyaya baglanir. 'Priest Impact' listeye degerli olarak eklendi.
 - ANALIZ SEKMESI: 'Spotlara gore kazanc / saat' grafigi kalkti (Slot karsilastirmasiyla ayniydi); 'En cok kazandiran
   esyalar' tam genislikte. Yeni 'Gun / hafta' tablosu: gunluk ya da haftalik (pzt-paz) oturum, sure, mob, kazanc,
   pot, net, net / saat (yeniden eskiye). Donemde 'Bugun' de var. Hesaplar analiz.py'de (iki sekme ayni filtreyi
