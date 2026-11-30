@@ -95,7 +95,8 @@ class AyarlarSekmesi(object):
             "bu slotlarda sormadan ortak sayılır; virgülle ayır, * = hepsi · boş = yalnız soruya göre")
         row(s, "Aynı kişinin hesapları", lambda p: self._entry(p, strv("loot_people"), 26),
             "isteğe bağlı: bir oyuncunun partideki birden çok karakteri + ile, kişiler virgülle (ör. Ali+Ali2, "
-            "Veli+Veli2) · tek pay alırlar · sen ve Diğer hesaplarım her zaman tek kişi · diğerleri otomatik")
+            "Veli+Veli2) · tek pay alırlar · başına ad yazılabilir: Engin=SilentBoss+shh (pay ve hesaplaşmada "
+            "'Engin' görünür) · sen ve Diğer hesaplarım her zaman tek kişi · diğerleri otomatik")
         switch(s, "item_ask", "Yeni eşya sorusu",
                "listede olmayan eşya düşünce 'değerli mi?', fiyatı olmayan değerli drop gelince 'fiyat?' diye ana "
                "ekranda ve Telegram'da sorulur (4.8)")

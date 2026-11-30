@@ -120,12 +120,15 @@ def match_manual(raw, manual, min_ratio=0.6, margin=0.1):
     nm = _ds(_clean_name(raw or ""))
     if len(nm) < 2 or not manual:
         return None
-    # 4.8: tablodaki ad listedeki bir adı içerip çok daha uzunsa yan hesaptır ('PressDreasen' ne 'Dreasen' ne de
-    # başka bir üye): hiçbirine bağlanmaz. Gevşek eşleşme yalnız boyu yakın adlar arasında (OCR harf yutar / ekler).
-    if any(longer_name(nm, _ds(m)) for m in manual):
-        return None
+    for m in manual:                    # 4.8: listede birebir varsa o (yan hesabın kendisi de listede olabilir)
+        if _ds(m) == nm:
+            return m
     # 4.8: en az %60 benzerlik ve en çok 2 harf boy farkı (eskiden %50: 'PressBoss' -> 'SilentBoss' oluyordu)
     sc = sorted(((_ratio(nm, _ds(m)), m) for m in manual if abs(len(_ds(m)) - len(nm)) <= 2), reverse=True)
+    # 4.8: tablodaki ad listedeki bir adı içerip çok daha uzunsa yan hesaptır ('PressDreasen' ne 'Dreasen' ne de
+    # başka bir üye): yalnız listedeki yan hesap adlarına (kendisi de bir adı içeren) bağlanabilir, yoksa hiçbirine.
+    if any(longer_name(nm, _ds(m)) for m in manual):
+        sc = [x for x in sc if any(longer_name(_ds(x[1]), _ds(m)) for m in manual)]
     if not sc:
         return None
     b1 = sc[0][0]

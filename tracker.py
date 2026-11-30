@@ -13,6 +13,7 @@ import cv2
 
 import core
 import detectors
+import ortak_drop
 import uyum
 from itemdb import ItemDB
 from takip import (ortak as _ortak, satirlar as _satirlar, parti as _parti, slot as _slot, tur as _tur, pot as _pot,
@@ -512,10 +513,13 @@ class Tracker(SatirBolumu, PartiBolumu, SlotBolumu, TurBolumu, PotBolumu, DevamB
             board = {self.names.display(("p", k)) for k in self.party_keys}
             if not board:
                 return
+            # 4.8: iki ad da 'Parti üyeleri'nde açıkça varsa (Dreas ve PressDreas ayrı karakterler) eski adın kayıtları
+            # gerçekten onundur: katılmaz. Yalnız listede olmayan (eski sürümün yanlış bağladığı) kayıtlar katılır.
+            man = {x.casefold() for x in core.split_names(self.cfg.get("party_members", ""))}
             for k in list(self.names.party.spell):
                 d = self.names.display(("p", k))
                 t = self.alt_name(d)
-                if t and t in board and d not in board and ("p", k) != self.main_key:
+                if t and t in board and d not in board and ("p", k) != self.main_key                         and not (d.casefold() in man and t.casefold() in man):
                     self.merge_names(d, t)
             own = core.split_names(self.cfg.get("own_chars", ""))
             add = []
@@ -529,17 +533,16 @@ class Tracker(SatirBolumu, PartiBolumu, SlotBolumu, TurBolumu, PotBolumu, DevamB
                 self.cfg["own_chars"] = ", ".join(own + add)
                 self.cfg_dirty = True
             groups, extra_all = [], []
-            for g in core.split_names(self.cfg.get("loot_people", "")):
-                mem = [x.strip() for x in g.split("+") if x.strip()]
+            for name, mem in ortak_drop.parse_groups(self.cfg.get("loot_people", "")):   # 4.8: 'Ad=' korunur
                 extra = []
                 for m in mem:
                     t = self.alt_name(m)
                     if t in board and t not in mem and t not in extra:
                         extra.append(t)
                 extra_all += extra
-                groups.append("+".join(mem + extra))
+                groups.append((name, mem + extra))
             if extra_all:
-                self.cfg["loot_people"] = ", ".join(groups)
+                self.cfg["loot_people"] = ortak_drop.join_groups(groups)
                 self.cfg_dirty = True
             if add or extra_all:
                 self.log("bilgi", "Yan hesaplar ayara eklendi: %s" % ", ".join(add + extra_all), "info")

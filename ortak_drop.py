@@ -14,6 +14,7 @@ her anlık görüntüde çağırır. Hangi anda ortak kasıldığına takipçi k
 ayardaki slotlar). Ayarlar (Ayarlar > Karakter ve parti):
   loot_slots   'Dark Knight, Uruk Tron'  bu slotlarda sormadan ortak ('*' = hepsi)
   loot_people  'Ali+Ali2, Veli+Veli2'    aynı kişinin hesapları (isteğe bağlı; sen + diğer hesapların her zaman tek)
+               'Engin=SilentBoss+shh'      4.8: başına 'Ad=' yazılırsa pay ve hesaplaşmada kişi o adla görünür
   loot_scope   'degerli' (Değerli işaretliler; varsayılan) | 'hepsi' (fiyatı olan her eşya)
 """
 import collections
@@ -34,6 +35,26 @@ def _split(text):
 
 def _similar(a, b):
     return difflib.SequenceMatcher(None, a, b).ratio()
+
+
+def parse_groups(text):
+    """'Engin=SilentBoss+shh, Dreas+Dreasen' -> [('Engin', ['SilentBoss', 'shh']), (None, ['Dreas', 'Dreasen'])].
+    4.8: 'Ad=' kişinin adı (isteğe bağlı)."""
+    out = []
+    for g in _split(text):
+        name = None
+        if "=" in g:
+            name, g = g.split("=", 1)
+            name = name.strip() or None
+        chars = [c.strip() for c in g.split("+") if c.strip()]
+        if chars:
+            out.append((name, chars))
+    return out
+
+
+def join_groups(groups):
+    """parse_groups'un tersi."""
+    return ", ".join(("%s=" % n if n else "") + "+".join(c) for n, c in groups)
 
 
 # ------------------------------------------------------------------ kural (ayarlardan)
@@ -86,19 +107,20 @@ def kural_from_cfg(cfg):
     main = (cfg.get("main_name") or "").strip()
     own = _split(cfg.get("own_chars", ""))
     people, seen = [], set()
-    groups = [[c.strip() for c in g.split("+") if c.strip()] for g in _split(cfg.get("loot_people", ""))]
+    groups = parse_groups(cfg.get("loot_people", ""))
     me = [main] + own if main else list(own)
     if me:
-        mine = [c for c in me if c]
-        for g in groups:                         # listede senin hesaplarınla aynı grupta olanlar da sen
+        mine, my_name = [c for c in me if c], None
+        for name, g in groups:                   # listede senin hesaplarınla aynı grupta olanlar da sen
             if any(_key(c) in {_key(m) for m in mine} for c in g):
                 mine += [c for c in g if _key(c) not in {_key(m) for m in mine}]
-        people.append((main or mine[0], mine))
+                my_name = my_name or name
+        people.append((my_name or main or mine[0], mine))
         seen.update(_key(c) for c in mine)
-    for g in groups:
+    for name, g in groups:
         g = [c for c in g if _key(c) not in seen]
         if g:
-            people.append((g[0], g))
+            people.append((name or g[0], g))
             seen.update(_key(c) for c in g)
     raw = (cfg.get("loot_slots") or "").strip()
     slots = None if raw == "*" else {s.lower() for s in _split(raw)}

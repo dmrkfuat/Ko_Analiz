@@ -204,6 +204,12 @@ KO TAKIP v4.8.0 - kullanim
   bildirim, 0 yanlis alarm; dusen uye 13-21 dk'da bildirildi, 22-36 dk'da alarm verdi (dakikada ~3 drop). Yakindakiler
   listesi okunuyorsa (Ayarlar > yabanci oyuncu uyarisi) 'yakinda gorunuyor / gorunmuyor' da eklenir.
   Ayarlar > Uyarilar: 'Parti uyesi takildi uyarisi', 'Takilan uye suresi (dk)'.
+- KISI ADLARI: 'Ayni kisinin hesaplari'nda grubun basina ad yazilabilir: 'Engin=SilentArcher+SilentBoss+shh+PressNova+
+  PressBoss, Samet=Dreas+Dreasen+PressDreasen+PressDreas'. Ortak loot payi, hesaplasma ('Engin → Fuat (sen) 3M'),
+  ana ekran ve Telegram /ortak'ta kisi o adla gorunur; senin ve diger hesaplarinin bulundugu grubun adi senin adin.
+  Ana karakterler ile Press (mage) karakterleri ayni kisinin grubunda oldugu icin hangisiyle oynanirsa oynansin pay
+  dogru. 'Parti uyeleri'nde yan hesabin tam adi da varsa (Dreasen ve PressDreasen) tablodaki ad birebir ona baglanir;
+  iki ad da listedeyse karakter gecisinde eski karakterin kayitlari yenisine katilmaz (ayri karakterler).
 - ANALIZ SEKMESI: 'Spotlara gore kazanc / saat' grafigi kalkti (Slot karsilastirmasiyla ayniydi); 'En cok kazandiran
   esyalar' tam genislikte. Yeni 'Gun / hafta' tablosu: gunluk ya da haftalik (pzt-paz) oturum, sure, mob, kazanc,
   pot, net, net / saat (yeniden eskiye). Donemde 'Bugun' de var. Hesaplar analiz.py'de (iki sekme ayni filtreyi
