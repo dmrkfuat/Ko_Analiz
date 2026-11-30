@@ -268,8 +268,9 @@ KO TAKIP v4.8.0 - kullanim
 - BIRLESTIRME - WEB ARAYUZU (Engin'in programindan): basliktaki 'Web' dugmesi (tepsi menusunde 'Web arayuzu')
   ikinci bir pencere acar: ayni takibi bir web sayfasi olarak gosterir. Pencere Edge'in (yoksa Chrome'un) 'uygulama
   kipi'dir: adres cubugu yok, kendi ayri profil klasorunu kullanir (tarayici gecmisine / oturumlarina dokunmaz);
-  ikisi de yoksa varsayilan tarayicida sekme olarak acilir. Program '--web' ile baslatilirsa ya da Ayarlar > Sistem >
-  'Acilista web arayuzunu ac' aciksa kendiliginden acilir.
+  ikisi de yoksa (ya da pencere 25 saniye icinde acilmazsa) sayfa varsayilan tarayicida sekme olarak acilir. Sayfa
+  zaten aciksa dugme yeni pencere acmaz, acik olani one getirir. Program '--web' ile baslatilirsa ya da Ayarlar >
+  Sistem > 'Acilista web arayuzunu ac' aciksa kendiliginden acilir.
   Sayfalar: CANLI (sure, tahmini kazanc, TL karsiligi, saatlik hiz, kesilen mob, net kazanc / altin net; oturum
   hedefi cubugu; baglanti / karakter / parti / Genie / envanter / agirlik / can durumu; son droplar akisi; kisiler;
   saatlik kazanc grafigi; potlar; ortak loot ve esya sorulari; yarim kalan takip karti), DROP'LAR (kisi kisi tablo,

@@ -23,6 +23,7 @@ class WebBolumu(object):
 
     WEB_PUMP_MS = 60
     WEB_CANLI_SN = 7.0             # sayfa bu kadar saniye içinde durum sorduysa açık sayılır (gizliyken 5 sn'de bir sorar)
+    WEB_BEKLE_SN = 25.0            # uygulama penceresi bu sürede hiç durum sormazsa sayfa varsayılan tarayıcıda açılır
     WEB_YAVAS = {"baslat": 60.0, "durdur": 60.0, "devam": 60.0, "devam_bitir": 60.0}      # uzun sürebilen komutlar (sn)
 
     def _web_init(self):
@@ -58,10 +59,24 @@ class WebBolumu(object):
                 hw = None
             if hw and pencere.one_getir(hw):
                 return "acik"
+        t0 = time.time()
         how = pencere.ac(srv.adres(sayfa))
         if how is None:
             self.add_event("Web arayüzünün penceresi açılamadı: Edge / Chrome ya da varsayılan tarayıcı bulunamadı", "warn")
+        elif how == "uygulama":
+            self.after(int(self.WEB_BEKLE_SN * 1000), lambda: self._web_acildi_mi(srv, t0, sayfa))
         return how
+
+    def _web_acildi_mi(self, srv, t0, sayfa):
+        """Güvenlik ağı: Edge / Chrome penceresi açıldıysa sayfa bu arada durum sormuştur. Hiç sormadıysa pencere
+        açılamamıştır (tarayıcı başlamadı / engellendi): düğme 'hiçbir şey yapmıyor' görünmesin diye sayfa varsayılan
+        tarayıcıda açılır."""
+        if self.web is not srv or srv.son_istek >= t0:
+            return
+        if pencere.tarayicida_ac(srv.adres(sayfa)):
+            self.add_event("Web arayüzünün penceresi açılmadı: sayfa varsayılan tarayıcıda açıldı", "warn")
+        else:
+            self.add_event("Web arayüzünün penceresi açılamadı (Edge / Chrome başlamadı, varsayılan tarayıcı da açılamadı)", "warn")
 
     def web_durdur(self):
         srv, self.web = self.web, None

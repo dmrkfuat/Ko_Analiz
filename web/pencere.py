@@ -97,6 +97,14 @@ def one_getir(hwnd):
         return False
 
 
+def tarayicida_ac(url):
+    """Sayfayı varsayılan tarayıcıda (sekme olarak) açar. Açıldıysa True."""
+    try:
+        return bool(webbrowser.open(url))
+    except Exception:
+        return False
+
+
 def ac(url, boyut=BOYUT):
     """Sayfayı açar. Dönüş: 'uygulama' (Edge / Chrome uygulama kipi) | 'tarayici' (varsayılan tarayıcı) | None."""
     t = tarayici_bul()
@@ -108,7 +116,4 @@ def ac(url, boyut=BOYUT):
             return "uygulama"
         except Exception:
             pass
-    try:
-        return "tarayici" if webbrowser.open(url) else None
-    except Exception:
-        return None
+    return "tarayici" if tarayicida_ac(url) else None
