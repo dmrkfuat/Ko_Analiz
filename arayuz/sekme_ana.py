@@ -168,14 +168,17 @@ class AnaEkranSekmesi(object):
             mins = int((time.time() - (g["stopped"] or time.time())) // 60)
             self.chip_genie.set("KAPALI (%d dk)" % mins, BAD if g["alarmed"] else WARN)
         pn = s.get("party_names") or []
-        who = " · ".join([s["main"]] + pn) if pn else ""          # 4.8: partideki oyuncular
+        tk_ = s.get("takilan") or {}                               # 4.8: takılan üye
+        who = " · ".join([s["main"]] + ["%s ⚠" % n if n in tk_ else n for n in pn]) if pn else ""          # 4.8: partideki oyuncular
+        if tk_:
+            who += "  —  ⚠ takılmış olabilir: " + ", ".join("%s (%d dk drop yok)" % (n, m) for n, m in tk_.items())
         if s.get("solo") and s["party_now"] is not None:
             self.chip_party.set("Solo", MUTED, sub="")
         elif s["party_now"] is None:
             self.chip_party.set("okunuyor…", FG, sub=who)
         else:
             ref = "/%d" % s["ref"] if s["ref"] else ""
-            self.chip_party.set("%d%s üye" % (s["party_now"], ref), WARN if st["party_low"] else GOOD, sub=who)
+            self.chip_party.set("%d%s üye" % (s["party_now"], ref), WARN if st["party_low"] or tk_ else GOOD, sub=who)
         net = s.get("gold_net")
         self.chip_coin.set(core.fmt_coin(s["coins"]) + (" · %s%s" % ("+" if net >= 0 else "−", core.fmt_coin(abs(net)))
                                                         if net is not None else ""), GOLD,

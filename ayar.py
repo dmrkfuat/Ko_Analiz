@@ -132,6 +132,7 @@ DEFAULT_CONFIG = {
     "price_pr_token": "",          # git.uxidee.com'dan 'repository' yetkili token (bu dosya git'e gönderilmez)
     # 4.2: takılma uyarısı (X dk coin/drop gelmezse)
     "stall_enabled": True, "stall_min": 10,
+    "stuck_enabled": True, "stuck_min": 10,      # 4.8: parti üyesi takıldı (bir süredir drop almıyor)
     # 4.2: Telegram ekleri
     "tg_summary_min": 60,          # her X dakikada özet (0 = kapalı)
     "tg_quiet_start": "", "tg_quiet_end": "",   # sessiz saatler (SS:DD); bu arada sadece kritik uyarılar sesli
@@ -398,6 +399,7 @@ def load_config(path):
         cfg["market_mode"] = "medyan"
     cfg["market_hours"] = max(1, min(48, cfg["market_hours"]))
     cfg["stall_min"] = max(2, min(120, cfg["stall_min"]))
+    cfg["stuck_min"] = max(3, min(120, cfg["stuck_min"]))
     cfg["tg_summary_min"] = max(0, min(720, cfg["tg_summary_min"]))
     cfg["tg_repeat_min"] = max(0, min(120, cfg["tg_repeat_min"]))
     cfg["stranger_learn_sec"] = max(0, min(600, cfg["stranger_learn_sec"]))

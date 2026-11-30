@@ -120,7 +120,8 @@ class Tracker(SatirBolumu, PartiBolumu, SlotBolumu, TurBolumu, PotBolumu, DevamB
             self.state = {"dc": False, "dead": False, "party_low": False, "game": False,
                           "genie": False, "inv": False, "hp": False,
                           "stall": False, "self_hp": False, "self_mp": False, "weight": False, "pot": False,
-                          "stranger": False, "ks": False}
+                          "stranger": False, "ks": False, "stuck": False}
+            self._stuck, self._stuck_t = {}, 0.0         # 4.8: takılan parti üyeleri {ad: bilgi}, son bakış
             self._pos = {"dc": 0, "dead": 0}
             self._neg = {"dc": 0, "dead": 0}
             self.genie = collections.OrderedDict()   # görünen ad -> {"stopped", "running", "alarmed"}
@@ -390,6 +391,7 @@ class Tracker(SatirBolumu, PartiBolumu, SlotBolumu, TurBolumu, PotBolumu, DevamB
             if self.on("stranger_enabled") and self.cfg.get("stranger_mode", "ks") == "ks" and now - self._ks_t >= 5:
                 self._ks_t = now
                 self._check_ks(now)
+            self._check_stuck(now)                      # 4.8: parti üyesi takıldı (DC / AFK)
             # 4.2: takılma — X dakikadır hiç coin/drop gelmedi (karakter takıldı, mob bitti, Genie durdu...)
             smin = int(self.cfg.get("stall_min", 10) or 10)
             if (self.on("stall_enabled") and not self.paused and not self.state["stall"]

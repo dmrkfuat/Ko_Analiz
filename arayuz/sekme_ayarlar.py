@@ -201,6 +201,11 @@ class AyarlarSekmesi(object):
                                                                  [("all", "Partide herkes", "#2f6fed"), ("me", "Sadece ben", "#2f6fed")]))
         switch(s, "stall_enabled", "Kazanç durunca uyar (takılma)", "belirtilen süre hiç coin / drop gelmezse")
         row(s, "Takılma süresi (dk)", lambda p: self._spin(p, strv("stall_min"), 2, 120), "karakter takıldı, mob bitti, Genie durdu…")
+        switch(s, "stuck_enabled", "Parti üyesi takıldı uyarısı",
+               "partideki bir hesap bir süredir hiç drop almıyorsa (oyundan düşmüş / takılmış / AFK) uyarır; payı olmayan "
+               "üye sayılmaz (4.8)")
+        row(s, "Takılan üye süresi (dk)", lambda p: self._spin(p, strv("stuck_min"), 3, 120),
+            "bu kadar dakika drop almayan ve bu arada payına düşecek kadar drop kaçıran üye uyarılır")
         switch(s, "dry_enabled", "Değerli drop uzun süredir gelmeyince",
                "geçmişe göre bu mobda değerli drop normalde ne sıklıkla düşüyorsa, o sürenin X katı geçince bildirir "
                "(en az 30 dk; o mobda en az 5 değerli drop kaydı gerekir)")
@@ -337,7 +342,7 @@ class AyarlarSekmesi(object):
         try:
             for k in ("ref_party", "genie_minutes", "stop_after_h", "report_min_min", "fps",
                       "inv_free", "inv_cols", "inv_rows", "self_mp_pct", "weight_pct",
-                      "stall_min", "tg_summary_min", "tg_repeat_min", "stranger_learn_sec",
+                      "stall_min", "stuck_min", "tg_summary_min", "tg_repeat_min", "stranger_learn_sec",
                       "stranger_repeat_min", "stranger_gap_min", "ks_drop_pct", "ks_window_min", "slot_radius",
                       "dry_value", "dry_mult", "tur_min_slots"):
                 c[k] = int(str(sv[k].get()).strip().replace(".", "").replace(" ", "") or 0)

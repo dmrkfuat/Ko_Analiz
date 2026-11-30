@@ -195,6 +195,15 @@ KO TAKIP v4.8.0 - kullanim
   bu uc ayar ondan yuklenir (Olaylar: 'Hesap seti yuklendi: ...'). Ana hesaplarla Press hesaplari arasinda gidip
   gelince gruplar birikmez. Ilk geciste set yoksa yan hesap adlari eskisi gibi ayara eklenir, sonraki geciste o
   set saklanir. Ayarlar > Karakter ve parti > 'Hesap setleri' kayitli setleri gosterir.
+- PARTI UYESI TAKILDI UYARISI: partideki bir hesap bir suredir hic drop almiyorsa (oyundan dusmus, takilmis, AFK)
+  uyarilir. Uyenin bu takipteki payina gore bu arada en az ~12 drop almasi beklenirdiyse ve en az 'Takilan uye
+  suresi' (varsayilan 10 dk) gectiyse once bildirim (Olaylar, Telegram, ana ekranda Parti kartinda ⚠); ~20 drop
+  kacirinca alarm (ses, ekran goruntulu Telegram); suruyorsa 30 dk'da bir hatirlatma; yeniden drop alinca kalkar.
+  Telegram /durum'da da yazar. Payi olmayan uye (loot kurali disliyor, yeni katildi), kimsenin drop almadigi sure
+  (town, satis) ve duraklatma uyari vermez. Drop dagilimi tamamen rastgele sayilsa bile benzetimde 100 saatte 2 yanlis
+  bildirim, 0 yanlis alarm; dusen uye 13-21 dk'da bildirildi, 22-36 dk'da alarm verdi (dakikada ~3 drop). Yakindakiler
+  listesi okunuyorsa (Ayarlar > yabanci oyuncu uyarisi) 'yakinda gorunuyor / gorunmuyor' da eklenir.
+  Ayarlar > Uyarilar: 'Parti uyesi takildi uyarisi', 'Takilan uye suresi (dk)'.
 - ANALIZ SEKMESI: 'Spotlara gore kazanc / saat' grafigi kalkti (Slot karsilastirmasiyla ayniydi); 'En cok kazandiran
   esyalar' tam genislikte. Yeni 'Gun / hafta' tablosu: gunluk ya da haftalik (pzt-paz) oturum, sure, mob, kazanc,
   pot, net, net / saat (yeniden eskiye). Donemde 'Bugun' de var. Hesaplar analiz.py'de (iki sekme ayni filtreyi

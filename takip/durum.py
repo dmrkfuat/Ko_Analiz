@@ -17,7 +17,8 @@ class DurumBolumu(object):
              ("genie", "genie_enabled", "Genie kapalı"), ("inv", "inv_enabled", "Envanter dolu"),
              ("stall", "stall_enabled", "Kazanç yok (takılma)"),
              ("self_mp", "self_enabled", "Mana az"), ("weight", "weight_enabled", "Ağırlık dolu"),
-             ("ks", "stranger_enabled", "KS olabilir (kazanç düştü)")]
+             ("ks", "stranger_enabled", "KS olabilir (kazanç düştü)"),
+             ("stuck", "stuck_enabled", "Parti üyesi takıldı")]
         with self.lock:
             out = [txt for k, opt, txt in m if self.state.get(k) and self.on(opt)]
             if self.state.get("stranger") and self.on("stranger_enabled") and self.cfg.get("stranger_mode") == "all":
@@ -108,6 +109,7 @@ class DurumBolumu(object):
                 "item_market": dict(self.market_item_prices or {}),
                 "esya_soru": [dict(q) for q in self.item_questions],        # 4.8: ana ekrandaki eşya sorusu
                 "satis": dict(self.sale_prices),                            # 4.8: gerçek satış fiyatları
+                "takilan": {m: int((time.time() - v["since"]) // 60) for m, v in self._stuck.items()},   # 4.8
                 "valuable_live": self._valuable_live(),               # 4.8: değerli eşyalar · canlı
                 # 4.7: tur
                 "tur_start": self.tur_start, "tur_n": len(self.turs) + 1, "turs": [dict(t) for t in self.turs],

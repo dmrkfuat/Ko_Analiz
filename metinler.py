@@ -120,6 +120,8 @@ def status_text(cfg, s):
         L.append("Parti: solo")
     elif s["party_now"] is not None:
         L.append("Parti: %d%s kişi%s" % (s["party_now"], "/%d" % s["ref"] if s["ref"] else "", " ⚠" if st["party_low"] else ""))
+        if s.get("takilan"):                                                        # 4.8
+            L.append("⚠ Takılmış olabilir: " + ", ".join("%s (%d dk drop yok)" % (n, m) for n, m in s["takilan"].items()))
     inv = s.get("inv") or {}
     if inv.get("visible"):
         L.append("Envanter: %d / %d dolu%s" % (inv["used"], inv["total"], " ⚠" if st.get("inv") else ""))

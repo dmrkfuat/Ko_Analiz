@@ -1,7 +1,7 @@
 # -*- coding: utf-8 -*-
 """Parti: parti tablosu (Party War Board) okumaları, üye sayısı uyarısı, parti değişimi bildirimi, parti can
 barları, üye başına coin payı ve aynı oyuncunun farklı okunan adlarını birleştirme."""
-import collections, time
+import bisect, collections, time
 
 import core
 
@@ -132,6 +132,101 @@ class PartiBolumu(object):
         if self.party_keys:
             return [self.names.display(("p", k)) for k in self.party_keys]
         return [n for n in (self.names.manual or []) if not core.same_player(n, main)]
+
+    # --------------------------------------------------- 4.8: parti üyesi takıldı
+    STUCK_CHECK = 30           # sn'de bir bakılır
+    # bu arada beklenen drop sayısı en az bu kadarken hiç almadıysa: drop dağılımı rastgele sayılsa bile şans eseri
+    # böyle bir boşluk ~0,75^37 ≈ %0,002 (4 kişilik partide üye başına ~10 saatte bir yanlış uyarıdan çok daha az)
+    STUCK_LAMBDA = 12.0        # bildirim (Olaylar + Telegram, alarm sesi yok)
+    STUCK_LAMBDA_ALARM = 20.0  # alarm (ses + ekran görüntülü Telegram): şans eseri olma olasılığı ~0,75^60
+    STUCK_SD = 1.5             # pay tahmininin alt sınırı (standart sapma katı)
+    STUCK_MIN_OWN = 8          # üye bu takipte en az bu kadar drop almış olmalı (loot kuralı onu dışlamıyor)
+    STUCK_MIN_ALL = 30         # payı bu kadar droptan ölçülür (takibin ilk dakikalarındaki az veriyle yanlış uyarı olmasın)
+
+    def _member_since(self, name):
+        """Üyenin partide kesintisiz bulunduğu sürenin başı (parti çizelgesinden; yoksa takibin başı)."""
+        since = None
+        for t, names in reversed(self.party_timeline):
+            if name not in names:
+                break
+            since = t
+        return since or self.started or 0
+
+    def _check_stuck(self, now):
+        """30.11: yan hesaplardan biri oyundan düşüp / takılıp partide asılı kalınca fark edilmiyordu. Partideki bir
+        üye bir süredir (Ayarlar: 'Takılan üye süresi', varsayılan 10 dk) hiç drop almıyorsa ve bu arada partiye
+        düşen droplara göre (onun bu takipteki payıyla) en az ~12 drop almış olması beklenirdiyse bildirilir (Olaylar,
+        Telegram); ~20 drop kaçırınca alarm (ses, ekran görüntüsü). Drop dağılımı tamamen rastgele sayılsa bile şans
+        eseri bildirim 100 saatte ~1-2, alarm hiç (benzetimle denendi). Payı olmayan
+        (loot kuralı dışlayan / yeni katılan) üye sayılmaz. Yakındakiler okunuyorsa 'yakında görünüyor / görünmüyor'
+        da yazılır. Yeniden drop alınca uyarı kalkar. Kilit altında çağrılır."""
+        if now - self._stuck_t < self.STUCK_CHECK:
+            return
+        self._stuck_t = now
+        on = self.on("stuck_enabled", True) and not self.paused and self.party_known()
+        members = self._party_names(self.main_display()) if on else []
+        mins = max(3, int(self.cfg.get("stuck_min", 10) or 10))
+        log = list(self.drop_log)
+        cnt = collections.Counter(w for _t, w, _l in log)
+        last = {}
+        for t, w, _l in log:
+            last[w] = max(t, last.get(w, 0))
+        times = [t for t, _w, _l in log]
+        found = {}
+        for m in members:
+            n_m = cnt.get(m, 0)
+            if n_m < self.STUCK_MIN_OWN:
+                continue
+            since = max(last.get(m, 0), self._member_since(m))
+            if now - since < mins * 60:
+                continue
+            others = 0
+            for t, w, _l in reversed(log):
+                if t <= since:
+                    break
+                if w != m:
+                    others += 1
+            # payı: boşluktan önceki droplardan (boşluk uzadıkça payı küçülmüş görünmesin)
+            n_before = bisect.bisect_right(times, since)
+            if n_before < self.STUCK_MIN_ALL:
+                continue
+            share = min(1.0, n_m / float(n_before))
+            # payın alt sınırı: az veriyle şans eseri büyük ölçülen pay yanlış uyarı vermesin
+            share = max(0.0, share - self.STUCK_SD * (share * (1.0 - share) / n_before) ** 0.5)
+            lam = others * share / max(1e-6, 1.0 - share)
+            if lam >= self.STUCK_LAMBDA:
+                found[m] = (since, others, lam)
+        for m, (since, others, lam) in found.items():
+            info = self._stuck.get(m)
+            gap = int((now - since) // 60)
+            loud = lam >= self.STUCK_LAMBDA_ALARM
+            if info is None or (loud and not info["alarm"]):
+                # önce bildirim; boşluk büyüdükçe (şans eseri olamayacak kadar) alarm
+                self._stuck[m] = {"since": since, "t": now, "alarm": loud}
+                if loud:
+                    self._alarm("takilan", "🚨 %s %d dk'dır drop almıyor (bu arada partiye %d drop düştü) — büyük olasılıkla "
+                                           "oyundan düşmüş / takılmış%s" % (m, gap, others, self._near_note(m, now)), True)
+                else:
+                    self.log("takilan", "⚠ %s %d dk'dır drop almıyor (bu arada partiye %d drop düştü) — oyundan düşmüş, "
+                                        "takılmış ya da AFK olabilir%s" % (m, gap, others, self._near_note(m, now)), "notice")
+            else:
+                info["since"] = since
+                if now - info["t"] >= 30 * 60:
+                    info["t"] = now
+                    self.log("takilan", "%s hâlâ drop almıyor (%d dk)%s" % (m, gap, self._near_note(m, now)), "notice")
+        for m in [x for x in self._stuck if x not in found]:
+            del self._stuck[m]
+            if m in members and cnt.get(m, 0) and last.get(m, 0) > now - self.STUCK_CHECK * 2 - 5:
+                self.log("takilan", "%s yeniden drop alıyor" % m, "info")
+        self.state["stuck"] = bool(self._stuck)
+
+    def _near_note(self, m, now):
+        """Yakındakiler listesi okunuyorsa (Ayarlar: yabancı oyuncu uyarısı) üye yakında mı."""
+        if not self.nearby_t or now - self.nearby_t > 60:
+            return ""
+        if any(core.same_player(m, n) for n in self.nearby):
+            return " · yakında görünüyor (AFK ya da loot almıyor olabilir)"
+        return " · yakında görünmüyor (oyundan düşmüş ya da uzaklaşmış olabilir)"
 
     # --------------------------------------------------- parti can barları
     def process_party_hp(self, frame):
