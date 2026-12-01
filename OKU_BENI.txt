@@ -359,6 +359,10 @@ KO TAKIP v4.8.0 - kullanim
   fiyati yeni ada tasinir (eskiden eski adla kalip degeri 0 gorunuyordu).
 - DUZELTME - 'BU KISI ASLINDA...' SONRASI ORTAK LOOT PAYI ESKI KALIYORDU: Drop'lar'da bir kisi baska bir kisiye
   birlestirilince ortak loot payi, yeni bir drop gelene dek eski adla hesaplanmis kaliyordu; artik hemen yenilenir.
+- DEPO HERKESE ACIK (1.12): yeni surum denetimi / indirme ve ortak esya listesi artik GitHub token istemez (ilk
+  acilista ortak liste kendiliginden gelir). Token yalniz fiyat degisikliklerini PR olarak gondermek icin gerekir
+  (depoda yazma izni olanlar). Pazar servisi anahtari hazir pakette .env dosyasinda gelir. Ortak esya listesine 11
+  esya ve 8 fiyat eklendi (175 esya).
 - DUZELTME - GECMISTE AYNI NUMARALI IKI KAYIT: ayni saniyede baslamis iki oturum kaydi olusursa Gecmis sekmesi
   cizilirken hata veriyordu; ayni numarali kayit artik ikinci kez eklenmez, yenisi eskisinin yerine gecer.
 - DUZELTME - ENVANTER IZGARASI BIR SIRA KAYABILIYORDU: envanter neredeyse doluyken izgaranin yeri bir sira /
@@ -377,6 +381,7 @@ KO TAKIP v4.8.0 - kullanim
   dmrkfuat/Ko_Analiz, Repository permissions: 'Contents' ve 'Pull requests' Read and write). Token yoksa bu uc is
   sessizce yapilmaz (takip etkilenmez). Eski git.uxidee.com token'i GitHub'a gonderilmez. Guncelleme yine yalniz bu
   depodan ve surum notundaki SHA256 tutarsa kurulur; token indirmede GitHub'in dosya sunucusuna gonderilmez.
+  (1.12: depo herkese acildi; token artik yalniz fiyat PR'i icin gerekir, bkz. 'DEPO HERKESE ACIK'.)
 - PARTI UYESI TAKILDI UYARISI: partideki bir hesap bir suredir hic drop almiyorsa (oyundan dusmus, takilmis, AFK)
   uyarilir. Uyenin bu takipteki payina gore bu arada en az ~12 drop almasi beklenirdiyse ve en az 'Takilan uye
   suresi' (varsayilan 10 dk) gectiyse once bildirim (Olaylar, Telegram, ana ekranda Parti kartinda ⚠); ~20 drop
@@ -866,10 +871,11 @@ KURULUM
   klasorune ac (or. Masaustunde KO_Takip) ve KO_Takip.exe dosyasini calistir. Python / Tesseract gerekmez. Ayarlar,
   esya listesi, gecmis ve raporlar bu klasorde tutulur; yazma izni olmayan bir yere (Program Files) koyma.
   (Windows yeni exe dosyalarini ilk acilista sorabilir: "Ek bilgi > Yine de calistir".)
-- Pazar fiyatlari icin anahtar gerekir: .env.ornek dosyasinin adini .env yap ve icine PAZAR_API_KEY=... yaz (ya da
-  Ayarlar > Pazar > API anahtari). Anahtar yoksa program calisir, yalniz pazar fiyati gelmez.
-- Depo ozel oldugu icin guncelleme ve ortak esya listesi Ayarlar > Sistem > GitHub token ister. Token yoksa program
-  calisir; yeni surumu releases sayfasindan elle indirirsin.
+- Pazar fiyatlari: Ayarlar > Pazar > 'Pazar sunucusu'na oyun sunucunu yaz (bossa pazara bakilmaz). Servis anahtari
+  paketteki .env dosyasinda hazir gelir; yalniz exe indirdiysen paketteki .env dosyasini exe'nin yanina koy (ya da
+  anahtari Ayarlar > Pazar > API anahtari'na yaz). Anahtar yoksa program calisir, yalniz pazar fiyati gelmez.
+- Guncelleme ve ortak esya listesi token istemez (depo herkese acik). GitHub token yalniz fiyat degisikliklerini PR
+  olarak gondermek icindir (depoda yazma izni gerekir).
 - Kaynaktan (Python ile): Kur_ve_Baslat.bat dosyasina cift tikla (eksik paketleri kurar, uygulamayi acar).
 - Exe dosyasini kendin olusturmak icin: Exe_Olustur.bat dosyasina BIR KEZ cift tikla -> ayni klasorde KO_Takip.exe
   olusur.

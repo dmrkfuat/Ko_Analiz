@@ -184,9 +184,9 @@ REGION_NAMES = collections.OrderedDict([
     ("pos", "konum (bölge ve koordinat)")])
 
 
-# 4.8 (30.11.2026): depo GitHub'a taşındı — github.com/dmrkfuat/Ko_Analiz. Depo özel: sürüm denetimi, güncelleme indirme,
-# ortak eşya listesi ve fiyat PR'ı Ayarlar'daki GitHub token'ıyla (gh_token) yapılır; token yoksa depo herkese açıksa
-# tokensız denenir. (Eskiden git.uxidee.com.)
+# 4.8 (30.11.2026): depo GitHub'a taşındı — github.com/dmrkfuat/Ko_Analiz; 1.12.2026'da herkese açıldı. Sürüm denetimi,
+# güncelleme indirme ve ortak eşya listesi tokensız çalışır (Ayarlar'da GitHub token'ı varsa onunla istenir); token
+# yalnız fiyat PR'ı için gerekir (depoda yazma izni). (Eskiden git.uxidee.com.)
 GH_OWNER, GH_REPO = "dmrkfuat", "Ko_Analiz"
 GH_API = "https://api.github.com"
 _GH_REPO_API = "%s/repos/%s/%s" % (GH_API, GH_OWNER, GH_REPO)

@@ -308,9 +308,9 @@ class AyarlarSekmesi(object):
             e.configure(show="•")
             return e
         row(s, "GitHub token", token_entry,
-            "depo github.com/dmrkfuat/Ko_Analiz (özel): github.com → Settings → Developer settings → Fine-grained "
-            "tokens → yalnız bu depo, 'Contents' ve 'Pull requests' Read and write · yeni sürüm denetimi / indirme, "
-            "ortak eşya listesi ve fiyat PR'ı bununla · ko_takip.json'da saklanır, git'e gönderilmez")
+            "yalnız fiyat PR'ı için (depoda yazma izni olanlar): github.com → Settings → Developer settings → "
+            "Fine-grained tokens → yalnız bu depo, 'Contents' ve 'Pull requests' Read and write · depo herkese "
+            "açık: yeni sürüm denetimi / indirme ve ortak eşya listesi token istemez · ko_takip.json'da saklanır")
         switch(s, "status_file", "Canlı durum dosyası (durum.json)", "başka bir program / betik okuyabilir")
         switch(s, "save_lines", "Okunan tüm satırları dosyaya yaz", "teşhis için")
         switch(s, "line_journal", "Okunan satır günlüğü",
