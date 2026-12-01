@@ -19,7 +19,8 @@
    "price": 5000,
    "valuable": false,
    "junk": false,
-   "aliases": []
+   "aliases": [],
+   "noearn": true
   },
   {
    "name": "Rainworm",
@@ -93,7 +94,7 @@
   },
   {
    "name": "Wrist Cutter",
-   "price": 0,
+   "price": 132627,
    "valuable": false,
    "junk": false,
    "aliases": []
@@ -388,14 +389,14 @@
   {
    "name": "Iron Impact",
    "price": 2900000,
-   "valuable": true,
+   "valuable": false,
    "junk": false,
    "aliases": []
   },
   {
    "name": "Mirage Dagger",
    "price": 250000,
-   "valuable": false,
+   "valuable": true,
    "junk": false,
    "aliases": []
   },
@@ -618,7 +619,7 @@
   },
   {
    "name": "Bardish",
-   "price": 0,
+   "price": 155079,
    "valuable": false,
    "junk": false,
    "aliases": []
@@ -653,7 +654,7 @@
   },
   {
    "name": "Salamander Staff",
-   "price": 0,
+   "price": 254525,
    "valuable": false,
    "junk": false,
    "aliases": []
@@ -873,14 +874,16 @@
    "price": 60000,
    "valuable": false,
    "junk": false,
-   "aliases": []
+   "aliases": [],
+   "noearn": true
   },
   {
    "name": "Abyss Gem",
    "price": 20000,
    "valuable": false,
    "junk": false,
-   "aliases": []
+   "aliases": [],
+   "noearn": true
   },
   {
    "name": "Bamboo Bow",
@@ -926,8 +929,8 @@
   },
   {
    "name": "Elixir Staff",
-   "price": 0,
-   "valuable": true,
+   "price": 373000,
+   "valuable": false,
    "junk": false,
    "aliases": []
   },
@@ -935,7 +938,7 @@
    "name": "Key of Hell",
    "price": 0,
    "valuable": false,
-   "junk": false,
+   "junk": true,
    "aliases": []
   },
   {
@@ -957,7 +960,9 @@
    "price": 0,
    "valuable": false,
    "junk": false,
-   "aliases": []
+   "aliases": [
+    "Priest Plate Pauldron 7"
+   ]
   },
   {
    "name": "Mage Silk Pants",
@@ -998,7 +1003,7 @@
   },
   {
    "name": "Flame Resistance Potion",
-   "price": 650,
+   "price": 625,
    "valuable": false,
    "junk": false,
    "aliases": []
@@ -1026,7 +1031,7 @@
   },
   {
    "name": "Low Quality Gem",
-   "price": 5000,
+   "price": 7500,
    "valuable": false,
    "junk": false,
    "aliases": []
@@ -1040,7 +1045,7 @@
   },
   {
    "name": "Prayer of grace",
-   "price": 0,
+   "price": 175,
    "valuable": false,
    "junk": false,
    "aliases": []
@@ -1055,7 +1060,7 @@
   {
    "name": "Priest Impact",
    "price": 0,
-   "valuable": false,
+   "valuable": true,
    "junk": false,
    "aliases": []
   },
@@ -1103,7 +1108,7 @@
   },
   {
    "name": "Spell of life",
-   "price": 5000,
+   "price": 900,
    "valuable": false,
    "junk": false,
    "aliases": []
@@ -1149,6 +1154,83 @@
    "valuable": false,
    "junk": true,
    "aliases": []
+  },
+  {
+   "name": "Mage Hard Leather Boots",
+   "price": 0,
+   "valuable": false,
+   "aliases": [],
+   "junk": false
+  },
+  {
+   "name": "Blessed Enchant Scroll(MAGIC)",
+   "price": 0,
+   "valuable": false,
+   "aliases": [],
+   "junk": false
+  },
+  {
+   "name": "Uruk Hai Pendant",
+   "price": 0,
+   "valuable": false,
+   "aliases": [],
+   "junk": true
+  },
+  {
+   "name": "Blessed Reduce Scroll",
+   "price": 300000,
+   "valuable": false,
+   "aliases": [],
+   "junk": false
+  },
+  {
+   "name": "Elemental Scroll (Middle Class item)",
+   "price": 37500,
+   "valuable": false,
+   "aliases": [],
+   "junk": false
+  },
+  {
+   "name": "Meat of the Blood Don",
+   "price": 250,
+   "valuable": false,
+   "aliases": [],
+   "junk": false
+  },
+  {
+   "name": "Animal Blood",
+   "price": 500,
+   "valuable": false,
+   "aliases": [],
+   "junk": false
+  },
+  {
+   "name": "Lightning Resistance Potion",
+   "price": 625,
+   "valuable": false,
+   "aliases": [],
+   "junk": false
+  },
+  {
+   "name": "Prayer of love",
+   "price": 75,
+   "valuable": false,
+   "aliases": [],
+   "junk": false
+  },
+  {
+   "name": "Prayer of god's power",
+   "price": 600,
+   "valuable": false,
+   "aliases": [],
+   "junk": false
+  },
+  {
+   "name": "Blessed Immune Scroll",
+   "price": 0,
+   "valuable": true,
+   "aliases": [],
+   "junk": false
   }
  ]
 }

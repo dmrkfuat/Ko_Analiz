@@ -4,8 +4,9 @@ Bu depoda birlikte çalışırken izlenecek yol. Kural basit: **herkes kendi dal
 
 ## 1. İlk kurulum (bir kez)
 
-1. Depo sahibi seni GitHub'da depo **Settings → Collaborators** bölümünden ekler (depo özel). GitHub hesabın olmalı.
-   (30.11.2026'ya kadar depo git.uxidee.com'daydı.)
+1. Depo herkese açık: okumak ve indirmek için bir şey gerekmez. Dal gönderebilmek için depo sahibi seni GitHub'da depo
+   **Settings → Collaborators** bölümünden ekler (GitHub hesabın olmalı). Eklenmediysen depoyu çatallayıp (fork)
+   Değişiklik İsteği açabilirsin.
 2. [Git](https://git-scm.com/download/win) kur.
 3. Depoyu indir:
    ```bash
@@ -155,9 +156,11 @@ Sürümü tek bir kişi yayınlasın.
 
    Bunu Değişiklik İsteğiyle `main`'e birleştir.
 3. `main` dalını çek (`git checkout main && git pull`) ve `Exe_Olustur.bat` ile `KO_Takip.exe` dosyasını derle. Exe'yi boş bir klasörde bir kez açıp dene.
-4. İlk kurulum paketini hazırla: `KO_Takip_<sürüm>.zip` = `KO_Takip.exe` + `esyalar.json` + `OKU_BENI.txt` + `.env.ornek`.
+4. İlk kurulum paketini hazırla: `KO_Takip_<sürüm>.zip` = `KO_Takip.exe` + `esyalar.json` + `OKU_BENI.txt` + `.env`.
    `esyalar.json` depodaki ortak liste olmalı (`git show main:esyalar.json`), kendi klasöründeki kişisel listen değil.
-   Pakete `ko_takip.json`, `.env`, `gecmis.json`, `Raporlar/` **koyma** (token ve kişisel veri içerirler).
+   `.env` yalnız pazar servisi anahtarını taşır (`PAZAR_API_KEY`; depo sahibinin kararıyla pakette herkese açık
+   dağıtılır, depoya commit edilmez). Pakete `ko_takip.json`, `gecmis.json`, `Raporlar/` **koyma** (token ve kişisel
+   veri içerirler).
 5. Depo sayfası → **Releases → Draft a new release** (ya da `gh release create`):
    - Etiket: `v4.3`, hedef: `main`
    - Başlık: `KO Takip 4.3`; notlara yenilikleri ve `SHA256: <KO_Takip.exe dosyasının sha256 değeri>` satırını yaz

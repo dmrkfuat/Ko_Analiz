@@ -21,7 +21,7 @@ Pakettekiler:
 | `KO_Takip.exe` | Program (Tesseract OCR ve pot simgeleri içinde gömülü) |
 | `esyalar.json` | Eşya listesi ve fiyatlar |
 | `OKU_BENI.txt` | Ayrıntılı kılavuz ve sürüm notları |
-| `.env.ornek` | Pazar fiyatı anahtarı için örnek dosya (aşağıda: Pazar fiyatları) |
+| `.env` | Pazar servisi anahtarı, hazır gelir (aşağıda: Pazar fiyatları) |
 
 İndirdiğin dosyayı doğrulamak için: sürüm notundaki `SHA256` değeri `KO_Takip.exe` dosyasına aittir. Exe'nin olduğu klasörde PowerShell ile:
 
@@ -51,10 +51,10 @@ Pot slotunun ekran görüntüsünü (rakam dahil, yaklaşık 45×45 piksel) exe'
 Uyarılar ve ekran görüntüleri yalnız senin botuna gider; komutlar yalnız kayıtlı sohbetten kabul edilir.
 
 ### Pazar fiyatları
-Fiyatları Eşyalar sekmesinden elle girebilir ya da oyun pazarındaki ilanlardan aldırabilirsin (Ayarlar → Pazar). Pazar servisi anahtar ister; anahtarı servisin sahibinden alırsın:
+Fiyatları Eşyalar sekmesinden elle girebilir ya da oyun pazarındaki ilanlardan aldırabilirsin:
 
-- Ayarlar → Pazar → **API anahtarı** kutusuna yaz, ya da
-- `.env.ornek` dosyasının adını `.env` yap ve içine `PAZAR_API_KEY=anahtarın` yaz.
+1. Ayarlar → Pazar → **Pazar sunucusu** kutusuna oyun sunucunu yaz (ör. CARNAC). Boşsa pazara bakılmaz.
+2. Servis anahtarı paketteki `.env` dosyasında hazır gelir; bir şey yapman gerekmez. Yalnız `KO_Takip.exe` indirdiysen paketteki `.env` dosyasını exe'nin yanına koy (ya da anahtarı Ayarlar → Pazar → **API anahtarı** kutusuna yaz).
 
 Anahtar yoksa program çalışır; yalnız pazar fiyatı gelmez.
 
@@ -62,7 +62,7 @@ Anahtar yoksa program çalışır; yalnız pazar fiyatı gelmez.
 - Yeni sürüm çıkınca başlıkta **⟳ Güncelle ve yeniden başlat** görünür: takip kaydedilir, yeni exe indirilir (sürüm notundaki SHA256 ile doğrulanır), program yeniden açılıp takibe kaldığı yerden devam eder. Telegram'dan: `/guncelle`.
 - Açılışta depodaki ortak `esyalar.json` alınır: yeni eşyalar ve değişen fiyatlar gelir, senin değiştirdiklerin korunur.
 
-**Depo özel olduğu için ikisi de GitHub token'ı ister:** github.com → Settings → Developer settings → Fine-grained tokens → yalnız bu depo; `Contents` ve `Pull requests`: Read and write (fiyat değişikliklerini PR olarak göndermeyeceksen `Contents`: Read-only yeter). Token'ı **Ayarlar → Sistem → GitHub token** kutusuna yapıştır; yalnız kendi bilgisayarında `ko_takip.json` içinde durur. Token yoksa program çalışır; yeni sürümü Releases sayfasından elle indirirsin.
+İkisi de token istemez (depo herkese açık). GitHub token'ı yalnız fiyat değişikliklerini depoya PR olarak göndermek içindir ve depoda yazma izni ister: github.com → Settings → Developer settings → Fine-grained tokens → yalnız bu depo; `Contents` ve `Pull requests`: Read and write. Token'ı **Ayarlar → Sistem → GitHub token** kutusuna yapıştır; yalnız kendi bilgisayarında `ko_takip.json` içinde durur.
 
 ## Neler yapar?
 
@@ -129,7 +129,7 @@ Program her şeyi exe'nin yanındaki klasörde tutar. Bilgisayardan dışarı ya
 - **Pazar servisi** (açarsan): fiyatı sorulan eşyanın adı ve sunucu adı.
 - **GitHub**: sürüm denetimi ve ortak eşya listesi; istersen fiyat değişikliklerin PR olarak gönderilir.
 
-`ko_takip.json` (Telegram ve GitHub token'ları burada) ve `.env` dosyalarını kimseyle paylaşma.
+`ko_takip.json` dosyasını (Telegram ve GitHub token'ları burada) kimseyle paylaşma.
 
 ## Sorun giderme
 
@@ -179,7 +179,7 @@ Uygulamanın çalışırken ürettiği dosyalar depoya **eklenmez** (bkz. `.giti
 | Dosya | Neden eklenmez |
 |---|---|
 | `ko_takip.json` | Ayarlar; **Telegram ve GitHub token'ları burada**. Program kendisi oluşturur. |
-| `.env` | Pazar servisi anahtarı (örneği: `.env.ornek`) |
+| `.env` | Pazar servisi anahtarı (hazır pakette gelir; kaynaktan çalıştıranlar için örneği: `.env.ornek`) |
 | `gecmis.json`, `durum.json`, `Raporlar/` | Oturumlar, raporlar, ekran görüntüleri (karakter/parti adları içerir) |
 | `esyalar_sunucu.json` | Son eşitlemedeki ortak eşya listesi (birleştirme için; her bilgisayarda kendisi oluşur) |
 | `*.exe` | Derleme çıktısı |
