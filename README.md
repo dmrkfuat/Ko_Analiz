@@ -178,7 +178,7 @@ Uygulamanın çalışırken ürettiği dosyalar depoya **eklenmez** (bkz. `.giti
 
 | Dosya | Neden eklenmez |
 |---|---|
-| `ko_takip.json` | Ayarlar; **Telegram ve GitHub token'ları burada**. İlk açılışta otomatik oluşur. |
+| `ko_takip.json` | Ayarlar; **Telegram ve GitHub token'ları burada**. Program kendisi oluşturur. |
 | `.env` | Pazar servisi anahtarı (örneği: `.env.ornek`) |
 | `gecmis.json`, `durum.json`, `Raporlar/` | Oturumlar, raporlar, ekran görüntüleri (karakter/parti adları içerir) |
 | `esyalar_sunucu.json` | Son eşitlemedeki ortak eşya listesi (birleştirme için; her bilgisayarda kendisi oluşur) |
