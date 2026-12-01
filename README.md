@@ -1,10 +1,68 @@
 # KO Takip
 
-Knight Online için **ekran okuyan** drop / uyarı takipçisi (Windows).
+Knight Online için **ekran okuyan** drop / kazanç / uyarı takipçisi (Windows).
 Oyun penceresini Windows Graphics Capture ile okur, yazıları Tesseract OCR ile çözer.
 **Oyuna dokunmaz:** belleğe erişmez, tuşa basmaz, paket göndermez; yalnızca ekrana bakar.
 
-Sürüm: **4.8.0**
+Sürüm: **4.8.0** · İndirme: [Releases](https://github.com/dmrkfuat/Ko_Analiz/releases/latest)
+
+## İndir ve kur
+
+Gerekenler: Windows 10 ya da 11 (64 bit) ve Knight Online. Python ya da başka bir program kurmak gerekmez.
+
+1. [Releases](https://github.com/dmrkfuat/Ko_Analiz/releases/latest) sayfasından `KO_Takip_<sürüm>.zip` dosyasını indir.
+2. Zip'i kendi klasörüne aç (ör. Masaüstünde `KO_Takip`). Program ayarları, geçmişi ve raporları bu klasörde tutar; `Program Files` gibi yazma izni olmayan bir yere koyma.
+3. `KO_Takip.exe` dosyasını çalıştır. Exe imzasız olduğu için Windows ilk açılışta sorabilir: **Ek bilgi → Yine de çalıştır**.
+
+Pakettekiler:
+
+| Dosya | Ne işe yarar |
+|---|---|
+| `KO_Takip.exe` | Program (Tesseract OCR ve pot simgeleri içinde gömülü) |
+| `esyalar.json` | Eşya listesi ve fiyatlar |
+| `OKU_BENI.txt` | Ayrıntılı kılavuz ve sürüm notları |
+| `.env.ornek` | Pazar fiyatı anahtarı için örnek dosya (aşağıda: Pazar fiyatları) |
+
+İndirdiğin dosyayı doğrulamak için: sürüm notundaki `SHA256` değeri `KO_Takip.exe` dosyasına aittir. Exe'nin olduğu klasörde PowerShell ile:
+
+    Get-FileHash KO_Takip.exe -Algorithm SHA256
+
+## İlk ayar
+
+1. Oyunu aç (1920×1080 önerilir); envanteri ve Party War Board'u aç.
+2. Programda **Bölgeleri Ayarla** düğmesine bas: kutular kendiliğinden bulunur. Doğruysa **Enter** ile kaydet; bulunamayan ya da yanlış kutu için **D** ile adım adım çiz.
+3. **Test Et** ile her bölgenin ne okuduğunu gör.
+4. Spot adını yaz ve **Başlat** düğmesine bas.
+
+Bilmen gerekenler:
+
+- Pot, ağırlık ve altın okumak için oyunda envanter açık kalmalı.
+- Oyunun önüne başka pencere açabilirsin; oyunu simge durumuna **küçültme**.
+- Parti üyelerinin adları Party War Board'dan okunur; kapalıyken yalnız kişi sayısı (sağdaki parti panelinden) izlenir. Tabloyu ara sıra açman yeter.
+- Oyun bulunamazsa: Ayarlar → Sistem → Oyun penceresi → Listele ile pencereyi seç.
+
+### Pot ekleme
+Pot slotunun ekran görüntüsünü (rakam dahil, yaklaşık 45×45 piksel) exe'nin yanındaki `potlar/` klasörüne `4 - Ad.png` biçiminde koy. Baştaki sayı, karttaki sırayı belirler.
+
+### Telegram
+1. @BotFather'a `/newbot` yaz, aldığın token'ı **Ayarlar → Telegram** bölümüne yapıştır.
+2. **Bağlan** düğmesine bas, sonra kendi botuna `/start` yaz.
+
+Uyarılar ve ekran görüntüleri yalnız senin botuna gider; komutlar yalnız kayıtlı sohbetten kabul edilir.
+
+### Pazar fiyatları
+Fiyatları Eşyalar sekmesinden elle girebilir ya da oyun pazarındaki ilanlardan aldırabilirsin (Ayarlar → Pazar). Pazar servisi anahtar ister; anahtarı servisin sahibinden alırsın:
+
+- Ayarlar → Pazar → **API anahtarı** kutusuna yaz, ya da
+- `.env.ornek` dosyasının adını `.env` yap ve içine `PAZAR_API_KEY=anahtarın` yaz.
+
+Anahtar yoksa program çalışır; yalnız pazar fiyatı gelmez.
+
+### Güncelleme ve ortak eşya listesi
+- Yeni sürüm çıkınca başlıkta **⟳ Güncelle ve yeniden başlat** görünür: takip kaydedilir, yeni exe indirilir (sürüm notundaki SHA256 ile doğrulanır), program yeniden açılıp takibe kaldığı yerden devam eder. Telegram'dan: `/guncelle`.
+- Açılışta depodaki ortak `esyalar.json` alınır: yeni eşyalar ve değişen fiyatlar gelir, senin değiştirdiklerin korunur.
+
+**Depo özel olduğu için ikisi de GitHub token'ı ister:** github.com → Settings → Developer settings → Fine-grained tokens → yalnız bu depo; `Contents` ve `Pull requests`: Read and write (fiyat değişikliklerini PR olarak göndermeyeceksen `Contents`: Read-only yeter). Token'ı **Ayarlar → Sistem → GitHub token** kutusuna yapıştır; yalnız kendi bilgisayarında `ko_takip.json` içinde durur. Token yoksa program çalışır; yeni sürümü Releases sayfasından elle indirirsin.
 
 ## Neler yapar?
 
@@ -50,7 +108,7 @@ Sürüm: **4.8.0**
 **Eşya fiyatları**
 - Açılışta depodaki ortak `esyalar.json` indirilir: yeni eşyalar ve değişen fiyatlar gelir, senin değiştirdiklerin korunur.
 - Takip bitince fiyatı olmayan eşyalar sorulur; girdiğin fiyatlar `esyalar.json`'a yazılır.
-- İstersen fiyat değişikliklerin takip bitince / program kapanırken depoya **otomatik PR** olarak gider (Ayarlar → Sistem, `repository` yetkili token).
+- İstersen fiyat değişikliklerin takip bitince / program kapanırken depoya **otomatik PR** olarak gider (Ayarlar → Sistem, GitHub token).
 
 **Parti**
 - Partide coin ortak: senin aldığın coin her üyenin kazancına da yazılır; her üye yalnız partiye katıldığı andan itibaren alır (sonradan gelen sıfırdan başlar, ayrılanın coini ayrıldığı anda durur). Parti toplamı = herkesin coini + eşyalar.
@@ -63,32 +121,34 @@ Sürüm: **4.8.0**
 - Üstteki **Web** düğmesi aynı takibi ayrı bir pencerede web sayfası olarak gösterir (Canlı, Drop'lar, Olaylar, Eşyalar, Geçmiş, Ayarlar): Başlat / Duraklat / Durdur, + seviyesi, satış fiyatı, eşya düzenleme, soruları cevaplama oradan da yapılır.
 - Yalnız bu bilgisayardan açılır (127.0.0.1) ve her açılışta yeni bir anahtar üretir. Bölge çizme, Test Et ve ayarların tamamı masaüstü penceresinde kalır.
 
-**Güncelleme:** açılışta yeni sürüm varsa üstte bildirim çıkar, tıklayınca indirme sayfası açılır.
+## Gizlilik
 
-## Kurulum
+Program her şeyi exe'nin yanındaki klasörde tutar. Bilgisayardan dışarı yalnız şunlar çıkar:
 
-### Python ile çalıştırma
-1. `Kur_ve_Baslat.bat` dosyasına çift tıkla.
+- **Telegram** (bağlarsan): uyarılar, özetler ve olay anının ekran görüntüsü kendi botuna gider.
+- **Pazar servisi** (açarsan): fiyatı sorulan eşyanın adı ve sunucu adı.
+- **GitHub**: sürüm denetimi ve ortak eşya listesi; istersen fiyat değişikliklerin PR olarak gönderilir.
+
+`ko_takip.json` (Telegram ve GitHub token'ları burada) ve `.env` dosyalarını kimseyle paylaşma.
+
+## Sorun giderme
+
+- **Okuma yanlış / eksik:** Bölgeleri Ayarla'yı yeniden çalıştır, **Test Et** ile bak. Oyun çözünürlüğü ya da arayüz ölçeği değiştiyse kutular da değişir.
+- **Oyun bulunamadı:** Ayarlar → Sistem → Oyun penceresi → Listele.
+- **Program kapandı / takıldı:** exe'nin yanındaki `hata_kaydi.txt` ve `cokme_kaydi.txt` ne olduğunu yazar. Yarıda kalan takip kaybolmaz: program yeniden açılınca kaldığı yerden devam etmeyi ya da raporlayıp bitirmeyi sorar.
+- **Sorun bildirme:** depoda [Issues](https://github.com/dmrkfuat/Ko_Analiz/issues) açıp bu iki dosyayı ve `yakalama_teshis.txt` dosyasını ekle. Göndermeden önce dosyalara göz at: karakter adların geçebilir.
+
+## Kaynaktan çalıştırma
+
+### Python ile
+1. Depoyu indir, `Kur_ve_Baslat.bat` dosyasına çift tıkla.
    Eksikse Python 3.12 ve Tesseract OCR'ı (winget ile) kurar, `requirements.txt` paketlerini yükler, uygulamayı açar.
 
 ### Tek dosya exe oluşturma
 1. Python ve Tesseract kurulu bir bilgisayarda `Exe_Olustur.bat` dosyasını bir kez çalıştır.
-2. Aynı klasörde `KO_Takip.exe` oluşur. Tesseract ve pot simgeleri bu dosyanın içine gömülüdür, başka bilgisayara tek başına kopyalanabilir.
+2. Aynı klasörde `KO_Takip.exe` oluşur. Tesseract, pot simgeleri ve web arayüzü bu dosyanın içine gömülüdür, başka bilgisayara tek başına kopyalanabilir.
 
-Exe yaklaşık 195 MB olduğu için depoya eklenmez (GitHub 100 MB üstünü kabul etmez). Paylaşmak için GitHub **Releases** bölümüne yükle.
-
-## İlk ayar
-1. Oyunu aç (1920×1080 önerilir). **Bölgeleri Ayarla** ile kutuları sırayla çiz: mesaj kutusu, Party War Board, ekran ortası, karakter adı, sohbet, parti paneli, envanter ızgarası, altın, kendi can/mana, ağırlık, yakındaki oyuncular (`Location` listesi), konum satırı.
-   Varsayılan kutular 1920×1080 istemci için hazırdır; doğru olanları **Enter** ile geç.
-2. **Test Et** ile her bölgenin ne okuduğunu gör.
-3. Spot adını yaz ve **Başlat**'a bas. Pot, ağırlık ve altın okumak için oyunda envanter açık kalmalı.
-
-### Pot ekleme
-Pot slotunun ekran görüntüsünü (rakam dahil, yaklaşık 45×45 piksel) `potlar/` klasörüne `4 - Ad.png` biçiminde koy. Baştaki sayı, karttaki sırayı belirler.
-
-### Telegram
-1. @BotFather'a `/newbot` yaz, aldığın token'ı **Ayarlar → Telegram**'a yapıştır.
-2. **Bağlan**'a bas, sonra kendi botuna `/start` yaz.
+Exe yaklaşık 195 MB olduğu için depoya eklenmez (GitHub 100 MB üstünü kabul etmez); Releases bölümüne yüklenir.
 
 ## Dosyalar
 
@@ -103,7 +163,11 @@ Pot slotunun ekran görüntüsünü (rakam dahil, yaklaşık 45×45 piksel) `pot
 | `core.py` | Ayarlar (`ayar.py`), OCR (`ocr.py`), ad eşleştirme (`isimler.py`), satır çözme (`cozumle.py`), raporlar (`rapor.py`) |
 | `capture.py` | Oyun penceresi yakalama (WGC / PrintWindow / ekran) |
 | `ko_telegram.py` | Telegram Bot API (ek kütüphane yok) |
-| `ko_fiyat_pr.py` | Fiyat değişikliklerini depoya PR olarak gönderme (Forgejo API) |
+| `ko_fiyat_pr.py` | Fiyat değişikliklerini depoya PR olarak gönderme (GitHub API) |
+| `ko_piyasa.py` | Pazar fiyatları (Pazar Fiyat API) |
+| `bolge_bul.py` | Bölgeleri oyun görüntüsünden kendiliğinden bulma |
+| `ortak_drop.py` | Ortak loot: değerli dropun partidekilere pay edilmesi |
+| `web/`, `webui/` | Web arayüzü (yerel sunucu ve sayfa) |
 | `itemdb.py` | Eşya listesi ve oturum geçmişi |
 | `ui.py`, `tray.py` | Arayüz bileşenleri, sistem tepsisi |
 | `esyalar.json` | Eşya adları, fiyatlar, değerli / değersiz işaretleri |
@@ -114,7 +178,8 @@ Uygulamanın çalışırken ürettiği dosyalar depoya **eklenmez** (bkz. `.giti
 
 | Dosya | Neden eklenmez |
 |---|---|
-| `ko_takip.json` | Ayarlar; **Telegram bot token'ı burada**. İlk açılışta otomatik oluşur. |
+| `ko_takip.json` | Ayarlar; **Telegram ve GitHub token'ları burada**. İlk açılışta otomatik oluşur. |
+| `.env` | Pazar servisi anahtarı (örneği: `.env.ornek`) |
 | `gecmis.json`, `durum.json`, `Raporlar/` | Oturumlar, raporlar, ekran görüntüleri (karakter/parti adları içerir) |
 | `esyalar_sunucu.json` | Son eşitlemedeki ortak eşya listesi (birleştirme için; her bilgisayarda kendisi oluşur) |
 | `*.exe` | Derleme çıktısı |

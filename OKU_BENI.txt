@@ -386,12 +386,12 @@ KO TAKIP v4.8.0 - kullanim
   bildirim, 0 yanlis alarm; dusen uye 13-21 dk'da bildirildi, 22-36 dk'da alarm verdi (dakikada ~3 drop). Yakindakiler
   listesi okunuyorsa (Ayarlar > yabanci oyuncu uyarisi) 'yakinda gorunuyor / gorunmuyor' da eklenir.
   Ayarlar > Uyarilar: 'Parti uyesi takildi uyarisi', 'Takilan uye suresi (dk)'.
-- KISI ADLARI: 'Ayni kisinin hesaplari'nda grubun basina ad yazilabilir: 'Engin=SilentArcher+SilentBoss+shh+PressNova+
-  PressBoss, Samet=Dreas+Dreasen+PressDreasen+PressDreas'. Ortak loot payi, hesaplasma ('Engin → Fuat (sen) 3M'),
-  ana ekran ve Telegram /ortak'ta kisi o adla gorunur; senin ve diger hesaplarinin bulundugu grubun adi senin adin.
-  Ana karakterler ile Press (mage) karakterleri ayni kisinin grubunda oldugu icin hangisiyle oynanirsa oynansin pay
-  dogru. 'Parti uyeleri'nde yan hesabin tam adi da varsa (Dreasen ve PressDreasen) tablodaki ad birebir ona baglanir;
-  iki ad da listedeyse karakter gecisinde eski karakterin kayitlari yenisine katilmaz (ayri karakterler).
+- KISI ADLARI: 'Ayni kisinin hesaplari'nda grubun basina ad yazilabilir: 'Deniz=Okcu+Buyucu, Ege=Savasci+Rahip'.
+  Ortak loot payi, hesaplasma ('Deniz → Ali (sen) 3M'), ana ekran ve Telegram /ortak'ta kisi o adla gorunur; senin
+  ve diger hesaplarinin bulundugu grubun adi senin adin. Bir kisinin butun karakterleri ayni grupta oldugu icin
+  hangisiyle oynanirsa oynansin pay dogru. 'Parti uyeleri'nde yan hesabin tam adi da varsa (Okcu ve PressOkcu)
+  tablodaki ad birebir ona baglanir; iki ad da listedeyse karakter gecisinde eski karakterin kayitlari yenisine
+  katilmaz (ayri karakterler).
 - ANALIZ SEKMESI: 'Spotlara gore kazanc / saat' grafigi kalkti (Slot karsilastirmasiyla ayniydi); 'En cok kazandiran
   esyalar' tam genislikte. Yeni 'Gun / hafta' tablosu: gunluk ya da haftalik (pzt-paz) oturum, sure, mob, kazanc,
   pot, net, net / saat (yeniden eskiye). Donemde 'Bugun' de var. Hesaplar analiz.py'de (iki sekme ayni filtreyi
@@ -862,10 +862,17 @@ KO TAKIP v4.8.0 - kullanim
 
 
 KURULUM
-- Python ile: Kur_ve_Baslat.bat'a cift tikla (eksik paketleri kurar, uygulamayi acar).
-- Tek exe: Exe_Olustur.bat'a BIR KEZ cift tikla -> ayni klasorde KO_Takip.exe olusur.
-  Bundan sonra sadece KO_Takip.exe'yi ac; Python/Tesseract gerekmez, baska PC'ye de kopyalanabilir.
-  (Windows Defender bazen yeni exe'leri ilk acilista sorabilir: "Ek bilgi > Yine de calistir".)
+- Hazir paket: github.com/dmrkfuat/Ko_Analiz/releases sayfasindan KO_Takip_<surum>.zip dosyasini indir, kendi
+  klasorune ac (or. Masaustunde KO_Takip) ve KO_Takip.exe dosyasini calistir. Python / Tesseract gerekmez. Ayarlar,
+  esya listesi, gecmis ve raporlar bu klasorde tutulur; yazma izni olmayan bir yere (Program Files) koyma.
+  (Windows yeni exe dosyalarini ilk acilista sorabilir: "Ek bilgi > Yine de calistir".)
+- Pazar fiyatlari icin anahtar gerekir: .env.ornek dosyasinin adini .env yap ve icine PAZAR_API_KEY=... yaz (ya da
+  Ayarlar > Pazar > API anahtari). Anahtar yoksa program calisir, yalniz pazar fiyati gelmez.
+- Depo ozel oldugu icin guncelleme ve ortak esya listesi Ayarlar > Sistem > GitHub token ister. Token yoksa program
+  calisir; yeni surumu releases sayfasindan elle indirirsin.
+- Kaynaktan (Python ile): Kur_ve_Baslat.bat dosyasina cift tikla (eksik paketleri kurar, uygulamayi acar).
+- Exe dosyasini kendin olusturmak icin: Exe_Olustur.bat dosyasina BIR KEZ cift tikla -> ayni klasorde KO_Takip.exe
+  olusur.
 
 ILK AYAR
 1) Oyun acikken "Bolgeleri Ayarla": kutular kendiliginden bulunur (envanteri ve Party War Board'u ac).
@@ -900,12 +907,12 @@ SISTEM
 - Kucultunce saatin yanindaki tepsiye gizlenir; simgeye cift tik = goster. Tepsideyken uyarilar
   bildirim olarak da gelir.
 - Zamanlayici: belirli saatte baslat / durdur, ya da X saat sonra durdur.
-- durum.json: takip surerken 5 sn'de bir guncellenen canli durum. Claude'dan gece takibi
-  istedigin zaman bu dosyayi okuyarak takip edebilir (C:\ko_analiz klasorune erisim gerekir).
+- durum.json: takip surerken 5 sn'de bir guncellenen canli durum; baska bir program ya da betik takibi bu
+  dosyadan izleyebilir (Ayarlar'dan kapatilabilir).
 - Oyunun onune pencere acabilirsin; oyunu sadece KUCULTME.
 - Oyun bulunamazsa Ayarlar > Sistem > Oyun penceresi > Listele ile oyunun penceresini sec.
 
 DOSYALAR
 - ko_takip.json (ayarlar), esyalar.json, gecmis.json, durum.json, yakalama_teshis.txt
 - Raporlar\ (txt/html/csv raporlar, _otomatik_kayit.txt, Goruntuler\)
-- hata_kaydi.txt : bir sorun olursa bunu Claude'a gonder.
+- hata_kaydi.txt, cokme_kaydi.txt : bir sorun olursa bunlari sorun bildirimine ekle (GitHub > Issues).

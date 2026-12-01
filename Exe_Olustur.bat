@@ -33,7 +33,7 @@ if not exist "%TESS%\tesseract.exe" (
 echo [1/3] Paketler hazirlaniyor...
 %PY% -m pip install --upgrade -r requirements.txt pyinstaller
 if errorlevel 1 (
-  echo Paket kurulumu basarisiz. Yukaridaki hatayi Claude'a ilet.
+  echo Paket kurulumu basarisiz. Yukaridaki hatayi GitHub'da Issues bolumunden bildir.
   pause
   exit /b
 )
@@ -50,7 +50,7 @@ if exist "%TESS%\tessdata\configs" xcopy /e /i /q /y "%TESS%\tessdata\configs" b
 echo [3/3] KO_Takip.exe olusturuluyor (birkac dakika surebilir)...
 %PY% -m PyInstaller --noconfirm --clean --onefile --windowed --name KO_Takip --icon ikon.ico --add-data "build_tess;tesseract" --add-data "potlar;potlar" --add-data "webui;webui" --hidden-import pystray._win32 --hidden-import windows_capture ko_takip.py
 if errorlevel 1 (
-  echo Olusturma basarisiz oldu. Yukaridaki hatayi Claude'a ilet.
+  echo Olusturma basarisiz oldu. Yukaridaki hatayi GitHub'da Issues bolumunden bildir.
   pause
   exit /b
 )
