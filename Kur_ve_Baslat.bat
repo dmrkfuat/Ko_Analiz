@@ -32,7 +32,7 @@ if errorlevel 1 (
   %PY% -m pip install --upgrade pip
   %PY% -m pip install -r requirements.txt
   if errorlevel 1 (
-    echo Paket kurulumu basarisiz oldu. Yukaridaki hatayi Claude'a ilet.
+    echo Paket kurulumu basarisiz oldu. Yukaridaki hatayi GitHub'da Issues bolumunden bildir.
     pause
     exit /b
   )

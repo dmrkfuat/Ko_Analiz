@@ -154,12 +154,16 @@ Sürümü tek bir kişi yayınlasın.
    - `OKU_BENI.txt` başına "4.3 YENİLİKLER" bölümünü yaz
 
    Bunu Değişiklik İsteğiyle `main`'e birleştir.
-3. `main`'i çek (`git checkout main && git pull`) ve `Exe_Olustur.bat` ile `KO_Takip.exe`'yi derle.
-4. Depo sayfası → **Releases → Draft a new release** (ya da `gh release create`):
+3. `main` dalını çek (`git checkout main && git pull`) ve `Exe_Olustur.bat` ile `KO_Takip.exe` dosyasını derle. Exe'yi boş bir klasörde bir kez açıp dene.
+4. İlk kurulum paketini hazırla: `KO_Takip_<sürüm>.zip` = `KO_Takip.exe` + `esyalar.json` + `OKU_BENI.txt` + `.env.ornek`.
+   `esyalar.json` depodaki ortak liste olmalı (`git show main:esyalar.json`), kendi klasöründeki kişisel listen değil.
+   Pakete `ko_takip.json`, `.env`, `gecmis.json`, `Raporlar/` **koyma** (token ve kişisel veri içerirler).
+5. Depo sayfası → **Releases → Draft a new release** (ya da `gh release create`):
    - Etiket: `v4.3`, hedef: `main`
-   - Başlık: `KO Takip 4.3`; notlara yenilikleri ve `SHA256: <exe'nin sha256'sı>` satırını yaz (program yalnız
-     bu satır varsa kendini günceller)
-   - `KO_Takip.exe`'yi dosya alanına sürükle → **Publish release**
+   - Başlık: `KO Takip 4.3`; notlara yenilikleri ve `SHA256: <KO_Takip.exe dosyasının sha256 değeri>` satırını yaz
+     (program yalnız bu satır varsa kendini günceller)
+   - İki dosya yükle: `KO_Takip.exe` (adı tam böyle olmalı; program güncellemeyi bu adla arar) ve
+     `KO_Takip_<sürüm>.zip` (ilk kurulum için) → **Publish release**
 
 Sürüm numarası: küçük düzeltme `4.3.1`, yeni özellik `4.4`, büyük değişiklik `5.0`.
 

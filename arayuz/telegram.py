@@ -265,7 +265,7 @@ class TelegramBolumu(object):
             return "Takip çalışmıyor."
         m = re.match(r"^\s*(\S+)\s+(.+?)\s*>\s*(.+?)(?:\s+[xX*](\d+))?\s*$", arg or "")
         if not m:
-            return "Kullanım: /duzelt NaughtyHunter Priest Mace > Priest Impact (birden çoksa sonuna x2)"
+            return "Kullanım: /duzelt KarakterAdi Priest Mace > Priest Impact (birden çoksa sonuna x2)"
         who_in, frm, to, n = m.group(1), m.group(2), m.group(3), int(m.group(4) or 1)
         s = w.tracker.snapshot()
         people = [p for p, c in s["items"].items() if c]
@@ -295,7 +295,7 @@ class TelegramBolumu(object):
         m = re.match(r"^\s*(.+?)\s+\+?(\d{1,2})\s*$", arg or "")
         if not m:
             return ("Kullanım: /seviye Raptor 7 — o eşyanın son dropu +7 sayılır (oyun mesajında seviye yazmaz).\n"
-                    "Başkasının dropu: /seviye SilentBoss Raptor 7")
+                    "Başkasının dropu: /seviye KarakterAdi Raptor 7")
         rest, level = m.group(1).strip(), int(m.group(2))
         s = w.tracker.snapshot()
         who = None
