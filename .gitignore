@@ -25,6 +25,8 @@ Raporlar/
 build/
 dist/
 build_tess/
+# derleme sirasinda exe'ye gomulecek anahtar satiri burada durur
+build_env/
 *.spec
 
 # --- Python ---

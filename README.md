@@ -10,18 +10,11 @@ Sürüm: **4.8.0** · İndirme: [Releases](https://github.com/dmrkfuat/Ko_Analiz
 
 Gerekenler: Windows 10 ya da 11 (64 bit) ve Knight Online. Python ya da başka bir program kurmak gerekmez.
 
-1. [Releases](https://github.com/dmrkfuat/Ko_Analiz/releases/latest) sayfasından `KO_Takip_<sürüm>.zip` dosyasını indir.
-2. Zip'i kendi klasörüne aç (ör. Masaüstünde `KO_Takip`). Program ayarları, geçmişi ve raporları bu klasörde tutar; `Program Files` gibi yazma izni olmayan bir yere koyma.
+1. [Releases](https://github.com/dmrkfuat/Ko_Analiz/releases/latest) sayfasından `KO_Takip.exe` dosyasını indir. Tek dosya yeter: eşya listesi ve pazar servisi anahtarı içindedir.
+2. Exe'yi kendi klasörüne koy (ör. Masaüstünde `KO_Takip`). Program ayarları, eşya listesini, geçmişi ve raporları bu klasörde tutar; `Program Files` gibi yazma izni olmayan bir yere koyma.
 3. `KO_Takip.exe` dosyasını çalıştır. Exe imzasız olduğu için Windows ilk açılışta sorabilir: **Ek bilgi → Yine de çalıştır**.
 
-Pakettekiler:
-
-| Dosya | Ne işe yarar |
-|---|---|
-| `KO_Takip.exe` | Program (Tesseract OCR ve pot simgeleri içinde gömülü) |
-| `esyalar.json` | Eşya listesi ve fiyatlar |
-| `OKU_BENI.txt` | Ayrıntılı kılavuz ve sürüm notları |
-| `.env` | Pazar servisi anahtarı, hazır gelir (aşağıda: Pazar fiyatları) |
+Ayrıntılı kılavuz ve sürüm notları aynı sayfadaki `OKU_BENI.txt` dosyasındadır.
 
 İndirdiğin dosyayı doğrulamak için: sürüm notundaki `SHA256` değeri `KO_Takip.exe` dosyasına aittir. Exe'nin olduğu klasörde PowerShell ile:
 
@@ -51,12 +44,9 @@ Pot slotunun ekran görüntüsünü (rakam dahil, yaklaşık 45×45 piksel) exe'
 Uyarılar ve ekran görüntüleri yalnız senin botuna gider; komutlar yalnız kayıtlı sohbetten kabul edilir.
 
 ### Pazar fiyatları
-Fiyatları Eşyalar sekmesinden elle girebilir ya da oyun pazarındaki ilanlardan aldırabilirsin:
+Fiyatları Eşyalar sekmesinden elle girebilir ya da oyun pazarındaki ilanlardan aldırabilirsin: Ayarlar → Pazar → **Pazar sunucusu** kutusuna oyun sunucunu yaz (ör. CARNAC). Boşsa pazara bakılmaz.
 
-1. Ayarlar → Pazar → **Pazar sunucusu** kutusuna oyun sunucunu yaz (ör. CARNAC). Boşsa pazara bakılmaz.
-2. Servis anahtarı paketteki `.env` dosyasında hazır gelir; bir şey yapman gerekmez. Yalnız `KO_Takip.exe` indirdiysen paketteki `.env` dosyasını exe'nin yanına koy (ya da anahtarı Ayarlar → Pazar → **API anahtarı** kutusuna yaz).
-
-Anahtar yoksa program çalışır; yalnız pazar fiyatı gelmez.
+Servis anahtarı programın içinde gelir; bir şey yapman gerekmez. Kendi anahtarını kullanmak istersen Ayarlar → Pazar → **API anahtarı** kutusuna yaz ya da exe'nin yanına `.env` dosyası koy (`PAZAR_API_KEY=...`); ikisi de programla gelen anahtarın önüne geçer.
 
 ### Güncelleme ve ortak eşya listesi
 - Yeni sürüm çıkınca başlıkta **⟳ Güncelle ve yeniden başlat** görünür: takip kaydedilir, yeni exe indirilir (sürüm notundaki SHA256 ile doğrulanır), program yeniden açılıp takibe kaldığı yerden devam eder. Telegram'dan: `/guncelle`.
@@ -141,12 +131,12 @@ Program her şeyi exe'nin yanındaki klasörde tutar. Bilgisayardan dışarı ya
 ## Kaynaktan çalıştırma
 
 ### Python ile
-1. Depoyu indir, `Kur_ve_Baslat.bat` dosyasına çift tıkla.
+1. Depoyu indir, `Kur_ve_Baslat.bat` dosyasına çift tıkla. Pazar fiyatları için `.env.ornek` dosyasının adını `.env` yapıp anahtarını yaz (anahtar yalnız hazır exe'nin içinde gelir).
    Eksikse Python 3.12 ve Tesseract OCR'ı (winget ile) kurar, `requirements.txt` paketlerini yükler, uygulamayı açar.
 
 ### Tek dosya exe oluşturma
 1. Python ve Tesseract kurulu bir bilgisayarda `Exe_Olustur.bat` dosyasını bir kez çalıştır.
-2. Aynı klasörde `KO_Takip.exe` oluşur. Tesseract, pot simgeleri ve web arayüzü bu dosyanın içine gömülüdür, başka bilgisayara tek başına kopyalanabilir.
+2. Aynı klasörde `KO_Takip.exe` oluşur. Tesseract, pot simgeleri, web arayüzü ve ortak eşya listesi bu dosyanın içine gömülüdür, başka bilgisayara tek başına kopyalanabilir. Klasörde `.env` varsa yalnız `PAZAR_API_KEY` satırı da exe'nin içine konur (anahtar depoya girmez).
 
 Exe yaklaşık 195 MB olduğu için depoya eklenmez (GitHub 100 MB üstünü kabul etmez); Releases bölümüne yüklenir.
 
@@ -179,7 +169,7 @@ Uygulamanın çalışırken ürettiği dosyalar depoya **eklenmez** (bkz. `.giti
 | Dosya | Neden eklenmez |
 |---|---|
 | `ko_takip.json` | Ayarlar; **Telegram ve GitHub token'ları burada**. Program kendisi oluşturur. |
-| `.env` | Pazar servisi anahtarı (hazır pakette gelir; kaynaktan çalıştıranlar için örneği: `.env.ornek`) |
+| `.env` | İsteğe bağlı: kendi pazar servisi anahtarın (programla gelenin önüne geçer; örneği: `.env.ornek`) |
 | `gecmis.json`, `durum.json`, `Raporlar/` | Oturumlar, raporlar, ekran görüntüleri (karakter/parti adları içerir) |
 | `esyalar_sunucu.json` | Son eşitlemedeki ortak eşya listesi (birleştirme için; her bilgisayarda kendisi oluşur) |
 | `*.exe` | Derleme çıktısı |
