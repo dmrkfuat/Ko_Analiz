@@ -53,8 +53,13 @@ DEFAULT_CONFIG = {
     "regions_space": "client",   # bölgeler oyun penceresinin içine göre (eski sürüm: "screen")
     # uyarılar (aç/kapa)
     "alarm_dead": True, "alarm_dc": True, "alarm_party": True, "alarm_game": True,
+    # 4.8 (birleştirme): oyun dondu / yanıt vermiyor (pencere açık kalır): freeze_sec sn yeni görüntü yoksa uyar
+    "alarm_freeze": True, "freeze_sec": 45,
     "genie_enabled": True, "genie_minutes": 5, "genie_party": False,
     "hp_enabled": False,           # 4.8: parti can barları okunmaz (Parti sekmesi kaldırıldı)
+    "tg_buttons": True,            # 4.8 (birleştirme): uyarı / değerli drop mesajlarının altında düğmeler
+    # 4.8 (birleştirme): parti tablosu (Party War Board) kapalıyken kişi sayısı sağdaki parti panelinden sayılır
+    "party_panel": True,
     "gold_enabled": True, "party_members": "",
     "own_chars": "",               # 4.8: diğer hesaplarım (virgülle): saatlik Telegram özetinde onların kazancı da yazılır
     # 4.8: ortak loot — değerli drop o an partideki kişilere eşit pay edilir (ortak_drop)
@@ -68,7 +73,10 @@ DEFAULT_CONFIG = {
     "item_ask": True,              # 4.8: listede olmayan eşya / fiyatsız değerli drop için ana ekranda ve Telegram'da sor
     "line_journal": True,          # 4.8: okunan satır günlüğü (Raporlar/satir_gunlugu.txt)
     "region_check": True,          # 4.8: Başlat'ta bölgeleri dene, okunamayanı otomatik bul ve düzelt
+    "ui_scale": 1.0,               # 4.8: oyunun arayüz ölçeği (otomatik bölge bulucu ölçer; yakındakiler okuyucusu kullanır)
     "inv_enabled": True, "inv_free": 0, "inv_cols": 7, "inv_rows": 4, "inv_msg": False,
+    # 4.8 (birleştirme): envanter doluş hızına göre şu kadar dk içinde dolacaksa önceden haber (0 = kapalı)
+    "inv_warn_min": 10,
     "inv_keywords": "inventory is full|inventory full|not enough space|cannot carry|can't carry|bag is full",
     "valuable_enabled": True, "valuable_scope": "all",
     "shots_enabled": True, "shots_valuable": True,
@@ -159,6 +167,13 @@ DEFAULT_CONFIG = {
     # 4.8: Drop'lar tablosu: drop_open: açık/kapalı satırlar (görünüm başına {"d": varsayılan, "n": {ad: açık mı}}),
     # drop_sort: adet / birim (Birim değer), drop_sort_asc: azdan çoğa, drop_coin: Coin satırları görünsün
     "drop_open": {}, "drop_sort": "adet", "drop_sort_asc": False, "drop_coin": True,
+    # 4.8 (birleştirme): kazancın TL karşılığı. gb_tl: 1 GB'nin TL fiyatı (elle girilir, ör. '380' ya da '380,50';
+    # boş = TL gösterilmez; pazar servisi coin fiyatı verir, GB'nin TL fiyatını vermez). gb_coin: 1 GB kaç coin.
+    "gb_tl": "", "gb_coin": 100000000,
+    # oturum hedefi (coin): kazancın bu tutara ulaşınca bir kez haber verilir (olay + Telegram); 0 = hedef yok
+    "goal": 0,
+    # 4.8 (birleştirme): web arayüzü program açılırken kendiliğinden açılsın (yoksa başlıktaki 'Web' düğmesiyle)
+    "web_auto": False,
 }
 
 
@@ -266,6 +281,35 @@ def update_script(app_dir, new_exe, cur_ver, new_ver, pids, resume, log_path):
     ]) + "\r\n"
 
 
+def parse_dec(v, default=0.0):
+    """'380' / '380,50' / '1.234,5' / '380.5' / 380.5 -> ondalık sayı; okunamazsa default."""
+    if isinstance(v, (int, float)) and not isinstance(v, bool):
+        return float(v)
+    s = str(v or "").strip().replace("₺", "").replace("TL", "").replace("tl", "").replace(" ", "")
+    if "," in s:
+        s = s.replace(".", "").replace(",", ".")
+    try:
+        return float(s)
+    except ValueError:
+        return default
+
+
+def gb_price(cfg):
+    """1 GB'nin TL fiyatı (Ayarlar > Karakter durumu > '1 GB kaç TL'; elle girilir) ya da None."""
+    p = parse_dec(cfg.get("gb_tl"), 0.0)
+    return p if 0 < p < 1e7 else None
+
+
+def tl_rate(cfg):
+    """1 coin kaç TL (GB fiyatı / 1 GB'nin coin karşılığı); GB fiyatı girilmemişse None."""
+    p = gb_price(cfg)
+    try:
+        per = int(cfg.get("gb_coin") or 0)
+    except (TypeError, ValueError):
+        per = 0
+    return p / float(per) if p and per > 0 else None
+
+
 def version_tuple(v):
     """'v4.3.1' -> (4, 3, 1)"""
     return tuple(int(x) for x in re.findall(r"\d+", v or "")[:4])
@@ -292,7 +336,7 @@ POT_DIRS = [os.path.join(APP_DIR, "potlar"), os.path.join(RES_DIR, "potlar")]   
 
 
 # Kritik uyarılar: Telegram'ın sessiz saatlerinde de sesli gelir
-CRITICAL_KINDS = ("dead", "dc", "oyun", "kendi_can")
+CRITICAL_KINDS = ("dead", "dc", "oyun", "donma", "kendi_can")
 
 
 ITEM_VOCAB = [
@@ -332,6 +376,24 @@ def _valid_box(v):
             and v[2] > v[0] and v[3] > v[1])
 
 
+def engin_ayari(user):
+    """4.8 (birleştirme): Engin'in ko_analiz programının ayar dosyası (ko_takip.json) da okunur — dosyalar bu programın
+    klasörüne taşınınca ayarlar kaybolmaz. Ortak adlı ayarlar (Telegram, parti üyeleri, bölgeler, spot...) zaten aynıdır;
+    adı farklı olanlar burada çevrilir. Bizim ayarı olan dosyaya dokunulmaz (yalnız eksik olan doldurulur)."""
+    ur = user.get("regions")
+    if isinstance(ur, dict) and "self_hp" not in ur and _valid_box(ur.get("self")):
+        b = [int(x) for x in ur["self"]]        # onda barların çerçevesiyle; bizde içindeki sayılar ('1690/2373')
+        box = [b[0] + 10, b[1] + 3, b[2] - 30, b[3] - 6]
+        if _valid_box(box):
+            ur["self_hp"] = box
+    if not str(user.get("gb_tl") or "").strip() and str(user.get("gb_manual") or "").strip():
+        user["gb_tl"] = str(user["gb_manual"]).strip()              # GB'nin TL fiyatı
+    if "market_api" not in user and str(user.get("market_url") or "").lower().startswith("https://") \
+            and "enucuzgb" not in str(user.get("market_url")).lower():
+        user["market_api"] = str(user["market_url"]).strip()        # pazar servisi adresi
+    return user
+
+
 def load_config(path):
     cfg = json.loads(json.dumps(DEFAULT_CONFIG))
     try:
@@ -343,6 +405,7 @@ def load_config(path):
         return cfg
     if "regions" in user and "regions_space" not in user:
         user["regions_space"] = "screen"        # v2.0 ve öncesi: ekran koordinatı
+    engin_ayari(user)
     for k, v in user.items():
         if k == "regions" and isinstance(v, dict):
             for rk, rv in v.items():
@@ -367,10 +430,16 @@ def load_config(path):
                             for k, v in (cfg.get("hesap_setleri") or {}).items() if k and isinstance(v, dict)}
     cfg["genie_minutes"] = max(1, min(120, cfg["genie_minutes"]))
     cfg["inv_free"] = max(0, min(20, cfg["inv_free"]))
+    cfg["inv_warn_min"] = max(0, min(120, cfg["inv_warn_min"]))
     cfg["inv_cols"] = max(1, min(12, cfg["inv_cols"]))
     cfg["inv_rows"] = max(1, min(10, cfg["inv_rows"]))
     cfg["stop_after_h"] = max(0, min(48, cfg["stop_after_h"]))
     cfg["report_min_min"] = max(0, min(240, cfg["report_min_min"]))
+    cfg["goal"] = max(0, min(10 ** 13, cfg["goal"]))                      # 4.8: oturum hedefi
+    cfg["freeze_sec"] = max(15, min(600, cfg["freeze_sec"]))
+    cfg["gb_coin"] = max(1, min(10 ** 12, cfg["gb_coin"]))
+    if not gb_price(cfg):
+        cfg["gb_tl"] = ""
     try:
         cfg["mini_alpha"] = max(0.3, min(1.0, float(cfg.get("mini_alpha", 1.0))))     # 4.8: mini ekran saydamlığı
     except (TypeError, ValueError):

@@ -2,7 +2,18 @@
 hesaplanır: aynı satıcının aynı fiyatlı ilanları teke indirilir, uç değerler (çeyrekler arası açıklığın 1,5 katı dışı)
 atılır, kalanların medyanı (ya da ortalaması) alınır. Arayüzden bağımsızdır.
 4.8: ilanlar 'Pazar Fiyat API'sinden (önbellekli JSON, X-API-Key ile) alınır; enucuzgb.com 23.11'den beri otomatik
-erişimi engelliyordu (Cloudflare)."""
+erişimi engelliyordu (Cloudflare).
+
+KUYRUK (4.8 birleştirme; Engin'in programındaki yöntem, 30.11'de canlı serviste doğrulandı): servis fiyatları kendi
+önbelleğinden sunar; önbellekte olmayan / eskimiş eşya sorulunca asıl kaynağa gidilir (dakikada birkaç istek) ve istek
+sıraya girer. 'wait=false' ile sorulur: bağlantı hemen kapanır ve
+  * 200 + cache.refreshing yok        -> fiyat hazır (HIT / MISS; STALE ise tazelenemedi: not düşülür),
+  * 202 ya da cache.refreshing = true -> kayıt tazeleniyor: cache.retry_after_seconds sonra aynı istek yinelenir,
+  * 503                               -> o eşya şu an alınamıyor: birkaç kez denenir, olmazsa yalnız o eşya atlanır,
+  * 429                               -> Retry-After kısa ise beklenip bir kez yinelenir, değilse tur biter.
+Önce bütün eşyalar bir kez sorulur (hepsinin tazelemesi serviste birlikte başlar), sonra sırada bekleyenler süreleri
+doldukça yinelenir; toplam bekleme MAX_WAIT'i aşarsa eldeki eski ilanlar kullanılır. (Eskiden 'wait' verilmiyordu:
+önbelleksiz her eşya bağlantıyı 150 sn'ye kadar açık tutuyor, 40 eşyalık tur saatlerce sürebiliyordu.)"""
 import datetime
 import hashlib
 import json
@@ -21,7 +32,10 @@ DEFAULT_API = "https://test.theai.com.tr"       # 4.8: Pazar Fiyat API (ayardaki
 API_PATH = "/api/v1/market"
 UA = "KO-Takip"
 MIN_N = 5                   # en az bu kadar tekil ilan yoksa fiyat verilmez (son bilinen kalır)
-TIMEOUT = 200               # servis önbellekte olmayan eşyada sıraya alır: yanıt 150 sn'ye kadar gecikebilir
+TIMEOUT = 30                # 4.8: 'wait=false' ile sorulur, yanıt hemen gelir (eskiden 200: servis bağlantıyı açık tutardı)
+MAX_WAIT = 600              # 4.8: sırada bekleyen eşyalar için bir turda en çok bu kadar sn beklenir
+PAGE = 1000                 # bir yanıttaki en çok ilan (servisin üst sınırı)
+MAX_PAGES = 5               # bir eşyanın bütün seviyeleri bu kadar sayfayı aşarsa kalanı okunmaz
 ENV_NAME = "PAZAR_API_KEY"   # 4.8: anahtar programın klasöründeki .env dosyasında (git'e gönderilmez)
 
 
@@ -171,6 +185,19 @@ class Blocked(Exception):
         self.retry, self.auth = retry, auth
 
 
+class Pending(Exception):
+    """4.8 (birleştirme): servis bu kaydı tazeliyor / şu an veremiyor: 'retry' sn sonra aynı istek yinelenmeli.
+    have: eldeki eski yanıt (varsa; bekleme süresi dolarsa o kullanılır). soft: kaynak yanıt vermiyor (503):
+    birkaç denemeden sonra yalnız o eşyadan vazgeçilir."""
+    def __init__(self, retry, have=None, why="sırada", soft=False):
+        Exception.__init__(self, why)
+        try:
+            retry = int(float(10 if retry is None else retry))
+        except (TypeError, ValueError):
+            retry = 10
+        self.retry, self.have, self.why, self.soft = max(2, min(180, retry)), have, why, soft
+
+
 def key_fp(key):
     """API anahtarının kısa izi (piyasa.json'a anahtarın kendisi yazılmaz; anahtar değişince hemen denensin diye)."""
     key = (key or "").strip()
@@ -193,6 +220,8 @@ def _http_get(url, timeout=10, key=None):
                 retry = int((e.headers or {}).get("Retry-After") or 0) or None
             except (TypeError, ValueError):
                 retry = None
+            if e.code == 503:              # 4.8: kaynak bu eşyayı şu an veremiyor (yerel kayıt da yok): tur bitmez
+                raise Pending(retry or 20, None, "veri kaynağı şu an yanıt vermiyor (503)", soft=True)
             raise Blocked("HTTP %d" % e.code, retry=retry)
         raise
     except (urllib.error.URLError, TimeoutError, ConnectionError) as e:
@@ -215,19 +244,67 @@ def _iso_t(s):
         return None
 
 
-def fetch(item, server, get=_http_get, kind="sell", match=None, base=DEFAULT_API, info=None):
+def query_url(base, item, server, kind="sell", match="exact", offset=0):
+    """İstek adresi. 'wait=false': servis yanıtı bekletmez (kayıt tazeleniyorsa 202 / cache.refreshing döner)."""
+    q = [("item", item), ("server", server.upper()), ("side", kind), ("match", match), ("limit", PAGE)]
+    if offset:
+        q.append(("offset", int(offset)))
+    q.append(("wait", "false"))
+    return (base or DEFAULT_API).rstrip("/") + API_PATH + "?" + urllib.parse.urlencode(q)
+
+
+def _ask(url, get, info=None, stale_ok=False):
+    """Tek istek + biçim denetimi: yanıt sözlüğü. Servis kaydı tazeliyorsa Pending (eldeki eski ilanlarla);
+    stale_ok: bekleme süresi doldu, tazeleniyor olsa da eldeki yanıt kullanılır (STALE diye işaretlenir).
+    info (dict): servisin önbellek durumu ('status': HIT / MISS / STALE) ve fiyatın güncellendiği an ('t')."""
+    d = get(url)
+    if not isinstance(d, dict) or not isinstance(d.get("items"), list):
+        raise ValueError("pazar cevabı beklenmedik: %s" % str(d)[:120])
+    c = d.get("cache") if isinstance(d.get("cache"), dict) else {}
+    status = str(c.get("status") or "")
+    if c.get("refreshing"):
+        # süre dolduysa (stale_ok) eldeki eski ilanlarla yetinilir; hiç ilan yoksa yine 'sırada' (ilan yok sayılmaz)
+        if not stale_ok or not d["items"]:
+            raise Pending(c.get("retry_after_seconds"), d if d["items"] else None,
+                          "tazeleniyor" if d["items"] else "servis sırada bekletiyor: yanıt gelmedi")
+        status = "STALE"
+    if info is not None:
+        info["status"] = status
+        info["t"] = _iso_t((d.get("summary") or {}).get("price_updated_at"))
+    return d
+
+
+def _more_pages(d, url_fn, get):
+    """İlk sayfaya sığmayan ilanlar (çok seviyeli / çok ilanlı eşya): kayıt önbellekte olduğu için hemen döner."""
+    items = d["items"]
+    try:
+        total = int((d.get("summary") or {}).get("total") or 0)
+    except (TypeError, ValueError):
+        total = 0
+    if total <= len(items) or len(items) < 100:
+        return items
+    items = list(items)
+    for _ in range(MAX_PAGES - 1):
+        if len(items) >= total:
+            break
+        try:
+            more = get(url_fn(len(items)))
+            more = more.get("items") if isinstance(more, dict) else None
+        except (Blocked, Pending, ValueError, OSError):
+            more = None
+        if not isinstance(more, list) or not more:
+            break
+        items.extend(more)
+    return items
+
+
+def fetch(item, server, get=_http_get, kind="sell", match=None, base=DEFAULT_API, info=None, stale_ok=False):
     """İlanlar: [(satıcı, fiyat, sunucu kanalı)] (adı 'match' (yoksa item) ile tam tutan, sunucusu 'server' ile başlayan).
     kind='sell': satış ilanları (pazarda satılan), 'buy': alış ilanları (alıcıların verdiği fiyat).
     4.8: Pazar Fiyat API: tam ad ('Raptor (+1)' derecesiyle) sorulur, ilanların hepsi (en çok 1000) alınır.
-    info (dict): servisin önbellek durumu ('status': HIT / MISS / STALE) ve fiyatın güncellendiği an ('t')."""
+    Servis kaydı tazeliyorsa Pending fırlatır (bkz. _ask)."""
     want = (match or item).strip()
-    q = urllib.parse.urlencode({"item": want, "server": server.upper(), "side": kind, "match": "exact", "limit": 1000})
-    d = get((base or DEFAULT_API).rstrip("/") + API_PATH + "?" + q)
-    if not isinstance(d, dict) or not isinstance(d.get("items"), list):
-        raise ValueError("pazar cevabı beklenmedik: %s" % str(d)[:120])
-    if info is not None:
-        info["status"] = str((d.get("cache") or {}).get("status") or "")
-        info["t"] = _iso_t((d.get("summary") or {}).get("price_updated_at"))
+    d = _ask(query_url(base, want, server, kind, "exact"), get, info, stale_ok)
     want = want.lower()
     out = []
     for it in d["items"]:
@@ -241,6 +318,28 @@ def fetch(item, server, get=_http_get, kind="sell", match=None, base=DEFAULT_API
         who = str(it.get("user_name", it.get("strUserName")) or "")
         if name.strip().lower() == want and price > 0 and srv.upper().startswith(server.upper()):
             out.append((who, price, srv))
+    return out
+
+
+def fetch_grades(item, server, get=_http_get, kind="sell", base=DEFAULT_API, info=None, stale_ok=False):
+    """4.8 (birleştirme): bir eşyanın BÜTÜN + seviyelerinin ilanları tek istekte ('match=contains'):
+    {seviye: [(satıcı, fiyat, sunucu kanalı)]}. Pazardaki yazım silah / zırhta 'Raptor (+7)', takılarda boşluksuz
+    'Kekuri Ring(+1)'; eki olmayan ad (takının +0'ı, seviyesiz eşya) 0. seviyedir. Adı başka olan ilanlar
+    ('Hepas Raptor (+3)', 'Exceptional Raptor (+1)') sayılmaz. 1000 ilanı aşan yanıtta sonraki sayfalar da okunur."""
+    want = itemdb.split_grade(item)[0].strip()
+    d = _ask(query_url(base, want, server, kind, "contains"), get, info, stale_ok)
+    rows = _more_pages(d, lambda off: query_url(base, want, server, kind, "contains", off), get)
+    out = {}
+    for it in rows:
+        try:
+            name = str(it.get("item_name", it.get("ItemName", "")) or "")
+            price = int(it.get("item_price", it.get("ItemPrice")) or 0)
+        except (AttributeError, TypeError, ValueError):
+            continue
+        b, g = itemdb.split_grade(name)
+        srv = str(it.get("server_name", it.get("strServerName")) or "")
+        if b.lower() == want.lower() and price > 0 and srv.upper().startswith(server.upper()):
+            out.setdefault(g or 0, []).append((str(it.get("user_name", it.get("strUserName")) or ""), price, srv))
     return out
 
 
@@ -288,7 +387,9 @@ def item_value(sell, buy, mode):
 class Market(object):
     """Önbellekli pazar fiyatları. prices(cfg): TANE fiyatı {'genie': 421000, ...} (Potlar'daki adın küçük harfi).
     Önbellek 'piyasa.json': {ad: {'item', 'price' (ilan / paket fiyatı), 'n', 'out', 't'}, '_err': ..., '_t': ...}."""
-    GAP = 1.5                       # 4.8: istekler arası bekleme (sn): siteye art arda yüklenme
+    GAP = 0.2                       # 4.8: istekler arası kısa nefes (sn); sırayı servis kendisi yönetir (wait=false)
+    MAX_WAIT = MAX_WAIT             # sırada bekleyenler için bir turda toplam bekleme (sn)
+    RETRY_429 = 120                 # 429'da Retry-After bu kadar sn'yi aşmıyorsa beklenip bir kez yinelenir
     BACKOFF_H = (1, 2, 4, 8, 12)    # 4.8: site engellerse sonraki denemeler (saat)
 
     def __init__(self, path, get=_http_get, gap=None):
@@ -402,12 +503,18 @@ class Market(object):
             if st["n"] and self.gap:
                 time.sleep(self.gap)
             st["n"] += 1
-            try:
-                d = _http_get(url, timeout=TIMEOUT, key=key) if real else self.get(url)
-            except Blocked as e:
-                st["blocked"] = str(e) or "engellendi"
-                st["retry"], st["auth"] = getattr(e, "retry", None), getattr(e, "auth", False)
-                raise
+            for again in (False, True):
+                try:
+                    d = _http_get(url, timeout=TIMEOUT, key=key) if real else self.get(url)
+                    break
+                except Blocked as e:
+                    r = getattr(e, "retry", None)
+                    if not again and r and not getattr(e, "auth", False) and r <= self.RETRY_429:
+                        time.sleep(r)          # 429: servis kısa bir bekleme istedi; bir kez yinelenir
+                        continue
+                    st["blocked"] = str(e) or "engellendi"
+                    st["retry"], st["auth"] = r, getattr(e, "auth", False)
+                    raise
             st["ok"] += 1
             return d
 
@@ -417,43 +524,87 @@ class Market(object):
                 errs.append("%s: servisteki kayıt eski (güncellenemedi)" % label)
             return info.get("t") or time.time()
 
-        for name, item, _pack in parse_items(cfg.get("market_items", "")):
+        esya = {}
+
+        def pot_job(name, item):
+            def fn(final):
+                inf = {}
+                r = robust_price(fetch(item, server, get, base=base, info=inf, stale_ok=final), mode)
+                if r is None:
+                    errs.append("%s: pazarda yeterli ilan yok" % item)
+                    return
+                new[name.lower()] = {"name": name, "item": item, "price": r[0], "n": r[1], "out": r[2],
+                                     "t": stamp(inf, item)}
+            return fn
+
+        def item_job(b, labels):
+            """Bir eşyanın (temel ad) satış + alış ilanları tek 'contains' isteğiyle: seviyesiz etiket ('Raptor': düz adlı
+            ilanlar, yoksa '(+1)' ilanları) ve işaretlenmiş + seviyeleri ('Raptor (+7)') aynı yanıttan seçilir."""
+            def fn(final):
+                inf, got, pend = {}, {}, []
+                for kind in ("sell", "buy"):       # ikisi de sorulur: tazelemeleri serviste birlikte başlasın
+                    try:
+                        got[kind] = fetch_grades(b, server, get, kind, base=base, info=inf if kind == "sell" else None,
+                                                 stale_ok=final)
+                    except Pending as e:
+                        pend.append(e)
+                if pend and (not final or not got):
+                    raise Pending(max(e.retry for e in pend), None, pend[0].why, all(e.soft for e in pend))
+                if pend:                           # süre doldu: bir yön geldi, öteki gelmedi -> gelen kullanılır
+                    inf["status"] = "STALE"
+                    got = {kind: got.get(kind) or {} for kind in ("sell", "buy")}
+                t = stamp(inf, b)
+                for label, lv in labels:
+                    if lv is None:
+                        s_l, b_l, var = got["sell"].get(0, []), got["buy"].get(0, []), ""
+                        if not s_l and not b_l:
+                            # 4.6.9: silahlar pazarda artısıyla satılıyor ('Raptor (+1)'); drop genelde +1
+                            s_l, b_l = got["sell"].get(1, []), got["buy"].get(1, [])
+                            var = "+1" if (s_l or b_l) else ""
+                        r = best_prices(s_l, b_l)
+                        esya[label.lower()] = {"name": label, "sell": r[0], "buy": r[1], "ns": r[2], "nb": r[3],
+                                               "var": var, "t": t}
+                    else:
+                        r = best_prices(got["sell"].get(lv, []), got["buy"].get(lv, []))
+                        esya[label.lower()] = {"name": label, "sell": r[0], "buy": r[1], "ns": r[2], "nb": r[3],
+                                               "var": "", "t": t, "lv": lv}
+            return fn
+
+        jobs = [(item, pot_job(name, item)) for name, item, _pack in parse_items(cfg.get("market_items", ""))]
+        if items and cfg.get("market_items_auto", True):
+            groups = {}                                # temel ad -> [(etiket, seviye | None)] (ilk görülme sırasıyla)
+            for name in items:
+                b, lv = itemdb.split_grade(name)
+                groups.setdefault(b, []).append((name, lv))
+            jobs += [(b, item_job(b, labels)) for b, labels in groups.items()]
+
+        waiting = []                                   # [zamanı, etiket, iş, deneme]
+
+        def run(label, fn, tries=0, final=False):
+            try:
+                fn(final)
+            except Pending as e:
+                if final or (e.soft and tries >= 3):
+                    errs.append("%s: %s" % (label, e.why))
+                else:
+                    waiting.append([time.time() + e.retry, label, fn, tries + 1])
+            except Exception as e:                     # ağ / site hatası: son bilinen fiyat kalır
+                errs.append("%s: %s" % (label, str(e)[:80]))
+
+        for label, fn in jobs:                         # 1. tur: her eşya bir kez sorulur (beklemeden)
             if st["blocked"]:
                 break
-            inf = {}
-            try:
-                r = robust_price(fetch(item, server, get, base=base, info=inf), mode)
-            except Exception as e:                 # ağ / site hatası: son bilinen fiyat kalır
-                errs.append("%s: %s" % (item, str(e)[:80]))
-                continue
-            if r is None:
-                errs.append("%s: pazarda yeterli ilan yok" % item)
-                continue
-            new[name.lower()] = {"name": name, "item": item, "price": r[0], "n": r[1], "out": r[2],
-                                 "t": stamp(inf, item)}
-        esya = {}
-        if items and cfg.get("market_items_auto", True):
-            for name in items:
-                if st["blocked"]:
-                    break
-                inf = {}
-                try:
-                    s_l = fetch(name, server, get, "sell", base=base, info=inf)
-                    b_l = fetch(name, server, get, "buy", base=base)
-                    var = ""
-                    if not s_l and not b_l:
-                        # 4.6.9: silahlar pazarda artısıyla satılıyor ('Raptor (+1)'); drop genelde +1
-                        p1 = name + " (+1)"
-                        inf = {}
-                        s_l = fetch(name, server, get, "sell", match=p1, base=base, info=inf)
-                        b_l = fetch(name, server, get, "buy", match=p1, base=base)
-                        var = "+1" if (s_l or b_l) else ""
-                    r = best_prices(s_l, b_l)
-                except Exception as e:
-                    errs.append("%s: %s" % (name, str(e)[:80]))
-                    continue
-                esya[name.lower()] = {"name": name, "sell": r[0], "buy": r[1], "ns": r[2], "nb": r[3], "var": var,
-                                      "t": stamp(inf, name)}
+            run(label, fn)
+        deadline = time.time() + self.MAX_WAIT
+        st["queued"] = len(waiting)
+        while waiting and not st["blocked"]:           # 2. tur: sırada bekleyenler, süreleri doldukça
+            waiting.sort(key=lambda w: w[0])
+            due, label, fn, tries = waiting.pop(0)
+            final = due > deadline                     # süre doldu: eldeki (eski) ilanlarla yetinilir
+            wait = min(due, deadline) - time.time()
+            if wait > 0:
+                time.sleep(wait)
+            run(label, fn, tries, final)
         with self.lock:
             for k, v in new.items():
                 self.data[k] = v

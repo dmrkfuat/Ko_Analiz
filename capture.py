@@ -65,6 +65,8 @@ if IS_WIN:
     _sig(user32.GetWindowThreadProcessId, [wintypes.HWND, ctypes.POINTER(wintypes.DWORD)], wintypes.DWORD)
     _sig(user32.GetWindowTextLengthW, [wintypes.HWND], ctypes.c_int)
     _sig(user32.GetWindowTextW, [wintypes.HWND, wintypes.LPWSTR, ctypes.c_int], ctypes.c_int)
+    _sig(user32.InternalGetWindowText, [wintypes.HWND, wintypes.LPWSTR, ctypes.c_int], ctypes.c_int)
+    _sig(user32.IsHungAppWindow, [wintypes.HWND], wintypes.BOOL)
     _sig(user32.GetClassNameW, [wintypes.HWND, wintypes.LPWSTR, ctypes.c_int], ctypes.c_int)
     _sig(user32.GetClientRect, [wintypes.HWND, ctypes.POINTER(wintypes.RECT)], wintypes.BOOL)
     _sig(user32.GetWindowRect, [wintypes.HWND, ctypes.POINTER(wintypes.RECT)], wintypes.BOOL)
@@ -111,9 +113,13 @@ if IS_WIN:
         return name
 
     def _title(hwnd):
-        n = user32.GetWindowTextLengthW(hwnd)
-        buf = ctypes.create_unicode_buffer(n + 1)
-        user32.GetWindowTextW(hwnd, buf, n + 1)
+        """Pencere başlığı — pencereye MESAJ GÖNDERMEDEN (InternalGetWindowText). 4.8 (birleştirme, Engin'in
+        düzeltmesi): GetWindowText, pencere KENDİ sürecimize aitse (ana pencere, mini ekran, tepsi simgesinin gizli
+        penceresi) o pencerenin iş parçacığına WM_GETTEXT gönderip yanıtını bekler; o iş parçacığı o sırada başka bir
+        iş parçacığını bekliyorsa program kilitlenir. Pencere listesi okuma döngüsünden, Telegram iş parçacığından ve
+        arayüzden çağrılıyor: başlık pencere yöneticisinin kendi kopyasından okunur, kimse beklenmez."""
+        buf = ctypes.create_unicode_buffer(512)
+        user32.InternalGetWindowText(hwnd, buf, 512)
         return buf.value
 
     def _class(hwnd):
@@ -153,6 +159,13 @@ if IS_WIN:
     def is_foreground(hwnd):
         fg = user32.GetForegroundWindow()
         return bool(fg) and int(fg) == int(hwnd)
+
+    def is_hung(hwnd):
+        """Pencere 'yanıt vermiyor' durumunda mı (Windows'un kendi ölçütü). 4.8 (birleştirme): 'oyun dondu' uyarısı."""
+        try:
+            return bool(hwnd) and bool(user32.IsHungAppWindow(hwnd))
+        except Exception:
+            return False
 
     def client_rect(hwnd):
         """(ekrandaki_x, ekrandaki_y, genişlik, yükseklik)"""
@@ -218,6 +231,9 @@ else:
     def is_foreground(hwnd):
         return True
 
+    def is_hung(hwnd):
+        return False
+
     def client_rect(hwnd):
         return None
 
@@ -275,6 +291,7 @@ class WGCSource(object):
         self.hwnd = int(hwnd)
         self.frame = None
         self.t = 0.0
+        self.t_arr = 0.0              # 4.8: oyundan gelen son karenin zamanı (kopyalanmasa da): 'oyun dondu' ölçüsü
         self.arrivals = 0             # oyunun ürettiği kare sayısı (hız ölçümü)
         self.closed = False
         self.started = time.time()
@@ -293,6 +310,7 @@ class WGCSource(object):
                         return
                     now = time.time()
                     src.arrivals += 1
+                    src.t_arr = now
                     if now - src.t < src.MIN_GAP:
                         return
                     buf = np.ascontiguousarray(frame.frame_buffer[:, :, :3])
@@ -397,6 +415,12 @@ class Capturer(object):
     def window_lost(self):
         """Oyun penceresi bu oturumda görüldü ama artık yok (oyun kapanmış olabilir)."""
         return self.ever_found and self.hwnd is None
+
+    def frame_age(self):
+        """Oyunun ürettiği son yeni karenin yaşı (sn); pencereden (WGC) okunmuyorsa ya da henüz kare gelmediyse None."""
+        if self._wgc is None or not self._wgc.t_arr:
+            return None
+        return time.time() - self._wgc.t_arr
 
     def client_rect(self):
         return client_rect(self.hwnd) if self.hwnd else None

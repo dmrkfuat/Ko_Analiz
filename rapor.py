@@ -32,8 +32,41 @@ def fmt_int(n):
     return format(int(n), ",").replace(",", ".")
 
 
+def fmt_tl(v):
+    """TL tutarı: 1.234 / 99,50 / 0,75 (100 TL ve üstü kuruşsuz)."""
+    v = float(v or 0)
+    if abs(v) >= 100:
+        return ("−" if v < 0 else "") + fmt_int(abs(round(v)))
+    t = ("%.2f" % abs(v)).replace(".", ",")
+    return ("−" if v < 0 and t != "0,00" else "") + t
+
+
+def tl_text(rate, coins, pre="≈ "):
+    """Coin tutarının TL karşılığı ('≈ 1.234 ₺'). rate: 1 coin kaç TL (core.tl_rate / anlık görüntüdeki 'tl_rate');
+    GB fiyatı girilmemişse (rate yok) boş metin."""
+    if not rate:
+        return ""
+    return "%s%s ₺" % (pre, fmt_tl(float(coins or 0) * rate))
+
+
+def goal_text(s):
+    """Oturum hedefi satırı: 'hedef 20M · %62 · ~1 sa 12 dk kaldı' / 'hedef 20M ✓'. Hedef yoksa boş metin."""
+    goal = int(s.get("goal") or 0)
+    if goal <= 0:
+        return ""
+    val = int(s.get("value_me") or 0)
+    if val >= goal:
+        return "hedef %s ✓" % fmt_coin(goal)
+    t = "hedef %s · %%%d" % (fmt_coin(goal), int(100.0 * val / goal))
+    act = int(s.get("active_sec") or 0)
+    if act >= 300 and val > 0:
+        t += " · ~%s kaldı" % fmt_eta((goal - val) * act / float(val))
+    return t
+
+
 # --------------------------------------------------------------- rapor
 EVENT_KINDS = {"dead": "ölüm", "dc": "bağlantı kopması", "parti": "parti uyarısı", "oyun": "oyun kapanması",
+               "donma": "oyun donması",
                "genie": "Genie uyarısı", "envanter": "envanter dolu", "can": "düşük can", "degerli": "değerli drop",
                "takilma": "kazanç yok (takılma)", "kendi_can": "kendi canın düşük", "mana": "mana az",
                "agirlik": "ağırlık dolu", "pot": "pot azaldı", "yabanci": "yabancı oyuncu"}
@@ -369,6 +402,13 @@ def build_report(t):
         if s.get("party_size", 1) > 1:
             v += " (%d kişi, coin ortak)" % s["party_size"]
         lines.append(v)
+        if s.get("tl_rate"):                                 # 4.8: TL karşılığı (1 GB'nin TL fiyatından)
+            lines.append("TL karşılığı: %s%s  (1 GB = %s ₺)" % (
+                tl_text(s["tl_rate"], me), " · saatte %s" % tl_text(s["tl_rate"], me * 3600.0 / dur) if dur >= 300 else "",
+                fmt_tl(s["tl_rate"] * 100000000)))
+        if s.get("goal"):                                    # 4.8: oturum hedefi
+            lines.append("Oturum hedefi: %s — %s" % (fmt_coin(s["goal"]), "ulaşıldı" if me >= s["goal"] else
+                                                      "ulaşılamadı (%%%d)" % int(100.0 * me / s["goal"])))
     if s.get("satis"):                                       # 4.8: gerçek satış fiyatları
         lines.append("Satış fiyatıyla: " + ", ".join("%s %s" % (k, fmt_coin(v)) for k, v in sorted(s["satis"].items())))
     pl = pot_line(s, dur)
@@ -449,8 +489,9 @@ def build_html(t, base_dir=None):
         e(datetime.datetime.fromtimestamp(s["ended"] or time.time()).strftime(fmt)), _hms(dur)))
     if s.get("value_total"):
         me = s.get("value_me", s["value_total"])
-        parts.append("<div class='big'>Tahmini kazancın: %s%s <small>(parti toplamı %s)</small></div>" % (
-            fmt_coin(me), " · saatte ~%s" % fmt_coin(me * 3600.0 / dur) if dur >= 300 else "", fmt_coin(s["value_total"])))
+        parts.append("<div class='big'>Tahmini kazancın: %s%s%s <small>(parti toplamı %s)</small></div>" % (
+            fmt_coin(me), " · saatte ~%s" % fmt_coin(me * 3600.0 / dur) if dur >= 300 else "",
+            " · " + e(tl_text(s.get("tl_rate"), me)) if s.get("tl_rate") else "", fmt_coin(s["value_total"])))
     pl = pot_line(s, dur)
     if pl:
         parts.append("<div class='meta'>%s</div>" % e(pl))

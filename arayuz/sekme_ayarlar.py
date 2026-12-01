@@ -10,6 +10,7 @@ from PIL import Image, ImageTk
 import bolge_bul
 import capture
 import core
+import itemdb
 import tracker
 import ui
 from arayuz.ortak import REGION_STEPS, BG, FG, PANEL, MUTED, GREEN, AMBER, PURPLE, CAPTURE_MODES
@@ -135,6 +136,8 @@ class AyarlarSekmesi(object):
         s = sec(0, "Envanter ve altın", "envanter penceresi açık kalmalı", ui.BLUE)
         switch(s, "inv_enabled", "Envanter dolunca uyar", "dolu slotlar piksel ölçülerek sayılır")
         row(s, "Kaç boş slot kalınca", lambda p: self._spin(p, strv("inv_free"), 0, 20), "0 = tamamen dolunca")
+        row(s, "Dolmadan kaç dk önce haber", lambda p: self._spin(p, strv("inv_warn_min"), 0, 120),
+            "doluş hızına göre tahmin · 0 = kapalı")
         row(s, "Izgara sütun / satır", lambda p: self._grid_pair(p), "Knight Online: 7 × 4")
         switch(s, "gold_enabled", "Envanterdeki altını oku", "net bakiye değişimi (harcamalar dahil)")
         switch(s, "inv_msg", "Oyundaki 'envanter dolu' mesajına da bak")
@@ -188,6 +191,14 @@ class AyarlarSekmesi(object):
             "Satış: en düşük satış ilanı (varsayılan) · Alış: en yüksek alış teklifi (çok düşük teklifler olabilir) · "
             "Orta: ikisinin ortalaması · pazarda düz adıyla yoksa '(+1)' ilanları kullanılır (silah droplarının çoğu +1)")
         row(s, "Son pazar fiyatları", market_lbl, "kaydedince ~1 dk içinde yenilenir · Telegram: /fiyat")
+        # 4.8 (birleştirme): TL karşılığı ve oturum hedefi
+        row(s, "1 GB kaç TL", lambda p: self._entry(p, strv("gb_tl"), 12),
+            "kazancın TL karşılığı bununla hesaplanır (ör. 380 ya da 380,50) · boş = TL gösterilmez · pazar servisi "
+            "GB'nin TL fiyatını vermez, elle girilir · Telegram: /gb 380")
+        self.sv["goal"] = tk.StringVar(value=itemdb.price_text(c.get("goal")) if c.get("goal") else "")
+        row(s, "Oturum hedefi", lambda p: self._entry(p, self.sv["goal"], 12),
+            "bu takipte ulaşmak istediğin kazanç (ör. 20m) · ulaşınca bir kez haber verilir (olay + Telegram), ana ekranda "
+            "ve mini ekranda yüzdesi görünür · boş = hedef yok · Telegram: /hedef 20m")
 
         s = sec(1, "Uyarılar", "acil durum bildirimleri", ui.RED)
         switch(s, "alarm_dead", "Karakter ölünce", "kırmızı şerit + ses + görev çubuğu")
@@ -196,6 +207,8 @@ class AyarlarSekmesi(object):
         switch(s, "party_change_enabled", "Parti üyesi katılınca / ayrılınca",
                "ad ad bildirir (coin paylaşımı değişir); Telegram'a da gider, alarm çalmaz")
         switch(s, "alarm_game", "Oyun penceresi kapanınca / çökünce")
+        switch(s, "alarm_freeze", "Oyun donunca",
+               "pencere açık ama oyun yanıt vermiyor ya da 45 sn'dir yeni görüntü üretmiyor (oyun öndeyken)")
         switch(s, "valuable_enabled", "Değerli drop düşünce", "Eşyalar'da ★ Değerli işaretli olanlar")
         self.sv["valuable_scope"] = tk.StringVar(value=c.get("valuable_scope", "all"))
         row(s, "Değerli drop kimin için", lambda p: ui.Segmented(p, self.sv["valuable_scope"],
@@ -256,7 +269,8 @@ class AyarlarSekmesi(object):
         switch(s, "tg_alarm", "Uyarıları gönder", "ölüm, DC, parti, envanter, Genie, can")
         switch(s, "tg_valuable", "Değerli drop'ları gönder")
         switch(s, "tg_photo", "Ekran görüntüsüyle gönder")
-        switch(s, "tg_commands", "Komutlara yanıt ver", "/durum /goruntu /pot /yakin /ozet /gun /hafta /rapor /duraklat /devam")
+        switch(s, "tg_commands", "Komutlara yanıt ver", "/menu (düğmeli menü) · /durum /goruntu /ozet /rapor /baslat /durdur /guncelle … (/yardim)")
+        switch(s, "tg_buttons", "Uyarıların altında düğmeler", "Görüntü · Durum · Gördüm (uyarıyı telefondan onayla)")
         row(s, "Özet aralığı (dk)", lambda p: self._spin(p, strv("tg_summary_min"), 0, 720), "her X dk kazanç özeti · 0 = kapalı")
         row(s, "Hatırlatma (dk)", lambda p: self._spin(p, strv("tg_repeat_min"), 0, 120),
             "ölüm / DC / oyun kapalı / takılma sürerse X dk'da bir yeniden · 0 = kapalı")
@@ -277,6 +291,9 @@ class AyarlarSekmesi(object):
 
         s = sec(1, "Sistem", "okuma ve uygulama", MUTED)
         switch(s, "tray_enabled", "Küçültünce sistem tepsisine gizle")
+        switch(s, "web_auto", "Açılışta web arayüzünü aç",
+               "web arayüzü ikinci bir penceredir (canlı durum, droplar, eşyalar, geçmiş); yalnız bu bilgisayardan "
+               "erişilir · istediğin an başlıktaki 'Web' düğmesiyle de açılır")
         switch(s, "autostart", "Windows açılınca başlat (tepside)")
         switch(s, "update_check", "Açılışta yeni sürüm var mı bak", "depodaki son sürümle karşılaştırır")
         switch(s, "items_sync", "Eşya fiyatlarını ortak listeden al",
@@ -344,7 +361,7 @@ class AyarlarSekmesi(object):
         c, sv = dict(self.cfg), self.sv
         try:
             for k in ("ref_party", "genie_minutes", "stop_after_h", "report_min_min", "fps",
-                      "inv_free", "inv_cols", "inv_rows", "self_mp_pct", "weight_pct",
+                      "inv_free", "inv_warn_min", "inv_cols", "inv_rows", "self_mp_pct", "weight_pct",
                       "stall_min", "stuck_min", "tg_summary_min", "tg_repeat_min", "stranger_learn_sec",
                       "stranger_repeat_min", "stranger_gap_min", "ks_drop_pct", "ks_window_min", "slot_radius",
                       "dry_value", "dry_mult", "tur_min_slots"):
@@ -357,6 +374,15 @@ class AyarlarSekmesi(object):
         except ValueError as e:
             messagebox.showerror("KO Takip", str(e) if "Saat" in str(e) else "Sayı alanlarına sadece rakam yaz.")
             return
+        try:                                                          # 4.8: TL karşılığı ve oturum hedefi
+            gb = sv["gb_tl"].get().strip()
+            if gb and not 0 < core.parse_dec(gb, -1.0) < 1e7:
+                raise ValueError("'1 GB kaç TL' sayı olmalı (ör. 380 ya da 380,50); boş = TL gösterilmez.")
+            goal = itemdb.parse_price(sv["goal"].get())
+        except ValueError as e:
+            messagebox.showerror("KO Takip", str(e))
+            return
+        c["gb_tl"], c["goal"] = gb, max(0, int(goal))
         for k, v in sv.items():
             if isinstance(v, tk.BooleanVar):
                 c[k] = bool(v.get())
@@ -395,6 +421,8 @@ class AyarlarSekmesi(object):
         if bool(old_auto) != bool(self.cfg["autostart"]):
             if not set_autostart(self.cfg["autostart"]):
                 messagebox.showwarning("KO Takip", "Windows açılışında başlatma ayarlanamadı (ayrıntı: hata_kaydi.txt).")
+        if self.worker:
+            self.worker.tracker.set_goal(self.cfg.get("goal"))            # 4.8: yeni hedef (aşılmışsa haber verilmez)
         self._setup_tray()
         self.cmb_spot.configure(values=self._spot_values())
         self.lbl_set.config(text="Kaydedildi %s" % datetime.datetime.now().strftime("%H:%M:%S"))
@@ -637,7 +665,10 @@ class AyarlarSekmesi(object):
             for i, ln in enumerate(lines):
                 state["auto"].append(cv.create_text(x0 + 14, y0 + 16 + 19 * i, anchor="w", font=("Segoe UI", 10),
                                                     fill="#00ff88" if ln.startswith("✓") else "#ffb347", text=ln[:130]))
-            cv.itemconfig(title, text="Otomatik: %d / %d bölge bulundu" % (len(found), len(names)))
+            sc = bolge_bul.son_olcek
+            state["scale"] = sc
+            cv.itemconfig(title, text="Otomatik: %d / %d bölge bulundu%s" % (
+                len(found), len(names), "" if sc == 1.0 else "  ·  arayüz ölçeği %.2f" % sc))
             cv.itemconfig(sub, text="Enter: kaydet  •  D: adım adım elle düzelt (bulunanlar hazır gelir)  •  Esc: iptal")
 
         def auto_save(_e=None):
@@ -645,9 +676,18 @@ class AyarlarSekmesi(object):
             n = sum(1 for r in state["res"].values() if r["bulundu"])
             top.destroy()
             self.deiconify()
+            sc = float(state.get("scale") or 1.0)
+            sc_old = float(self.cfg.get("ui_scale") or 1.0)
+            self.cfg["ui_scale"] = sc                       # 4.8: ölçülen arayüz ölçeği (bölgelerle birlikte kaydedilir)
             changed = self._calibrate_save(regions, space)
-            self.add_event("Bölgeler otomatik ayarlandı: %d / %d bulundu, %d bölge değişti"
-                           % (n, len(core.REGION_NAMES), len(changed)), "info")
+            if sc != sc_old:
+                if not changed:
+                    save_cfg_file(self.cfg)
+                if self.worker:
+                    self.worker.tracker.set_ui_scale(sc)
+            self.add_event("Bölgeler otomatik ayarlandı: %d / %d bulundu, %d bölge değişti%s"
+                           % (n, len(core.REGION_NAMES), len(changed), "" if sc == 1.0 else " · arayüz ölçeği %.2f" % sc),
+                           "info")
             if messagebox.askyesno("KO Takip", "Bölgeler otomatik ayarlandı ve kaydedildi (%d / %d bulundu).\n\n"
                                    "Şimdi 'Test Et' ile kontrol edeyim mi?" % (n, len(core.REGION_NAMES))):
                 self.run_test()

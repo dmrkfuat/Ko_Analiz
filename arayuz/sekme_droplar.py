@@ -426,6 +426,9 @@ class DroplarSekmesi(object):
         if who:                                                                    # 4.8: drop düzeltme
             m.add_command(label="Yanlış okundu: aslında…",
                           command=lambda w=who, l=self._tree_rows[iid]: self._fix_drop_dialog(w, l))
+            if self.itemdb.resolve(self._tree_rows[iid])[0] in self.itemdb.items:  # 4.8: + seviyesi
+                m.add_command(label="+ seviyesi işaretle…",
+                              command=lambda w=who, l=self._tree_rows[iid]: self._grade_dialog(w, l))
         m.add_command(label="Satıldı: satış fiyatı gir…",                         # 4.8: gerçek satış fiyatı
                       command=lambda l=self._tree_rows[iid]: self._sale_dialog(l))
         m.tk_popup(e.x_root, e.y_root)
@@ -489,6 +492,125 @@ class DroplarSekmesi(object):
         cb.focus_set()
         win.grab_set()
         self._fix_win = win                                   # test
+
+    # ---- 4.8 (birleştirme): + seviyesi
+    def _grade_drops(self, who, base, limit=40):
+        """Kişinin bu eşyadaki (her seviyesiyle) dropları, en yenisi başta: [(zaman, etiket, seviye)]."""
+        tr = self.worker.tracker if self.worker else None
+        if tr is None:
+            return []
+        out, bg = [], self.itemdb.base_grade(base)
+        with tr.lock:
+            for t, w, label in reversed(tr.drop_log):
+                if w != who:
+                    continue
+                b, lv = tr.itemdb.resolve(label)
+                if b == base:
+                    out.append((t, label, bg if lv is None else lv))
+                    if len(out) >= limit:
+                        break
+        return out
+
+    def _grade_set(self, who, label, level, ts=None):
+        """Bir dropun + seviyesini işaretler. Dönüş: (yeni etiket, None) ya da (None, neden). Arayüz iş parçacığında."""
+        tr = self.worker.tracker if self.worker else None
+        if tr is None:
+            return None, "+ seviyesi takip sürerken işaretlenir."
+        try:
+            new = tr.set_grade(who, label, level, ts)
+        except ValueError as e:
+            return None, str(e)
+        self._grade_after(new)
+        return new, None
+
+    def _grade_after(self, new):
+        """İşaretlemeden sonra: yeni seviye eşya listesine (fiyatsız) yazılır; eşya Değerli ise fiyatı pazardan sorulur."""
+        base, lv = self.itemdb.resolve(new)
+        if lv is not None and self.itemdb.want_level(base, lv):
+            self._items_changed()
+            if self.itemdb.valuable(base):
+                self._market_force = True
+                self._market_tick()
+        elif self.worker:
+            self._refresh(self.worker.tracker.snapshot(), force=True)
+
+    def _grade_dialog(self, who, label):
+        """'+ seviyesi işaretle…': oyunun mesajında eşyanın + seviyesi yazmaz; drop varsayılan seviyede sayılır. Buradan
+        kişinin o eşyadaki droplarından biri seçilip gerçek seviyesi işaretlenir (kazanç o seviyenin fiyatıyla)."""
+        if not self.worker:
+            messagebox.showinfo("KO Takip", "+ seviyesi takip sürerken işaretlenir.")
+            return
+        base = self.itemdb.resolve(label)[0]
+        if base not in self.itemdb.items:
+            messagebox.showinfo("KO Takip", "Önce eşyayı listeye ekle: %s" % label)
+            return
+        win = tk.Toplevel(self)
+        win.title("+ seviyesi")
+        win.configure(bg=PANEL)
+        win.geometry("+%d+%d" % (self.winfo_rootx() + 80, self.winfo_rooty() + 180))
+        win.transient(self)
+        win.resizable(False, False)
+        tk.Frame(win, bg=ui.GOLD, height=3).pack(fill="x")
+        hf = tk.Frame(win, bg=PANEL)
+        hf.pack(fill="x", padx=18, pady=(14, 6))
+        tk.Label(hf, text="+ SEVİYESİ", bg=PANEL, fg=MUTED, font=ui.font(8, "bold")).pack(anchor="w")
+        tk.Label(hf, text="%s  ·  %s" % (who, base), bg=PANEL, fg=FG, font=ui.font(13, "bold")).pack(anchor="w")
+        bg = self.itemdb.base_grade(base)
+        tk.Label(hf, text="Oyunun mesajında seviye yazmaz: drop +%d sayılır. Farklı düştüyse dropu seç, seviyesine bas." % bg,
+                 bg=PANEL, fg=MUTED, font=ui.font(9)).pack(anchor="w", pady=(2, 0))
+        lb = tk.Listbox(win, bg=ui.PANEL2, fg=FG, relief="flat", height=7, width=52, highlightthickness=0, bd=0,
+                        font=("Consolas", 10), selectbackground="#1f3b63", activestyle="none", exportselection=False)
+        lb.pack(fill="x", padx=18, pady=(6, 8))
+        lf = tk.Frame(win, bg=PANEL)
+        lf.pack(fill="x", padx=18)
+        info = tk.Label(win, text="", bg=PANEL, fg=ui.CYAN, font=ui.font(9), anchor="w", justify="left")
+        info.pack(fill="x", padx=18, pady=(8, 0))
+        st = {"rows": []}
+
+        def fill(keep=0):
+            st["rows"] = self._grade_drops(who, base)
+            lb.delete(0, "end")
+            prices = self.worker.tracker.snapshot()["prices"] if self.worker else {}
+            for t, l, lv in st["rows"]:
+                p = prices.get(l)
+                lb.insert("end", "%s   +%-2d  %s%s" % (datetime.datetime.fromtimestamp(t).strftime("%H:%M:%S"), lv,
+                                                       core.fmt_coin(p) if p else "fiyatı yok",
+                                                       "   (varsayılan)" if lv == bg else ""))
+            if st["rows"]:
+                lb.selection_set(min(keep, len(st["rows"]) - 1))
+
+        def pick(level):
+            sel = lb.curselection()
+            if not sel or not st["rows"]:
+                return
+            t, l, _lv = st["rows"][sel[0]]
+            new, err = self._grade_set(who, l, level, t)
+            if err:
+                messagebox.showinfo("KO Takip", err, parent=win)
+                return
+            p = self.itemdb.level_price(new)
+            info.config(text="İşaretlendi: %s%s" % (new if new != base else "%s (+%d)" % (base, bg), (
+                " · tanesi %s" % core.fmt_coin(p)) if p else (
+                " · bu seviyenin fiyatı girilmedi: pazardan soruluyor, gelene dek +%d fiyatı sayılır" % bg
+                if new != base else "")))
+            fill(sel[0])
+
+        for i in range(0, 11):
+            b = ui.Btn(lf, "+%d" % i, lambda i=i: pick(i), kind="amber" if i == bg else "ghost")
+            b.grid(row=0, column=i, padx=(0, 4))
+        bf = tk.Frame(win, bg=PANEL)
+        bf.pack(fill="x", padx=18, pady=(12, 16))
+        self._btn(bf, "Kapat", win.destroy).pack(side="left")
+        tk.Label(bf, text="Seviye fiyatları: Eşyalar sekmesi → + seviye fiyatları", bg=PANEL, fg=MUTED,
+                 font=ui.font(8)).pack(side="left", padx=12)
+        win.bind("<Escape>", lambda e: win.destroy())
+        fill()
+        want = next((i for i, r in enumerate(st["rows"]) if r[1] == label), 0)      # tıklanan satırın son dropu
+        if st["rows"]:
+            lb.selection_clear(0, "end")
+            lb.selection_set(want)
+        win.grab_set()
+        self._grade_win, self._grade_pick = win, pick                                # test
 
     # ---- 4.8: gerçek satış fiyatı
     def _sale_dialog(self, label):
@@ -645,7 +767,7 @@ class DroplarSekmesi(object):
         m.tk_popup(e.x_root, e.y_root)
 
     def _char_menu(self, e, name):
-        others = [n for n in self._tree_names.values() if n != name]
+        others = [n for n in self._tree_names.values() if n != name and n != core.UNREAD_NAME]
         m = tk.Menu(self, tearoff=0, bg=PANEL, fg=FG, activebackground="#2f6fed")
         m.add_command(label="Yalnız bunu açık bırak", command=lambda: self._tree_set_all(False, keep=name))   # 4.8
         m.add_command(label="Hepsini kapat", command=lambda: self._tree_set_all(False))
@@ -655,7 +777,8 @@ class DroplarSekmesi(object):
         for o in others:
             sub.add_command(label=o, command=lambda o=o: self._merge(name, o))
         m.add_cascade(label="Bu kişi aslında… (birleştir)", menu=sub, state="normal" if others else "disabled")
-        m.add_command(label="Parti üyelerine ekle (Ayarlar)", command=lambda: self._add_member(name))
+        m.add_command(label="Parti üyelerine ekle (Ayarlar)", command=lambda: self._add_member(name),
+                      state="disabled" if name == core.UNREAD_NAME else "normal")
         m.tk_popup(e.x_root, e.y_root)
 
     def _merge(self, src, dst):
@@ -756,6 +879,8 @@ class DroplarSekmesi(object):
                     return
                 k = var_kind.get()
                 name = self.itemdb.set(name, price, k == "valuable", old_name=label if known else None, junk=k == "junk")
+                if known and name != label and self.worker:
+                    self.worker.tracker.rename_item(label, name)   # 4.8: süren takipteki sayım da yeni ada geçer
                 if name != label and not known:
                     self.itemdb.add_alias(name, label)      # okunan yazım da bu eşyaya bağlansın
                 msg = "'%s' eşya listesine kaydedildi" % name

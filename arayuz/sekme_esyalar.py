@@ -89,6 +89,19 @@ class EsyalarSekmesi(object):
         self.lbl_imarket = tk.Label(b, text="", bg=PANEL, fg=ui.CYAN, font=ui.font(9), anchor="w", justify="left",
                                     wraplength=340)
         self.lbl_imarket.pack(anchor="w", fill="x", pady=(0, 8))
+        # 4.8 (birleştirme): + seviyesi fiyatları ve eşyanın düştüğü (varsayılan) seviye
+        lf = tk.Frame(b, bg=PANEL)
+        lf.pack(fill="x", pady=(0, 8))
+        tk.Label(lf, text="+ SEVİYE FİYATLARI  (ör. 5=27m, 7=120m)", bg=PANEL, fg=MUTED,
+                 font=ui.font(8, "bold")).grid(row=0, column=0, sticky="w")
+        tk.Label(lf, text="DÜŞEN SEVİYE", bg=PANEL, fg=MUTED, font=ui.font(8, "bold")).grid(row=0, column=1, sticky="w",
+                                                                                          padx=(8, 0))
+        self.var_ilv = tk.StringVar()
+        self._entry(lf, self.var_ilv, 20).grid(row=1, column=0, sticky="we", ipady=5, pady=(2, 0))
+        self.var_ibg = tk.StringVar(value="1")
+        ui.Segmented(lf, self.var_ibg, [("1", "+1", "#3a4250"), ("0", "+0 (takı)", "#3a4250")]).grid(
+            row=1, column=1, sticky="e", padx=(8, 0), pady=(2, 0))
+        lf.grid_columnconfigure(0, weight=1)
         tk.Label(b, text="TÜR", bg=PANEL, fg=MUTED, font=ui.font(8, "bold")).pack(anchor="w")
         self.var_ikind = tk.StringVar(value="normal")
         ui.Segmented(b, self.var_ikind, [("normal", "Normal", "#3a4250"), ("valuable", "★ Değerli", AMBER),
@@ -132,8 +145,12 @@ class EsyalarSekmesi(object):
                 continue
             label = {"valuable": "★ DEĞERLİ", "junk": "DEĞERSİZ", "normal": "NORMAL"}[kind]
             earn = "—" if kind == "junk" else ("✗ hariç" if v.get("noearn") else "✓ dahil")
-            self.items_tree.insert("", "end", iid=n, values=(n, label, earn,
-                                                             core.fmt_coin(v["price"]) if v["price"] else "—",
+            lv = self.itemdb.levels(n)                       # 4.8: + seviyesi fiyatları fiyat sütununda
+            ptxt = core.fmt_coin(v["price"]) if v["price"] else "—"
+            if lv:
+                ptxt += "  ·  " + ", ".join("+%d %s" % (k, core.fmt_coin(p) if p else "?") for k, p in list(lv.items())[:3]) \
+                    + ("…" if len(lv) > 3 else "")
+            self.items_tree.insert("", "end", iid=n, values=(n, label, earn, ptxt,
                                                              self._market_cell(esya.get(n.lower()))),
                                    tags=(kind,) + (("noearn",) if v.get("noearn") and kind != "junk" else ()))
         for k, c in getattr(self, "ichips", {}).items():
@@ -208,13 +225,21 @@ class EsyalarSekmesi(object):
         self.var_iprice.set(str(v["price"]) if v["price"] else "")
         self.var_ikind.set("valuable" if v["valuable"] else ("junk" if v.get("junk") else "normal"))
         self.var_iearn.set("haric" if v.get("noearn") else "dahil")
-        m = ((self.market.info().get("_esya") or {}).get(n.lower())) if getattr(self, "market", None) else None
+        lv = self.itemdb.levels(n)                                           # 4.8: + seviyesi
+        self.var_ilv.set(itemdb.levels_text(lv))
+        self.var_ibg.set(str(self.itemdb.base_grade(n)))
+        es = (self.market.info().get("_esya") or {}) if getattr(self, "market", None) else {}
+        m = es.get(n.lower())
         if m:
             t = datetime.datetime.fromtimestamp(m["t"]).strftime("%d.%m %H:%M") if m.get("t") else ""
-            self.lbl_imarket.config(text="Pazar: %s · %s" % (self._market_cell(m), t))
+            txt = "Pazar: %s · %s" % (self._market_cell(m), t)
         else:
-            self.lbl_imarket.config(text="Pazar: — (yalnız ★ Değerli eşyalar pazardan çekilir)" if not v["valuable"]
-                                    else "Pazar: henüz çekilmedi")
+            txt = "Pazar: — (yalnız ★ Değerli eşyalar pazardan çekilir)" if not v["valuable"] else "Pazar: henüz çekilmedi"
+        for k in lv:                                                         # seviyelerin pazar fiyatı
+            ml = es.get(("%s (+%d)" % (n, k)).lower())
+            if ml:
+                txt += "\n+%d: %s" % (k, self._market_cell(ml))
+        self.lbl_imarket.config(text=txt)
         if len(sel) > 1:
             self.lbl_items_sel.config(text="%d eşya seçili" % len(sel))
 
@@ -225,6 +250,8 @@ class EsyalarSekmesi(object):
         self.var_iprice.set("")
         self.var_ikind.set("normal")
         self.var_iearn.set("dahil")
+        self.var_ilv.set("")
+        self.var_ibg.set("1")
         self.lbl_imarket.config(text="")
 
     def _items_changed(self):
@@ -251,15 +278,43 @@ class EsyalarSekmesi(object):
         except ValueError as e:
             messagebox.showerror("KO Takip", str(e))
             return
-        old = self._item_sel if self._item_sel in self.itemdb.items else None
-        kind = self.var_ikind.get()
-        name = self.itemdb.set(name, price, kind == "valuable", old_name=old, junk=kind == "junk",
-                               noearn=self.var_iearn.get() == "haric")
-        self._items_changed()
+        try:
+            name = self._item_write(name, price, self.var_ikind.get(), old=self._item_sel,
+                                    noearn=self.var_iearn.get() == "haric", levels_text=self.var_ilv.get(),
+                                    bg=0 if self.var_ibg.get() == "0" else 1)
+        except ValueError as e:
+            messagebox.showerror("KO Takip", str(e))
+            return
         self._item_sel = name
         if self.items_tree.exists(name):
             self.items_tree.selection_set(name)
             self.items_tree.see(name)
+
+    def _item_write(self, name, price, kind, old=None, noearn=None, levels_text=None, bg=None):
+        """Eşyayı listeye yazar (Eşyalar formu ve web arayüzü aynı yoldan). price: coin ya da '1.5m' gibi metin;
+        levels_text: '5=27m, 7=120m' (None: seviye fiyatlarına dokunma); bg: düşen seviye 0 / 1 (None: dokunma).
+        Okunamayan fiyat / boş ad ValueError. Dönüş: eşyanın (boşlukları toparlanmış) adı."""
+        name = " ".join(str(name or "").split())
+        if not name:
+            raise ValueError("Eşya adını yaz.")
+        if isinstance(price, str):
+            price = itemdb.parse_price(price)
+        levels = itemdb.parse_levels(levels_text) if levels_text is not None else None
+        old = old if old in self.itemdb.items else None
+        if kind not in ("normal", "valuable", "junk"):
+            kind = "normal"
+        name = self.itemdb.set(name, price, kind == "valuable", old_name=old, junk=kind == "junk", noearn=noearn)
+        if old and old != name and self.worker:
+            self.worker.tracker.rename_item(old, name)       # 4.8: süren takipteki sayım da yeni ada geçer
+        if bg in (0, 1, "0", "1"):
+            self.itemdb.set_base_grade(name, int(bg))
+        if levels is not None:
+            had = set(self.itemdb.levels(name))
+            self.itemdb.set_levels(name, levels)
+            if kind == "valuable" and set(self.itemdb.levels(name)) - had:
+                self._market_force = True                    # yeni seviyenin fiyatı pazardan sorulsun
+        self._items_changed()
+        return name
 
     def _item_delete(self):
         n = self._item_sel

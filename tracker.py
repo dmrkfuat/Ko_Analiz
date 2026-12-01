@@ -33,7 +33,7 @@ uyum.eski_adlari_yansit(__name__, [_ortak, _satirlar, _parti, _slot, _tur, _pot,
 SHOT_DIR = os.path.join(core.APP_DIR, "Raporlar", "Goruntuler")
 SHOT_SLUG = {"oyun": "oyun", "dead": "olum", "dc": "baglanti", "parti": "parti", "genie": "genie", "envanter": "envanter",
              "can": "can", "degerli": "degerli", "takilma": "takilma", "kendi_can": "kendi_can", "mana": "mana",
-             "agirlik": "agirlik", "pot": "pot", "yabanci": "yabanci"}
+             "agirlik": "agirlik", "pot": "pot", "yabanci": "yabanci", "donma": "donma"}
 
 
 def default_itemdb(path=None):
@@ -52,9 +52,9 @@ class Tracker(SatirBolumu, PartiBolumu, SlotBolumu, TurBolumu, PotBolumu, DevamB
         self.itemsb = core.ItemBook(self.itemdb.vocab())
         self.log_reader = detectors.LineReader(crop_right=38)
         self.chat_reader = detectors.LineReader(crop_right=0)
-        self.hp = detectors.PartyHP()
+        self.hp = detectors.PartyHP(self._ui_scale())
         self.inv_reader = detectors.InventoryReader()
-        self.nearby_reader = detectors.NearbyReader()      # 4.4
+        self.nearby_reader = detectors.NearbyReader(self._ui_scale())      # 4.4 (4.8: arayüz ölçeğiyle)
         self.slots_dirty = False                           # 4.4: yeni slot eklendi -> arayüz ayarı kaydetsin
         self.regions_dirty = False                         # 4.8: mesaj kutusu bölgesi kendiliğinden düzeltildi
         self.pot_reader = None                  # 4.2: ilk kullanımda yüklenir (potlar klasörü)
@@ -110,6 +110,9 @@ class Tracker(SatirBolumu, PartiBolumu, SlotBolumu, TurBolumu, PotBolumu, DevamB
             self._set_loaded = False             # 4.8: karakter geçişinde yeni karakterin hesap seti yüklendi
             self.cfg_dirty = False               # 4.8: karakter / yan hesap ayara yazıldı (arayüz kaydeder)
             self.party_hist = collections.deque(maxlen=8)
+            self._panel_hist = collections.deque(maxlen=6)   # 4.8: (zaman, parti panelindeki kişi sayısı)
+            self.party_src = ""                              # 4.8: kişi sayısının kaynağı: 'tablo' | 'panel'
+            self._panel_log_t = 0.0
             self.ref = int(self.cfg.get("ref_party", 0) or 0)
             self.ref_auto = self.ref == 0
             self.party_now = None
@@ -118,26 +121,29 @@ class Tracker(SatirBolumu, PartiBolumu, SlotBolumu, TurBolumu, PotBolumu, DevamB
             self._party_alarm = (None, 0.0)          # (son parti uyarısı (referans, okunan), zamanı)
             self._party_silent = False               # şu anki düşüş susturulmuş bir tekrar mı
             self._party_flap_logged = False
-            self.state = {"dc": False, "dead": False, "party_low": False, "game": False,
+            self.state = {"dc": False, "dead": False, "party_low": False, "game": False, "frozen": False,
                           "genie": False, "inv": False, "hp": False,
                           "stall": False, "self_hp": False, "self_mp": False, "weight": False, "pot": False,
                           "stranger": False, "ks": False, "stuck": False}
             self._stuck, self._stuck_t = {}, 0.0         # 4.8: takılan parti üyeleri {ad: bilgi}, son bakış
             self._pos = {"dc": 0, "dead": 0}
             self._neg = {"dc": 0, "dead": 0}
+            self._dead = {"yazi": False, "can": False}   # 4.8: ölüm durumunun kaynakları (ölüm yazısı / can 0)
+            self._hp_zero, self._hp_alive = 0, 0
             self.genie = collections.OrderedDict()   # görünen ad -> {"stopped", "running", "alarmed"}
             self._inv_t = 0.0
             self._inv_cool = 0.0
             self.party_hp = []
             self._hp_low = {}                  # 4.6.9: parti listesindeki SIRA (slot) -> canın düştüğü an
             self._hp_alarmed = set()           # 4.6.9: uyarısı verilmiş slotlar
-            self._unk_names = {}               # 4.7.4: tanınmayan ad -> {"n", "items"} (2. görülüşte üye sayılır)
+            self._unk_names = {}               # tanınmayan (aday) ad -> {"n", "items", "ts"}: 2. görülüşte üye sayılır
             self._hp_name = {}                 # slot -> son düzgün okunan ad
             self._hp_seen = {}                 # slot -> son görüldüğü an
             self._hp_ok_since = {}             # 4.7.1: slot -> canın eşiğin üstüne çıktığı an (10 sn sürmeli)
             self._hp_last_alarm = {}           # 4.7.1: ad -> son uyarı zamanı (aynı kişiye 3 dk'da bir)
             self.inv = {"visible": False, "used": 0, "total": 0, "seen": False}
             self._inv_src = ""
+            self._inv_warned = False           # 4.8: 'envanter N dk sonra dolacak' haberi verildi
             self._inv_full_n = 0
             self._inv_hidden_since = None
             self._inv_hidden_logged = False
@@ -222,6 +228,8 @@ class Tracker(SatirBolumu, PartiBolumu, SlotBolumu, TurBolumu, PotBolumu, DevamB
             self.item_questions = []
             self._item_q_seen = set()
             self.sale_prices = {}                # 4.8: gerçek satış fiyatı {eşya: tanesi}: bu takipte kazanç bununla
+            self.goal_hit = False                # 4.8: oturum hedefine ulaşıldı (bir kez haber verilir)
+            self._goal_t = 0.0
             self.line_log = collections.deque(maxlen=3000)   # 4.8: okunan satır günlüğü (ne okundu, neye bağlandı)
             self._line_new = []                  # dosyaya henüz yazılmamış günlük satırları
             # 4.6: pot masrafı — harcanan pot adedi (alım sayılmaz) ve zamanı (slot bazlı masraf için)
@@ -281,6 +289,7 @@ class Tracker(SatirBolumu, PartiBolumu, SlotBolumu, TurBolumu, PotBolumu, DevamB
                 self.log_reader.reset()
                 self.chat_reader.reset()
                 self.party_hist.clear()
+                self._panel_hist.clear()
                 self.pending.clear()
                 self._inv_full_n = 0
                 if not quiet:
@@ -310,6 +319,20 @@ class Tracker(SatirBolumu, PartiBolumu, SlotBolumu, TurBolumu, PotBolumu, DevamB
 
     def on(self, key, default=True):
         return bool(self.cfg.get(key, default))
+
+    def _ui_scale(self):
+        """4.8: oyunun arayüz ölçeği (ayar 'ui_scale'; otomatik bölge bulucu ölçer). Geçersizse 1.0."""
+        try:
+            k = float(self.cfg.get("ui_scale") or 1.0)
+        except (TypeError, ValueError):
+            k = 1.0
+        return k if 0.7 <= k <= 1.9 else 1.0
+
+    def set_ui_scale(self, k):
+        """Takip sürerken ölçek değişti (bölgeler yeniden bulundu): ölçeğe bağlı okuyucu yeniden kurulur."""
+        self.cfg["ui_scale"] = k
+        self.nearby_reader = detectors.NearbyReader(self._ui_scale())
+        self.hp.scale = self._ui_scale()
 
     def log(self, kind, text, level="info"):
         with self.lock:
@@ -393,6 +416,14 @@ class Tracker(SatirBolumu, PartiBolumu, SlotBolumu, TurBolumu, PotBolumu, DevamB
                 self._ks_t = now
                 self._check_ks(now)
             self._check_stuck(now)                      # 4.8: parti üyesi takıldı (DC / AFK)
+            # 4.8 (birleştirme): oturum hedefi — kazancın hedefe ulaşınca bir kez haber verilir (20 sn'de bir bakılır)
+            goal = int(self.cfg.get("goal") or 0)
+            if goal > 0 and not self.goal_hit and not self.paused and now - self._goal_t >= 20:
+                self._goal_t = now
+                if self.snapshot()["value_me"] >= goal:
+                    self.goal_hit = True
+                    self.log("hedef", "🎯 Oturum hedefine ulaşıldı: %s (%s)" % (
+                        core.fmt_coin(goal), core._hms(self.active_seconds())), "notice")
             # 4.2: takılma — X dakikadır hiç coin/drop gelmedi (karakter takıldı, mob bitti, Genie durdu...)
             smin = int(self.cfg.get("stall_min", 10) or 10)
             if (self.on("stall_enabled") and not self.paused and not self.state["stall"]
@@ -400,6 +431,15 @@ class Tracker(SatirBolumu, PartiBolumu, SlotBolumu, TurBolumu, PotBolumu, DevamB
                 self.state["stall"] = True
                 self._alarm("takilma", "%d DAKİKADIR KAZANÇ YOK (coin/drop gelmedi) — karakter takılmış, mob bitmiş "
                                        "ya da Genie durmuş olabilir" % smin, True)
+
+    def set_goal(self, goal):
+        """4.8: oturum hedefini değiştirir (coin; 0 = hedef yok). Yeni hedef zaten aşılmışsa haber verilmez."""
+        with self.lock:
+            self.cfg["goal"] = max(0, min(10 ** 13, int(goal or 0)))
+            self.goal_hit = bool(self.cfg["goal"]) and self.snapshot()["value_me"] >= self.cfg["goal"]
+            self._goal_t = 0.0
+            self.version += 1
+            return self.cfg["goal"]
 
     def _gain_back(self):
         if self.state.get("stall"):
@@ -432,6 +472,18 @@ class Tracker(SatirBolumu, PartiBolumu, SlotBolumu, TurBolumu, PotBolumu, DevamB
                 self.log_reader.reset()
                 self.chat_reader.reset()
                 self.party_hist.clear()
+                self._panel_hist.clear()
+
+    def set_frozen(self, frozen, why=""):
+        """4.8 (birleştirme): oyun yeni görüntü üretmiyor / yanıt vermiyor (pencere açık kaldığı için 'oyun kapandı'
+        uyarısı gelmez; eskiden ancak 10 dk sonra 'kazanç yok' uyarısıyla fark ediliyordu)."""
+        with self.lock:
+            if frozen and not self.state["frozen"]:
+                self.state["frozen"] = True
+                self._alarm("donma", "OYUN DONDU (%s)" % why, self.on("alarm_freeze"))
+            elif not frozen and self.state["frozen"]:
+                self.state["frozen"] = False
+                self.log("donma", "Oyun yeniden görüntü üretiyor")
 
     MAIN_SWITCH_READS = 2           # 4.8: sol üstte başka karakter bu kadar okumada (~10 sn arayla) aynıysa geçilir
 
@@ -572,6 +624,44 @@ class Tracker(SatirBolumu, PartiBolumu, SlotBolumu, TurBolumu, PotBolumu, DevamB
             self._ortak_c = (None, None)
             self.version += 1
 
+    def rename_item(self, old, new):
+        """4.8 (birleştirme, Engin'in mantığı): listedeki bir eşyanın ADI takip sürerken değişti. Bu takipteki sayım,
+        + seviyesi işaretli droplar ('Eski (+7)' -> 'Yeni (+7)'), drop kaydı, satış fiyatı ve eşya sorusu yeni ada
+        taşınır. (Eskiden taşınmıyordu: eski adla kalan sayım listede karşılık bulamadığı için değeri 0 görünüyordu.)
+        Taşınan sayaç anahtarı sayısını döndürür."""
+        import itemdb as _itemdb
+        old, new = " ".join(str(old or "").split()), " ".join(str(new or "").split())
+        if not old or not new or old == new:
+            return 0
+
+        def conv(label):
+            if label == old:
+                return new
+            if label.endswith(")"):
+                base, lv = _itemdb.split_grade(label)
+                if lv is not None and base == old:
+                    return "%s (+%d)" % (new, lv)
+            return label
+
+        n = 0
+        with self.lock:
+            for ctr in self.items.values():
+                for ik in [k for k in ctr if k[0] == "v" and conv(k[1]) != k[1]]:
+                    ctr[("v", conv(ik[1]))] += ctr.pop(ik)
+                    n += 1
+            self.pending = collections.deque(((t, ("v", conv(ik[1])) if ik[0] == "v" else ik) for t, ik in self.pending))
+            self.recent_got = collections.deque(((t, ("v", conv(ik[1])) if ik[0] == "v" else ik) for t, ik in self.recent_got),
+                                                maxlen=self.recent_got.maxlen)
+            self.drop_log = collections.deque(((t, w, conv(l)) for t, w, l in self.drop_log), maxlen=self.drop_log.maxlen)
+            self.sale_prices = {conv(k): v for k, v in self.sale_prices.items()}
+            if self.market_item_prices:
+                self.market_item_prices = {conv(k): v for k, v in self.market_item_prices.items()}
+            for q in self.item_questions:
+                q["name"] = conv(q["name"])
+            self._ortak_c = (None, None)
+            self.version += 1
+        return n
+
     def finish(self):
         with self.lock:
             if self.paused:
@@ -664,7 +754,11 @@ def diagnose(frame, regions, cfg=None):
             lines.append("Konum: %s %d, %d" % p if p else
                          "Konum okunamadı (kutu sol üstteki 'El Morad 406, 1685' satırını kapsamalı).")
         elif k == "nearby":
-            names = detectors.NearbyReader().read(crop)
+            try:
+                sc = float((cfg or {}).get("ui_scale") or 1.0)
+            except (TypeError, ValueError):
+                sc = 1.0
+            names = detectors.NearbyReader(sc).read(crop)
             if not names:
                 lines.append("Liste bulunamadı (sol alttaki 'Location' sekmesi açık olmalı; kutu soldaki renkli "
                              "noktaları ve adları kapsamalı).")
@@ -672,7 +766,7 @@ def diagnose(frame, regions, cfg=None):
                 lines.append("Yakında %d kişi:" % len(names))
                 lines += ["  " + n for n in names]
         elif k == "party_hp":
-            ph = detectors.PartyHP()
+            ph = detectors.PartyHP(float((cfg or {}).get("ui_scale") or 1.0))
             slots = ph.analyze(crop)
             names = ph.read_names(crop, slots, force=True)
             if not slots:

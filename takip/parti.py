@@ -14,10 +14,12 @@ class PartiBolumu(object):
         with self.lock:
             src = self.names.find(src_disp)
             dst = self.main_key if dst_disp == self.main_display() and self.main_key else self.names.find(dst_disp)
-            if src is None or dst is None or src == dst:
+            if src is None or dst is None or src == dst or dst == core.UNREAD:
                 return False
             if src in self.items:
                 self.items[dst].update(self.items.pop(src))
+            if src == core.UNREAD:
+                self._unk_names.clear()         # 4.8: bekleyen aday adların dropları da taşındı
             if src[0] == "p" and dst[0] == "p" and src[1] in self.coins_member:
                 # 4.8: aynı karakterin iki adı: parti coin'i (katıldığından beri) toplanmaz, büyüğü kalır
                 self.coins_member[dst[1]] = max(self.coins_member.get(dst[1], 0), self.coins_member.pop(src[1]))
@@ -26,6 +28,7 @@ class PartiBolumu(object):
                                               maxlen=self.drop_log.maxlen)   # 4.1.1: 5000'e düşüp geçmişi kesiyordu
             self.party_timeline = [(t, [dst_disp if n == src_disp else n for n in names])         # 4.8
                                    for t, names in self.party_timeline]
+            self._ortak_c = (None, None)        # 4.8: drop kaydındaki ad değişti: ortak loot payı yeniden hesaplanır
             self.version += 1
             self.log("bilgi", "'%s' → '%s' olarak birleştirildi" % (src_disp, dst_disp))
             return True
@@ -280,11 +283,45 @@ class PartiBolumu(object):
             self.version += 1
 
     # ------------------------------------------------------------ parti
+    PANEL_AGE = 8.0           # 4.8: kişi sayısı için bu kadar sn içindeki panel okumaları sayılır
+
+    def process_panel(self, frame):
+        """4.8 (birleştirme): sağdaki parti paneli — yalnız yapı sayılır (mana barı + üstünde can barı), OCR yok.
+        Parti tablosu (Party War Board) kapalıyken kişi sayısının kaynağıdır: tablo sürekli açık tutulmak zorunda
+        değil. 30.11 ölçümü (595 olay görüntüsü): panelin göründüğü 400 görüntünün 384'ünde tabloyla aynı sayı (14'ünde
+        eksik, 2'sinde fazla); tek okuma yanılabildiği için son okumaların en sık görüleni kullanılır. Adlar panelden
+        ALINMAZ (yazı oyun dünyasının üstüne çizilir: adların %42'si birebir, %51'i sonu çöp harfli okunuyor); kimin
+        partide olduğu yine tablodan öğrenilir."""
+        slots = self.hp.analyze(frame, 8)
+        with self.lock:
+            self._panel_hist.append((time.time(), len(slots)))
+            self.dbg["panel"] = len(slots)
+
+    def _panel_count(self, now):
+        """Son okumalarda panelin gösterdiği kişi sayısı (en sık görülen; eşitlikte büyük olan). Okuma yoksa 0."""
+        vals = [n for t, n in self._panel_hist if now - t <= self.PANEL_AGE]
+        if len(vals) < 2:
+            return 0
+        c = collections.Counter(vals)
+        top = max(c.values())
+        return max(v for v, k in c.items() if k == top)
+
     def process_board(self, frame):
         n, idx = core.read_board(frame)
         now = time.time()
         with self.lock:
             self._apply_manual()
+            src = "tablo"
+            if n == 0 and self.on("party_panel", True):
+                pn = self._panel_count(now)
+                if pn >= 2:                              # tablo görünmüyor ama panelde parti var
+                    n, src = pn, "panel"
+            if src == "panel" and self.party_src != "panel" and now - self._panel_log_t > 600:
+                self._panel_log_t = now
+                self.log("parti", "Parti tablosu görünmüyor: kişi sayısı parti panelinden sayılıyor (%d kişi). Katılan / "
+                                  "ayrılanın ADI için tablo (Party War Board) açık olmalı." % n)
+            if n:
+                self.party_src = src
             if idx:
                 keys = self.names.add_party([idx[k] for k in sorted(idx)])
                 # 4.5: tablonun tamamı okunduysa (her satır bir kişi) parti üyeleri = bu satırlar (sen hariç)

@@ -14,6 +14,7 @@ class DurumBolumu(object):
         """Şu an süren ve açık olan uyarılar (arayüz ve durum dosyası için)."""
         m = [("dc", "alarm_dc", "Bağlantı koptu"), ("dead", "alarm_dead", "Karakter öldü"),
              ("party_low", "alarm_party", "Parti azaldı"), ("game", "alarm_game", "Oyun penceresi kapalı"),
+             ("frozen", "alarm_freeze", "Oyun dondu"),
              ("genie", "genie_enabled", "Genie kapalı"), ("inv", "inv_enabled", "Envanter dolu"),
              ("stall", "stall_enabled", "Kazanç yok (takılma)"),
              ("self_mp", "self_enabled", "Mana az"), ("weight", "weight_enabled", "Ağırlık dolu"),
@@ -79,6 +80,7 @@ class DurumBolumu(object):
                 "coins_member": dict(mcoin),                           # 4.8: üye başına (katıldığından beri)
                 "state": dict(self.state), "active": self.active_alarms(),
                 "party_now": self.party_now, "ref": self.ref, "party_hp": [dict(m) for m in self.party_hp],
+                "party_src": self.party_src,
                 "genie": {k: dict(v) for k, v in self.genie.items()}, "my_genie": dict(me) if me else None,
                 "events": [list(e) for e in self.events], "dbg": dict(self.dbg),
                 "gaps": self.log_reader.gaps, "started": self.started, "ended": self.ended,
@@ -109,6 +111,8 @@ class DurumBolumu(object):
                 "item_market": dict(self.market_item_prices or {}),
                 "esya_soru": [dict(q) for q in self.item_questions],        # 4.8: ana ekrandaki eşya sorusu
                 "satis": dict(self.sale_prices),                            # 4.8: gerçek satış fiyatları
+                # 4.8 (birleştirme): TL karşılığı (1 coin kaç TL; GB fiyatı girilmemişse None) ve oturum hedefi
+                "tl_rate": core.tl_rate(self.cfg), "goal": int(self.cfg.get("goal") or 0), "goal_hit": bool(self.goal_hit),
                 "takilan": {m: int((time.time() - v["since"]) // 60) for m, v in self._stuck.items()},   # 4.8
                 "valuable_live": self._valuable_live(),               # 4.8: değerli eşyalar · canlı
                 # 4.7: tur
@@ -152,7 +156,8 @@ class DurumBolumu(object):
         if self._ortak_c[0] == key:
             return self._ortak_c[1]
         k = ortak_drop.kural_from_cfg(dict(cfg, main_name=main))
-        r = ortak_drop.pay_et(list(self.drop_log), k, prices.get, val.__contains__, self.party_timeline,
+        # 4.8: + seviyesi işaretli drop ('Raptor (+7)') asıl eşyası Değerli ise değerlidir
+        r = ortak_drop.pay_et(list(self.drop_log), k, prices.get, lambda n: db.resolve(n)[0] in val, self.party_timeline,
                               self.slot_segs, cfg.get("spot", ""), aktif=lambda t, _sl: bool(self.loot_on_at(t)))
         r["fark"] = ortak_drop.farklar(r["ortak"], r["sen"], main)
         self._ortak_c = (key, r)
@@ -191,7 +196,7 @@ class DurumBolumu(object):
         names = {n for n, v in self.itemdb.items.items() if v.get("valuable")}
         out = {n: {"n": 0, "who": collections.Counter(), "last_t": None, "last_who": ""} for n in names}
         for t, who, label in self.drop_log:
-            d = out.get(label)
+            d = out.get(label) or (out.get(self.itemdb.resolve(label)[0]) if label.endswith(")") else None)
             if d is not None:
                 d["n"] += 1
                 d["who"][who] += 1
@@ -257,6 +262,7 @@ class DurumBolumu(object):
             "sure_sn": s["active_sec"],
             "aktif_uyarilar": s["active"],
             "durum": {"baglanti_koptu": s["state"]["dc"], "oldu": s["state"]["dead"],
+                      "oyun_dondu": s["state"].get("frozen", False),
                       "parti_azaldi": s["state"]["party_low"], "oyun_kapali": s["state"]["game"],
                       "genie_kapali": s["state"]["genie"], "envanter_dolu": s["state"]["inv"],
                       "can_dusuk": s["state"]["hp"]},
@@ -266,6 +272,8 @@ class DurumBolumu(object):
                       "canlar": [{"ad": m["name"], "can": m["pct"]} for m in s["party_hp"]]},
             "genie": {k: ("acik" if v["running"] else "kapali" if v["running"] is False else "?") for k, v in s["genie"].items()},
             "coin": s["coins"], "tahmini_kazanc": s["value_me"], "parti_tahmini_kazanc": s["value_total"],
+            "tl_karsiligi": round(s["value_me"] * s["tl_rate"], 2) if s.get("tl_rate") else None,      # 4.8
+            "oturum_hedefi": s.get("goal") or None,
             "altin": {"baslangic": s["gold_start"], "simdi": s["gold_now"], "net": s["gold_net"]},
             "droplar": {n: dict(c) for n, c in s["items"].items()},
             "son_olaylar": [{"saat": e[0], "tur": e[1], "metin": e[2], "seviye": e[3]} for e in s["events"][-15:]],

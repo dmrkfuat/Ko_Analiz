@@ -7,6 +7,8 @@ Kurulum (uygulamadaki Ayarlar → Telegram):
      Uygulama sohbet numaranı (chat id) kendisi bulur ve kaydeder.
 Uyarılar (ölüm, DC, parti azaldı, envanter dolu, Genie, değerli drop) mesaj + ekran görüntüsü olarak gelir.
 Bota yazabileceğin komutlar: /durum  /goruntu  /yardim  (yalnızca kayıtlı sohbetten kabul edilir).
+4.8 (birleştirme): komutları ezberlemek gerekmez — /menu düğmeli menü açar, yazı kutusunun yanındaki Menü (/) düğmesi
+komutları listeler, uyarı ve değerli drop mesajlarının altında Görüntü / Durum / Gördüm düğmeleri gelir.
 Not: Telegram botları arama yapamaz; bildirim telefonda normal Telegram mesajı olarak çalar.
 """
 import collections, datetime, json, os, queue, threading, time, uuid, urllib.request, urllib.parse
@@ -25,6 +27,9 @@ HELP = ("KO Takip komutları:\n"
         "/degerli Priest Impact 5m – eşyayı değerli yap (fiyat isteğe bağlı); /normal Ad · /degersiz Ad\n"
         "/satis Priest Impact 12m – gerçek satış fiyatı (bu takipte kazanç bununla); /satis Ad sil\n"
         "/duzelt NaughtyHunter Priest Mace > Priest Impact – yanlış okunan dropu düzelt (birden çoksa sonuna x2)\n"
+        "/seviye Raptor 7 – o eşyanın son dropu +7 sayılır (oyun mesajında + seviyesi yazmaz); başkasının: /seviye Ad Raptor 7\n"
+        "/hedef 20m – oturum hedefi (ulaşınca haber verilir); /hedef – ne kadarı tamam; /hedef sil\n"
+        "/gb 380 – 1 GB'nin TL fiyatı (kazancın TL karşılığı için); /gb – şimdiki; /gb sil\n"
         "/satirlar Impact – okunan satırlar ve neye bağlandıkları (son 15; kelime isteğe bağlı)\n"
         "/ortak – ortak loot: pay edilen değerli droplar, paylar ve kim kime ne verecek; /ortak evet · /ortak hayır – aç / kapat\n"
         "/yakin – yakındaki oyuncular (❗ = yabancı)\n"
@@ -35,7 +40,45 @@ HELP = ("KO Takip komutları:\n"
         "/rapor – oturumun raporu\n"
         "/duraklat – takibi duraklat\n"
         "/devam – takibe devam et\n"
+        "/baslat – takibi başlat; /durdur – takibi bitir (önce sorar), raporu kaydet ve gönder\n"
+        "/gordum – süren uyarıyı onayla (bilgisayardaki ses kesilir)\n"
+        "/guncelle – yeni sürüm varsa kur ve yeniden başlat (takip kaldığı yerden sürer)\n"
+        "/menu – düğmeli menü\n"
         "/yardim – bu liste")
+
+# 4.8 (birleştirme): yazı kutusunun yanındaki Menü (/) düğmesinde listelenenler (setMyCommands). Komutların tamamı
+# /yardim'da; burada telefondan en çok kullanılanlar.
+COMMANDS = [("menu", "Düğmeli menü"), ("durum", "Anlık durum: bağlantı, karakter, parti, kazanç"),
+            ("goruntu", "Oyunun şu anki ekran görüntüsü"), ("degerli", "Değerli droplar"),
+            ("ozet", "Son özetten bu yana kazanç"), ("rapor", "Şu ana kadarki rapor (takip sürer)"),
+            ("ortak", "Ortak loot: paylar ve kim kime ne verecek"), ("pot", "Potlar ve ne kadar yeteceği"),
+            ("tur", "Yeni tur (eşyaları sattım)"), ("hedef", "Oturum hedefi"),
+            ("baslat", "Takibi başlat"), ("duraklat", "Takibi duraklat"), ("devam", "Takibe devam et"),
+            ("durdur", "Takibi bitir, raporu kaydet ve gönder"),
+            ("guncelle", "Yeni sürüm varsa kur ve yeniden başlat"), ("yardim", "Bütün komutlar")]
+
+
+def _markup(rows):
+    """Mesajın altındaki düğmeler (inline keyboard): rows = [[(yazı, veri), ...], ...]"""
+    return json.dumps({"inline_keyboard": [[{"text": t, "callback_data": d} for t, d in row] for row in rows]},
+                      ensure_ascii=False)
+
+
+ALERT_MARKUP = _markup([[("📷 Görüntü", "goruntu"), ("📊 Durum", "durum"), ("✓ Gördüm", "gordum")]])
+CONFIRM_STOP = _markup([[("⏹ Evet, bitir", "durdur"), ("Vazgeç", "iptal")]])
+# düğmeden gelen veri -> komut (yalnız bunlar kabul edilir; 'durdur?' önce onay ister)
+BUTTON_CMDS = {"degerli": "/degerli", "rapor": "/rapor", "ortak": "/ortak", "pot": "/pot", "ozet": "/ozet",
+               "duraklat": "/duraklat", "devam": "/devam", "baslat": "/baslat", "durdur": "/durdur",
+               "gordum": "/gordum"}
+
+
+def menu_markup(running, paused):
+    rows = [[("📊 Durum", "durum"), ("📷 Görüntü", "goruntu")],
+            [("💎 Değerli droplar", "degerli"), ("📄 Rapor", "rapor")],
+            [("🤝 Ortak loot", "ortak"), ("🧪 Potlar", "pot")]]
+    rows.append([("▶ Devam et", "devam") if paused else ("⏸ Duraklat", "duraklat"), ("⏹ Bitir", "durdur?")] if running
+                else [("▶ Takibi başlat", "baslat")])
+    return _markup(rows)
 
 
 def _req(token, method, data=None, files=None, timeout=20):
@@ -62,11 +105,13 @@ def _req(token, method, data=None, files=None, timeout=20):
 class Telegram(object):
     """Arka planda çalışır: gönderim kuyruğu + komut dinleme. Ağ hatası oyunu/takibi asla durdurmaz."""
 
-    def __init__(self, cfg, status_fn=None, shot_fn=None, log_fn=None, cmd_fn=None):
+    def __init__(self, cfg, status_fn=None, shot_fn=None, log_fn=None, cmd_fn=None, state_fn=None):
         self.cfg = cfg
         self.status_fn = status_fn          # () -> metin
         self.shot_fn = shot_fn              # () -> jpg baytları ya da None
         self.cmd_fn = cmd_fn                # 4.2: (komut) -> yanıt metni ya da None (bilinmeyen komut)
+        self.state_fn = state_fn or (lambda: (False, False))     # 4.8: () -> (takip sürüyor mu, duraklatıldı mı)
+        self._cmd_token = None              # 4.8: komut listesi (Menü düğmesi) hangi bot için kaydedildi
         self.log_fn = log_fn or (lambda t: None)
         self.q = queue.Queue()
         self.stop_ev = threading.Event()
@@ -171,25 +216,42 @@ class Telegram(object):
             return
         icon = {"alarm": "🚨", "valuable": "💎"}.get(level, "ℹ️")
         silent = core.in_quiet_hours(self.cfg) and kind not in core.CRITICAL_KINDS
+        # 4.8: uyarı / değerli drop mesajının altında Görüntü · Durum · Gördüm düğmeleri
+        markup = ALERT_MARKUP if level in ("alarm", "valuable") and self.cfg.get("tg_buttons", True) else None
         self.q.put(("msg", "%s %s" % (icon, text), photo_fn if self.cfg.get("tg_photo", True) else None, silent,
-                    kind or level))
+                    kind or level, markup))
 
     def send_photo(self, path, caption, silent=False, kind="hafta"):
         """4.6: Hazır bir görüntüyü açıklamasıyla gönder (haftalık grafik)."""
         self.q.put(("msg", caption, (lambda: path), silent, kind))
 
-    def send_text(self, text, silent=False, kind="komut"):
+    def send_text(self, text, silent=False, kind="komut", markup=None):
+        """markup: mesajın altındaki düğmeler (_markup çıktısı)."""
         if not self._gate(kind, text):
             return
-        self.q.put(("msg", text, None, silent, kind))
+        self.q.put(("msg", text, None, silent, kind, markup))
+
+    def send_menu(self, text="KO Takip · ne yapmak istersin?"):
+        try:
+            running, paused = self.state_fn()
+        except Exception:
+            running, paused = False, False
+        self.send_text(text, markup=menu_markup(running, paused))
+
+    def set_commands(self):
+        """Komutları bota kaydeder: Telegram'da yazı kutusunun yanındaki Menü (/) düğmesi bunları listeler."""
+        _req(self.token, "setMyCommands", {"commands": json.dumps(
+            [{"command": c, "description": d[:60]} for c, d in COMMANDS], ensure_ascii=False)})
 
     def _sender(self):
         while not self.stop_ev.is_set():
             self._flush_held()
             try:
-                _m, text, photo_fn, silent, kind = self.q.get(timeout=1.0)
+                item = self.q.get(timeout=1.0)
             except queue.Empty:
                 continue
+            _m, text, photo_fn, silent, kind = item[:5]
+            markup = item[5] if len(item) > 5 else None
             if not (self.token and self.chat):
                 continue
             wait = 1.1 - (time.time() - self._last_send)          # Telegram sınırı: sohbet başına ~1 mesaj/sn
@@ -204,6 +266,8 @@ class Telegram(object):
                             break
                         time.sleep(0.5)
                 extra = {"disable_notification": "true"} if silent else {}
+                if markup:
+                    extra["reply_markup"] = markup
                 if path and os.path.exists(path):
                     with open(path, "rb") as f:
                         _req(self.token, "sendPhoto", dict({"chat_id": self.chat, "caption": text[:1000]}, **extra),
@@ -226,12 +290,29 @@ class Telegram(object):
                 self.stop_ev.wait(5)
                 continue
             try:
-                params = {"timeout": 25, "allowed_updates": json.dumps(["message"])}
+                if self._cmd_token != self.token:
+                    self._cmd_token = self.token                   # kaydedilemezse her turda yeniden denenmez
+                    try:
+                        self.set_commands()
+                    except Exception:
+                        pass
+                params = {"timeout": 25, "allowed_updates": json.dumps(["message", "callback_query"])}
                 if self._offset is not None:
                     params["offset"] = self._offset
                 ups = _req(self.token, "getUpdates", params, timeout=35) or []
                 for u in ups:
                     self._offset = u["update_id"] + 1
+                    cq = u.get("callback_query")
+                    if cq:                                         # 4.8: mesajın altındaki düğmeye basıldı
+                        ok = str(((cq.get("message") or {}).get("chat") or {}).get("id")) == self.chat
+                        try:
+                            _req(self.token, "answerCallbackQuery", {
+                                "callback_query_id": cq.get("id"), "text": "" if ok else "Bu bot başka bir sohbete bağlı."})
+                        except Exception:
+                            pass
+                        if ok:
+                            self._button(str(cq.get("data") or ""))
+                        continue
                     msg = u.get("message") or {}
                     if str((msg.get("chat") or {}).get("id")) != self.chat:
                         continue                                   # başkasından gelen komut: yok say
@@ -240,7 +321,22 @@ class Telegram(object):
                 self.last_error = str(e)[:200]
                 self.stop_ev.wait(15)
 
-    def _command(self, text):
+    def _button(self, data):
+        """Düğme verisi (callback_data). Yalnız bilinen veriler işlenir; 'Bitir' önce onay ister."""
+        if data == "durum":
+            self._command("/durum")
+        elif data == "goruntu":
+            self._command("/goruntu")
+        elif data == "menu":
+            self.send_menu()
+        elif data == "durdur?":                                    # yanlışlıkla basılmasın
+            self.send_text("Takip bitirilsin ve rapor kaydedilsin mi?", markup=CONFIRM_STOP)
+        elif data == "iptal":
+            self.send_text("Vazgeçildi; takip sürüyor.")
+        elif data in BUTTON_CMDS:
+            self._command(BUTTON_CMDS[data], confirmed=True)
+
+    def _command(self, text, confirmed=False):
         parts = text.split(None, 1)
         if not parts:
             return
@@ -258,8 +354,20 @@ class Telegram(object):
                      files={"photo": ("ekran.jpg", blob)}, timeout=40)
             except Exception as e:
                 self.last_error = str(e)[:200]
+        elif cmd in ("/menu", "/menü"):
+            self.send_menu()
+        elif cmd in ("/durdur", "/stop", "/bitir") and not confirmed and arg.lower() not in ("evet", "e", "yes"):
+            running = False
+            try:
+                running = bool(self.state_fn()[0])
+            except Exception:
+                pass
+            if running:                                            # 4.8: yazarak da olsa önce onay
+                self.send_text("Takip bitirilsin ve rapor kaydedilsin mi?", markup=CONFIRM_STOP)
+            else:
+                self.send_text("Takip zaten çalışmıyor.")
         elif cmd in ("/yardim", "/yardım", "/help", "/start"):
-            self.send_text(HELP)
+            self.send_menu(HELP)
         elif cmd.startswith("/"):
             reply = None
             if self.cmd_fn:

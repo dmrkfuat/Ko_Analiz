@@ -14,7 +14,7 @@ import ko_piyasa
 import metinler
 import ko_telegram as tgmod
 from arayuz.ortak import GOOD, WARN, AMBER
-from ortam import REPORT_DIR, log_error, save_cfg_file
+from ortam import FROZEN, REPORT_DIR, log_error, save_cfg_file
 from okuma import grab_game
 
 
@@ -60,7 +60,13 @@ class TelegramBolumu(object):
         w = self.worker
         if not w:
             return "KO Takip açık, takip ÇALIŞMIYOR."
-        return metinler.status_text(self.cfg, w.tracker.snapshot())
+        s = w.tracker.snapshot()
+        txt = metinler.status_text(self.cfg, s)
+        bn = self.spot_bench(s)                         # 4.8 (birleştirme): bu spotun geçmiş ortalamasına göre
+        if bn and bn["pct"] is not None:
+            txt += "\nSpot ortalamasına göre: %+d%% (geçmiş ort. ~%s / sa, %d oturum)" % (
+                bn["pct"], core.fmt_coin(bn["avg"]), bn["n"])
+        return txt
 
     # ------------------------------------------------- 4.2: Telegram ekleri
     _extra_lines = staticmethod(metinler.extra_lines)
@@ -179,6 +185,16 @@ class TelegramBolumu(object):
             L.append("Pazar sitesi yine cevap verirse yeni pazar fiyatı bunun yerine geçer.")
         return "\n".join(L)
 
+    def _goal_tl_saved(self):
+        """Telegram'dan yazılan GB fiyatı / oturum hedefi: ayar dosyasına ve açık ayar ekranına."""
+        save_cfg_file(self.cfg)
+        sv = getattr(self, "sv", {})
+        if sv.get("gb_tl") is not None:
+            sv["gb_tl"].set(self.cfg.get("gb_tl", ""))
+        if sv.get("goal") is not None:
+            sv["goal"].set(itemdb.price_text(self.cfg.get("goal")) if self.cfg.get("goal") else "")
+        self.last_version = -1
+
     def _pots_price_saved(self):
         """Telegram'dan yazılan pot fiyatını ayar dosyasına ve açık ayar ekranına yazar."""
         save_cfg_file(self.cfg)
@@ -270,6 +286,44 @@ class TelegramBolumu(object):
         self.last_version = -1
         return ("✅ Düzeltildi: %s %d × %s → %s" % (who, moved, frm_c, to_c)) if moved else "Düzeltilemedi."
 
+    def _tg_grade(self, arg):
+        """4.8: '/seviye Raptor 7' — o eşyanın SON dropunun + seviyesi işaretlenir (başkasının dropu: başa adını yaz).
+        Telegram iş parçacığından: takipçi kilit altında değişir, eşya listesi / pazar arayüz iş parçacığında."""
+        w = self.worker
+        if not w:
+            return "Takip çalışmıyor."
+        m = re.match(r"^\s*(.+?)\s+\+?(\d{1,2})\s*$", arg or "")
+        if not m:
+            return ("Kullanım: /seviye Raptor 7 — o eşyanın son dropu +7 sayılır (oyun mesajında seviye yazmaz).\n"
+                    "Başkasının dropu: /seviye SilentBoss Raptor 7")
+        rest, level = m.group(1).strip(), int(m.group(2))
+        s = w.tracker.snapshot()
+        who = None
+        parts = rest.split(None, 1)
+        if len(parts) == 2:
+            people = list(s["items"]) + [s["main"]] + list(s.get("party_names") or [])     # dropu olmayan da kişidir
+            cand = [p for p in people if p.casefold() == parts[0].casefold()]
+            if cand:
+                who, rest = cand[0], parts[1].strip()
+        base = self.itemdb.resolve(self._canon_item(rest))[0]
+        if base not in self.itemdb.items:
+            return "'%s' eşya listesinde yok (adı Eşyalar sekmesindeki gibi yaz)." % rest
+        hit = next(((t, wh, l) for t, wh, l in reversed(s["drops"])
+                    if (who is None or wh == who) and self.itemdb.resolve(l)[0] == base), None)
+        if hit is None:
+            return "%s%s dropu yok." % ("%s için " % who if who else "Bu takipte ", base)
+        t, wh, label = hit
+        try:
+            new = w.tracker.set_grade(wh, label, level, t)
+        except ValueError as e:
+            return "Yapılamadı: %s" % e
+        self.q.put(("ui", lambda: self._grade_after(new), None))
+        p = w.tracker.snapshot()["prices"].get(new)
+        return "✅ + seviyesi: %s · %s → %s%s%s" % (
+            wh, label, new if new != base else "%s (+%d)" % (base, level), " · tanesi %s" % core.fmt_coin(p) if p else "",
+            "" if self.itemdb.level_price(new) or new == base else
+            "\nBu seviyenin fiyatı girilmedi: pazardan sorulur; elle: Eşyalar → + seviye fiyatları")
+
     def _tg_journal(self, arg):
         w = self.worker
         q = arg.strip()
@@ -295,6 +349,45 @@ class TelegramBolumu(object):
             return self._tg_sale(arg)
         if cmd in ("/duzelt", "/düzelt"):                                                              # 4.8
             return self._tg_fix(arg)
+        if cmd in ("/seviye", "/arti", "/artı"):                                                       # 4.8
+            return self._tg_grade(arg)
+        if cmd in ("/gb", "/tl"):                                         # 4.8: 1 GB'nin TL fiyatı
+            a = arg.strip()
+            if a:
+                if a.lower() in ("sil", "yok", "0"):
+                    self.cfg["gb_tl"] = ""
+                else:
+                    p = core.parse_dec(a, -1.0)
+                    if not 0 < p < 1e7:
+                        return "Kullanım: /gb 380 (1 GB'nin TL fiyatı; ör. 380 ya da 380,50) · kaldır: /gb sil"
+                    self.cfg["gb_tl"] = a.replace("₺", "").replace("TL", "").strip()
+                self.q.put(("ui", self._goal_tl_saved, None))
+            rate = core.tl_rate(self.cfg)
+            if not rate:
+                return "GB fiyatı girilmedi: TL karşılığı gösterilmiyor. Yaz: /gb 380"
+            L = ["💱 1 GB = %s ₺ (1 GB = %s coin)" % (core.fmt_tl(core.gb_price(self.cfg)),
+                                                    core.fmt_coin(int(self.cfg.get("gb_coin") or 0)))]
+            if w:
+                s = w.tracker.snapshot()
+                L.append("Bu takip: %s %s" % (core.fmt_coin(s["value_me"]), core.tl_text(rate, s["value_me"])))
+            return "\n".join(L)
+        if cmd in ("/hedef", "/goal"):                                    # 4.8: oturum hedefi
+            a = arg.strip()
+            if a:
+                try:
+                    g = 0 if a.lower() in ("sil", "yok", "kapat") else int(itemdb.parse_price(a))
+                except ValueError:
+                    return "Kullanım: /hedef 20m (bu takipte ulaşmak istediğin kazanç) · kaldır: /hedef sil"
+                if w:
+                    w.tracker.set_goal(g)
+                else:
+                    self.cfg["goal"] = max(0, g)
+                self.q.put(("ui", self._goal_tl_saved, None))
+            g = int(self.cfg.get("goal") or 0)
+            if not g:
+                return "Oturum hedefi yok. Yaz: /hedef 20m"
+            return "🎯 Oturum " + (core.goal_text(w.tracker.snapshot()) if w else "hedefi %s (takip başlayınca izlenir)"
+                                    % core.fmt_coin(g))
         if cmd in ("/satirlar", "/satırlar", "/gunluk", "/günlük"):                                    # 4.8
             return self._tg_journal(arg)
         if cmd in ("/degerli", "/değerli"):                               # 4.8
@@ -413,6 +506,23 @@ class TelegramBolumu(object):
                 return "Takip çalışmıyor."
             text = core.build_report(w.tracker)
             return text if len(text) <= 3900 else text[:3900] + "\n… (devamı uygulamadaki raporda)"
+        if cmd in ("/baslat", "/başlat", "/start_takip"):                 # 4.8 (birleştirme)
+            if w:
+                return "Takip zaten çalışıyor."
+            self.q.put(("ui", self._tg_start, None))
+            return "▶ Takip başlatılıyor…"
+        if cmd in ("/durdur", "/stop", "/bitir"):                         # 4.8: onayı ko_telegram ister
+            if not w:
+                return "Takip zaten çalışmıyor."
+            self.q.put(("ui", self._tg_stop, None))
+            return "⏹ Takip bitiriliyor; rapor birazdan gelir."
+        if cmd in ("/gordum", "/gördüm", "/sustur", "/tamam"):            # 4.8: süren uyarıyı onayla
+            if not getattr(self, "alarm", None):
+                return "Süren uyarı yok."
+            self.q.put(("ui", self.ack_alarm, None))
+            return "✓ Uyarı onaylandı (bilgisayardaki ses kesildi)."
+        if cmd in ("/guncelle", "/güncelle", "/update"):                  # 4.8: telefondan güncelle
+            return self._tg_update()
         if cmd in ("/duraklat", "/pause"):
             if not w:
                 return "Takip çalışmıyor."
@@ -428,6 +538,50 @@ class TelegramBolumu(object):
             self.q.put(("ui", self.toggle_pause, None))
             return "▶ Takip devam ediyor."
         return None
+
+    # ------------------------------------------------- 4.8 (birleştirme): telefondan başlat / bitir / güncelle
+    def _tg_start(self):
+        """/baslat (arayüz iş parçacığında). Başlamazsa nedeni (olay akışına düşen son uyarı) yazılır."""
+        if self.worker:
+            return
+        mark = self._ev_log[-1] if self._ev_log else None
+        if self.start(quiet=True):                      # quiet: uyarılar pencere açmaz, olay akışına düşer
+            self.tg.send_text("▶ Takip başladı.")
+        else:
+            self.tg.send_text("Takip başlatılamadı: %s" % (self._web_son_uyari(mark) or "ayrıntı programın ekranında"))
+
+    def _tg_stop(self):
+        """/durdur (arayüz iş parçacığında): rapor penceresi / fiyat sorusu açılmaz; rapor yazılır, 'Takip bitti'
+        özeti Telegram'a her zamanki gibi gider."""
+        if not self.worker:
+            return
+        self.stop(show=False)
+        try:
+            self._price_pr(blocking=False)
+        except Exception:
+            log_error("fiyat PR (telegram)", traceback.format_exc())
+
+    def _tg_update(self):
+        """/guncelle (Telegram iş parçacığından): hazır bekleyen ya da depoda görülen yeni sürüm onay penceresi
+        açılmadan kurulur (komutu yazmak onaydır). İndirilen dosya her zamanki gibi yalnız bizim depodan ve sürüm
+        notundaki SHA256 tutuyorsa kurulur."""
+        if not FROZEN:
+            return "Güncelleme yalnız KO_Takip.exe ile çalışırken yapılabilir."
+        if self._upd_busy:
+            return "Güncelleme zaten indiriliyor."
+        st, rel = getattr(self, "_upd_staged", None), self._upd_release
+        if st:
+            # mesaj gitsin diye biraz beklenir (program kapanınca gönderim iş parçacığı da kapanır)
+            self.q.put(("ui", lambda: self.after(3000, lambda: self._apply_update(st[0], st[1], ask=False)), None))
+            return "⟳ %s kuruluyor: program kapanıp yeni sürümle açılacak%s." % (
+                st[1], ", takip kaldığı yerden sürecek" if self.worker else "")
+        if rel:
+            self.q.put(("ui", lambda: self._download_update(*rel, ask=False), None))
+            return "⬇ %s indiriliyor (~%d MB). İnince kurulup yeniden açılacak%s." % (
+                rel[0], (rel[2] // 1048576) or 190, "; takip kaldığı yerden sürecek" if self.worker else "")
+        self.q.put(("ui", self._check_update, None))
+        return "Yeni sürüm görünmüyor (kurulu: %s). Yeniden denetleniyor; çıkarsa haber veririm, sonra /guncelle yaz." \
+               % core.VERSION
 
     # ------------------------------------------------- 4.6: gün / hafta özeti, değerli drop gelmiyor
     def _all_sessions(self):

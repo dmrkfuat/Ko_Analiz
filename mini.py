@@ -16,7 +16,8 @@ ROWS = ("Coin", "Altın", "Mob", "Parti", "Genie", "Envanter", "Pot", "Son drop"
 MAXLEN = 44                      # satır metni bundan uzunsa kısaltılır (yazı oyun ekranına fazla taşmasın)
 # 4.8: açılıp kapatılabilen parçalar (anahtar, menüdeki ad). Ayarda yalnız kapatılanlar tutulur ('mini_hide'),
 # böylece sonradan eklenen parçalar açık gelir.
-PARTS = (("hedef", "Saatlik hedef (saatin yanında)"), ("net", "Net kazanç (pot düşülmüş)"), ("son30", "Son 30 dk hızı"),
+PARTS = (("hedef", "Saatlik hedef (saatin yanında)"), ("oturum", "Oturum hedefi (girildiyse)"),
+         ("tl", "TL karşılığı (GB fiyatı girildiyse)"), ("net", "Net kazanç (pot düşülmüş)"), ("son30", "Son 30 dk hızı"),
          ("coin", "Coin"), ("altin", "Altın (envanterdeki gerçek değişim)"), ("mob", "Mob"), ("parti", "Parti"),
          ("genie", "Genie"), ("envanter", "Envanter (+ dolma süresi)"),
          ("pot", "Pot (bitiş süresi)"), ("drop", "Son drop"), ("drop3", "Son 3 drop (kapalıysa yalnız sonuncusu)"),
@@ -119,6 +120,11 @@ def view(s, ctx):
             out["goal"] = ("Hedef %s · bu saat %%%d ✓%s" % (core.fmt_coin(goal), pct, left), "good")
         else:
             out["goal"] = ("Hedef %s · bu saat %%%d%s" % (core.fmt_coin(goal), pct, left), "gold")
+    if "oturum" not in hide and s.get("goal"):                              # 4.8: oturum hedefi (toplam)
+        out["sub"].append((core.goal_text(s), "good" if val >= int(s["goal"]) else "gold"))
+    if "tl" not in hide and s.get("tl_rate"):                               # 4.8: kazancın TL karşılığı
+        out["sub"].append((core.tl_text(s["tl_rate"], val) + (" · %s/sa" % core.tl_text(s["tl_rate"], hour, "~")
+                                                               if act >= 120 and val else ""), "fg"))
     if "net" not in hide:                                                   # 4.8: pot masrafı düşülmüş kazanç
         pot = int(s.get("pot_cost") or 0)
         if pot:
@@ -154,8 +160,8 @@ def view(s, ctx):
         rows.append(("Mob", t, "fg"))
     else:
         rows.append(("Mob", "—", "muted"))
-    if st.get("game"):
-        rows.append(("Parti", "OYUN KAPALI", "bad"))
+    if st.get("game") or st.get("frozen"):
+        rows.append(("Parti", "OYUN KAPALI" if st.get("game") else "OYUN DONDU", "bad"))
     elif s.get("solo") and s.get("party_now") is not None:
         rows.append(("Parti", "Solo", "muted"))
     elif s.get("party_now") is None:

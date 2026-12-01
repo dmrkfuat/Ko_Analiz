@@ -30,15 +30,78 @@ def parse_price(s):
     return int(round(total))
 
 
+# 4.8 (birleştirme): + SEVİYESİ. Oyunun mesajında eşyanın + seviyesi yazmaz ('Picked up Raptor'): drop, eşyanın
+# VARSAYILAN seviyesinde sayılır ve 'price' o seviyenin fiyatıdır (silah / zırhta +1, takılarda +0). Kullanıcı bir dropu
+# başka bir seviyeyle işaretlerse o drop 'Ad (+N)' etiketiyle sayılır (Tracker.set_grade). Bu etiket listede ayrı bir
+# eşya DEĞİLDİR: türü (değerli / değersiz / kazanca dahil) asıl eşyanınkidir, fiyatı "lv" içindeki seviye fiyatıdır.
+# Pazardaki yazım: 'Raptor (+7)'; takılarda boşluksuz 'Kekuri Ring(+1)'; +0'ın eki yoktur ('Kekuri Ring').
+GRADE_RE = re.compile(r"^(.*?)\s*\(\+\s*(\d{1,2})\s*\)$")
+MAX_GRADE = 15
+
+
+def split_grade(label):
+    """'Raptor (+7)' / 'Kekuri Ring(+1)' -> ('Raptor', 7). '+' eki yoksa (ad, None)."""
+    s = re.sub(r"\s+", " ", str(label or "")).strip()
+    if not s.endswith(")"):
+        return s, None
+    m = GRADE_RE.match(s)
+    if m and m.group(1).strip() and int(m.group(2)) <= MAX_GRADE:
+        return m.group(1).strip(), int(m.group(2))
+    return s, None
+
+
+def grade_label(base, level, bg=1):
+    """Bir eşyanın + seviyeli etiketi. Varsayılan seviyenin (bg) eki yazılmaz ('Raptor'); diğerleri 'Raptor (+7)'."""
+    return base if level is None or int(level) == int(bg) else "%s (+%d)" % (base, int(level))
+
+
+def parse_levels(text):
+    """'5=27m, 7=120m' / '+5 27m; +7 120m' -> {5: 27000000, 7: 120000000}. Okunamayan parça ValueError."""
+    out = {}
+    for part in re.split(r"[,;\n]", text or ""):
+        p = part.strip()
+        if not p:
+            continue
+        m = re.match(r"^\+?\s*(\d{1,2})\s*(?:=|:|\s|$)\s*(.*)$", p)
+        if not m or int(m.group(1)) > MAX_GRADE:
+            raise ValueError("Seviye fiyatı anlaşılamadı: %s (ör. 5=27m, 7=120m)" % p)
+        t = m.group(2).strip()
+        out[int(m.group(1))] = 0 if t in ("", "?", "-", "—") else parse_price(t)      # fiyatsız: '7' / '7=?'
+    return out
+
+
+def price_text(p):
+    """parse_price'ın birebir geri okuduğu en kısa yazım: 27000000 -> '27m', 1350000 -> '1m 350k', 1234 -> '1234'."""
+    p = int(p or 0)
+    if p and p % 1000000 == 0:
+        return "%dm" % (p // 1000000)
+    if p and p % 1000 == 0:
+        return "%dk" % (p // 1000) if p < 1000000 else "%dm %dk" % (p // 1000000, p % 1000000 // 1000)
+    return str(p)
+
+
+def levels_text(levels):
+    """{5: 27000000, 7: 0} -> '5=27m, 7' (parse_levels geri okur; fiyatı girilmemiş seviye yalnız numarasıyla)."""
+    return ", ".join(("%d=%s" % (k, price_text(p))) if p else "%d" % k for k, p in sorted((levels or {}).items()))
+
+
 class ItemDB(object):
-    """{ad: {"price": int, "valuable": bool, "junk": bool, "aliases": [OCR yazımları], "noearn": bool}}
+    """{ad: {"price": int, "valuable": bool, "junk": bool, "aliases": [OCR yazımları], "noearn": bool,
+           "lv": {"7": fiyat}, "bg": 0}}
     junk (değersiz): sayılmaz, drop listesine ve rapora girmez.
     noearn (4.8, kazanca dahil değil): drop listesinde görünür ama tahmini kazanca / rapora değer katmaz.
-    Yalnız yerel tercihtir: ortak listeye (fiyat PR'ı) gönderilmez, sunucu eşitlemesi ezmez."""
+    lv (4.8): + seviyesi fiyatları {seviye: fiyat}; 0 = o seviye kullanılıyor ama fiyatı girilmedi (pazardan sorulur,
+    bulunana dek varsayılan seviyenin fiyatı sayılır). bg (4.8): eşyanın düştüğü (varsayılan) seviye, 0 / 1; yalnız
+    kullanıcı pazardan öğrenilenden / varsayılandan FARKLI seçtiyse yazılır. Pazardan öğrenilen değer dosyaya
+    yazılmaz, bellekte durur (auto_bg): pazar turu esyalar.json'u değiştirmez.
+    noearn / lv / bg yalnız yerel tercihtir: ortak listeye (fiyat PR'ı) gönderilmez, sunucu eşitlemesi ezmez."""
+
+    EXTRA = ("lv", "bg")            # set() eşyayı yeniden yazarken korunan ek alanlar
 
     def __init__(self, path=None):
         self.path = path
         self.items = collections.OrderedDict()
+        self.auto_bg = {}           # 4.8: pazardan öğrenilen düşen seviye {ad: 0 | 1} (kaydedilmez)
 
     @classmethod
     def load(cls, path, seed_names=()):
@@ -52,8 +115,13 @@ class ItemDB(object):
         if isinstance(data, dict) and isinstance(data.get("items"), list):
             for it in data["items"]:
                 if isinstance(it, dict) and it.get("name"):
-                    db.set(it["name"], it.get("price", 0), it.get("valuable", False), it.get("aliases", []),
-                           junk=it.get("junk", False), noearn=bool(it.get("noearn", False)))
+                    # 4.8 (birleştirme): Engin'in ko_analiz eşya dosyası da okunur: 'track' (kazanç dışı) = bizde 'noearn'
+                    nm = db.set(it["name"], it.get("price", 0), it.get("valuable", False), it.get("aliases", []),
+                                junk=it.get("junk", False), noearn=bool(it.get("noearn", it.get("track", False))))
+                    if it.get("bg") in (0, 1) and not isinstance(it.get("bg"), bool):   # 4.8: + seviyesi alanları
+                        db.items[nm]["bg"] = int(it["bg"])
+                    if isinstance(it.get("lv"), dict):
+                        db.set_levels(nm, it["lv"])
         else:                                   # ilk açılış: yerleşik liste + eski items.txt
             for n in seed_names:
                 db.set(n, 0, False)
@@ -88,11 +156,121 @@ class ItemDB(object):
                             "aliases": [a for a in al if a and a != name]}
         if noearn:
             self.items[name]["noearn"] = True          # yalnız işaretliyken yazılır (dosya sade kalsın)
+        for k in self.EXTRA:                           # 4.8: + seviyesi alanları düzenlemede / ad değişiminde kalır
+            if prev and k in prev:
+                self.items[name][k] = prev[k]
         return name
 
+    # ---------------------------------------------------- 4.8: + seviyesi
+    def resolve(self, label):
+        """Etiket -> (listedeki asıl ad, + seviyesi | None). 'Raptor (+7)' listede kendi adıyla yoksa 'Raptor'un 7.
+        seviyesidir; listede olmayan / eki olmayan etiket olduğu gibi döner."""
+        if label in self.items or not str(label or "").endswith(")"):
+            return label, None
+        base, lv = split_grade(label)
+        if lv is not None and base in self.items:
+            return base, lv
+        return label, None
+
+    def _base(self, label):
+        return self.items.get(self.resolve(label)[0]) or {}
+
+    def base_grade(self, name):
+        """Eşyanın düştüğü (işaretlenmemiş dropun sayıldığı) + seviyesi: 0 (takılar, seviyesiz eşyalar) ya da 1.
+        Kullanıcının seçimi; yoksa pazardan öğrenilen; o da yoksa 1."""
+        bg = (self.items.get(name) or {}).get("bg")
+        return bg if bg in (0, 1) else self.auto_bg.get(name, 1)
+
+    def _drop_base_level(self, name):
+        """Düşen seviye 'price' alanıdır: seviye fiyatlarında o seviyenin ayrı kaydı kalmaz."""
+        v = self.items[name]
+        lv = v.get("lv")
+        if lv:
+            lv.pop(str(self.base_grade(name)), None)
+            if not lv:
+                del v["lv"]
+
+    def set_base_grade(self, name, bg):
+        """Kullanıcı düşen seviyeyi seçti (0 / 1). Pazardan öğrenilenle / varsayılanla aynıysa dosyaya yazılmaz.
+        Değiştiyse True."""
+        v = self.items.get(name)
+        if v is None or bg not in (0, 1) or self.base_grade(name) == bg:
+            return False
+        if bg == self.auto_bg.get(name, 1):
+            v.pop("bg", None)
+        else:
+            v["bg"] = bg
+        self._drop_base_level(name)
+        return True
+
+    def learn_base_grade(self, name, bg):
+        """Pazardan öğrenilen düşen seviye (düz adıyla ilanı olan eşya 0, yalnız '(+1)' ile bulunan 1). Dosyaya
+        yazılmaz; kullanıcının seçimi varsa o geçerli kalır. Geçerli değer değiştiyse True."""
+        if name not in self.items or bg not in (0, 1):
+            return False
+        old = self.base_grade(name)
+        self.auto_bg[name] = bg
+        if self.base_grade(name) == old:
+            return False
+        self._drop_base_level(name)
+        return True
+
+    def levels(self, name):
+        """{seviye: fiyat} (fiyat 0: kullanılıyor ama fiyatı girilmedi), seviye sırasıyla."""
+        lv = (self.items.get(name) or {}).get("lv") or {}
+        return collections.OrderedDict((int(k), int(lv[k] or 0)) for k in sorted(lv, key=int))
+
+    def set_levels(self, name, levels):
+        """Seviye fiyatlarının tamamını yazar: {seviye: fiyat}. Varsayılan seviye 'price' alanıdır (buraya yazılmaz)."""
+        v = self.items.get(name)
+        if v is None:
+            return
+        out, bg = {}, self.base_grade(name)
+        for k, p in (levels or {}).items() if isinstance(levels, dict) else ():
+            try:
+                k, p = int(k), max(0, int(p or 0))
+            except (TypeError, ValueError):
+                continue
+            if 0 <= k <= MAX_GRADE and k != bg:
+                out[str(k)] = p
+        if out:
+            v["lv"] = out
+        else:
+            v.pop("lv", None)
+
+    def want_level(self, name, level):
+        """Bir dropa işaretlenen seviye: fiyatı girilmemişse 0 ile kaydedilir (pazardan sorulsun, Eşyalar'da görünsün).
+        Yeni kayıt eklendiyse True."""
+        v = self.items.get(name)
+        if v is None or level is None or not 0 <= int(level) <= MAX_GRADE or int(level) == self.base_grade(name):
+            return False
+        lv = v.setdefault("lv", {})
+        if str(int(level)) in lv:
+            return False
+        lv[str(int(level))] = 0
+        return True
+
+    def level_price(self, label):
+        """'Ad (+N)' için GİRİLMİŞ seviye fiyatı; yoksa (ya da N varsayılan seviyeyse) None: o zaman 'price' sayılır."""
+        base, lv = self.resolve(label)
+        if lv is None:
+            return None
+        p = ((self.items.get(base) or {}).get("lv") or {}).get(str(lv))
+        return int(p) if p else None
+
+    def level_labels(self, valuable=False):
+        """Kullanılan seviye etiketleri ['Raptor (+7)', ...]; valuable: yalnız Değerli eşyalarınkiler (pazar sorgusu)."""
+        out = []
+        for n in sorted(self.items, key=str.lower):
+            v = self.items[n]
+            if valuable and not v.get("valuable"):
+                continue
+            out += ["%s (+%d)" % (n, k) for k in self.levels(n)]
+        return out
+
     def noearn(self, name):
-        """4.8: kazanca dahil değil mi (Eşyalar sekmesindeki düğme)."""
-        return bool(self.items.get(name, {}).get("noearn", False))
+        """4.8: kazanca dahil değil mi (Eşyalar sekmesindeki düğme). 'Ad (+N)' için asıl eşyanınki."""
+        return bool(self._base(name).get("noearn", False))
 
     def set_noearn(self, name, on):
         if name in self.items:
@@ -109,13 +287,18 @@ class ItemDB(object):
             self.items[name]["aliases"].append(alias)
 
     def price(self, name):
-        return self.items.get(name, {}).get("price", 0)
+        """Birim fiyat. 'Ad (+N)' için girilmiş seviye fiyatı; girilmemişse varsayılan seviyenin fiyatı."""
+        v = self.items.get(name)
+        if v is not None:
+            return v.get("price", 0)
+        p = self.level_price(name)
+        return p if p is not None else self._base(name).get("price", 0)
 
     def valuable(self, name):
-        return self.items.get(name, {}).get("valuable", False)
+        return self._base(name).get("valuable", False)
 
     def junk(self, name):
-        return self.items.get(name, {}).get("junk", False)
+        return self._base(name).get("junk", False)
 
     def vocab(self):
         """[(eşleşecek_yazım, asıl_ad)] — ad ve takma adları"""
@@ -178,6 +361,16 @@ def merge_remote(db, remote, base=None):
     return added, updated
 
 
+def _session_compat(s):
+    """4.8 (birleştirme): Engin'in ko_analiz geçmiş kaydı (gecmis.json) da okunur: kesilen mob 'mobs' -> 'kills', pot
+    masrafı 'cost_coin' -> 'pot_cost'. Bizim kayıtlarda bu alanlar zaten var: dokunulmaz."""
+    if "kills" not in s and isinstance(s.get("mobs"), (int, float)) and not isinstance(s.get("mobs"), bool):
+        s["kills"] = int(s["mobs"])
+    if "pot_cost" not in s and isinstance(s.get("cost_coin"), (int, float)) and not isinstance(s.get("cost_coin"), bool):
+        s["pot_cost"] = int(s["cost_coin"])
+    return s
+
+
 class History(object):
     """Oturum geçmişi (gecmis.json)."""
 
@@ -191,7 +384,7 @@ class History(object):
             with open(self.path, encoding="utf-8") as f:
                 data = json.load(f)
             if isinstance(data, list):
-                return [s for s in data if isinstance(s, dict) and s.get("id")]
+                return [_session_compat(s) for s in data if isinstance(s, dict) and s.get("id")]
         except (OSError, ValueError):
             pass
         return []
@@ -208,6 +401,9 @@ class History(object):
         _atomic_write(self.path, self.sessions)
 
     def add(self, s):
+        # 4.8: kayıt numarası oturumun başladığı saniyedir ve tekildir (dosyayla birleştirme de buna dayanır). Aynı
+        # numaralı kayıt varsa yenisi onun yerine geçer: çift numara Geçmiş tablosunu çizerken hata verdiriyordu.
+        self.sessions = [x for x in self.sessions if x.get("id") != s.get("id")]
         self.sessions.append(s)
         self.save()
 
@@ -227,6 +423,18 @@ class History(object):
         self.sessions = [s for s in self.sessions if s["id"] != sid]
         self._deleted.add(sid)
         self.save()
+
+    def spot_avg(self, spot, min_sec=600):
+        """4.8 (birleştirme): bu spotun geçmiş ortalaması: (kazanç / saat, oturum sayısı). En az min_sec süren
+        oturumlar sayılır (birkaç dakikalık denemeler ortalamayı bozmasın)."""
+        key = (spot or "").strip().casefold()
+        val = sec = n = 0
+        for s in self.sessions:
+            if key and (s.get("spot") or "").strip().casefold() == key and (s.get("duration") or 0) >= min_sec:
+                val += s.get("value_main", s.get("value_total", 0)) or 0
+                sec += s["duration"]
+                n += 1
+        return (val * 3600.0 / sec if sec else 0.0), n
 
     def spots(self):
         seen = []
@@ -366,4 +574,5 @@ def session_from_snapshot(s, spot, report_base):
         "member_coins": {n: c for n, c in (s.get("coins_member") or {}).items() if c},
         "ortak": _ortak_kayit(s),                                                                     # 4.8
         "satis": dict(s.get("satis") or {}),                          # 4.8: gerçek satış fiyatları (tanesi)
+        "tl_rate": s.get("tl_rate"),                                  # 4.8: o günkü TL karşılığı (1 coin kaç TL)
     }

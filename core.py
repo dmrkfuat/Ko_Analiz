@@ -20,7 +20,7 @@ from rapor import *
 # bölüm içi (alt çizgili) adlar da core.X olarak kullanılır (ör. core._hms, core._clean_name)
 from ayar import _valid_box
 from ocr import _ocr_key, _tess_batch, _OCR_CACHE, _OCR_CACHE_MAX, _OCR_LOCK
-from isimler import _ds, _ratio, _NAME_FIX, _nk, _clean_name, _words
+from isimler import _ds, _ratio, _NAME_FIX, _nk, _clean_name, same_item, item_costs
 from cozumle import _DIGIT_FIX, _FRAC_RE, _num, _agree
 from rapor import _duration, _hms, _event_summary, _notes
 

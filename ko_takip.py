@@ -73,6 +73,45 @@ __all__ = ["App", "Worker", "grab_game", "write_capture_diag", "main", "log_erro
            "itemdb", "traymod", "ui", "tgmod", "ko_fiyat_pr", "ko_piyasa", "analiz", "metinler", "okuma", "mini"]
 
 
+_crash_file = None
+
+
+def crash_log():
+    """4.8 (birleştirme, Engin'in başlatıcısından): ani kapanmaların izi. Yerel (C) kütüphane çökmesinde Python hata
+    veremez, program iz bırakmadan kapanır; faulthandler o anda bütün iş parçacıklarının nerede olduğunu
+    cokme_kaydi.txt'ye yazar. Yakalanmayan iş parçacığı hataları da hata_kaydi.txt'ye düşer (eskiden hiç görünmüyordu)."""
+    global _crash_file
+    try:
+        import faulthandler
+        path = os.path.join(ortam.APP_DIR, "cokme_kaydi.txt")
+        try:
+            if os.path.getsize(path) > 300 * 1024:           # dosya büyümesin: son 60 KB kalır
+                with open(path, "rb") as f:
+                    f.seek(-60 * 1024, 2)
+                    tail = f.read()
+                with open(path, "wb") as f:
+                    f.write(tail)
+        except OSError:
+            pass
+        _crash_file = open(path, "a", encoding="utf-8")
+        _crash_file.write("\n=== %s · KO Takip v%s açıldı (pid %d) — aşağısı boşsa çökme olmadı ===\n"
+                          % (time.strftime("%d.%m.%Y %H:%M:%S"), core.VERSION, os.getpid()))
+        _crash_file.flush()
+        faulthandler.enable(file=_crash_file, all_threads=True)
+    except Exception:
+        pass
+
+    def hook(args):
+        if args.exc_type is SystemExit:
+            return                                  # iş parçacığının olağan çıkışı (varsayılan davranış gibi)
+        try:
+            log_error("iş parçacığı (%s)" % getattr(args.thread, "name", "?"),
+                      "".join(traceback.format_exception(args.exc_type, args.exc_value, args.exc_traceback)))
+        except Exception:
+            pass
+    threading.excepthook = hook
+
+
 def main():
     # 4.8: aynı klasörden tek pencere; güncellemeden sonra açılan sürüm eski sürümün kapanmasını bekler (2 dk),
     # yine de kapanmazsa güncelleme yarıda kalmasın diye açılır
@@ -80,9 +119,10 @@ def main():
     if not ortam.tek_pencere(wait=120 if upd else 0) and not upd:
         ortam.zaten_acik()
         return
+    crash_log()
     try:
         App(start_hidden="--tepside" in sys.argv, resume="--devam" in sys.argv,
-            updated="--guncellendi" in sys.argv).mainloop()
+            updated="--guncellendi" in sys.argv, web="--web" in sys.argv).mainloop()
     except Exception:
         tb = traceback.format_exc()
         log_error("ana", tb)

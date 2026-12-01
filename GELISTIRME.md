@@ -87,22 +87,25 @@ git push
 | `ko_takip.py` | Giriş noktası: paketleri yükler, `App`'i açar. Eski adları da verir (`ko_takip.App`, `ko_takip.HISTORY_PATH` ...) |
 | `ortam.py` | Uygulama klasörü, veri dosyalarının yolları, `log_error`, `save_cfg_file` |
 | `okuma.py` | Okuma döngüsü (`Worker`) ve tek kare yakalama (`grab_game`) |
-| `bolge_bul.py` | 'Bölgeleri Ayarla' otomatik: arayüz parçaları karede bulunur (can / mana barları, renkli tablo barları, parti can barları, koyu mesaj kutusu, Location noktaları, envanter ızgarası), bölgeler yerleştirilip okuyucularla doğrulanır |
+| `bekci.py` | Kilitlenme bekçisi: arayüz / takip döngüsü 45 sn ilerlemezse iş parçacığı dökümünü `hata_kaydi.txt`'ye yazar, olay akışına ve Telegram'a haber verir (uykudan dönüş takılma sayılmaz) |
+| `bolge_bul.py` | 'Bölgeleri Ayarla' otomatik: arayüz parçaları karede bulunur (can / mana barları, renkli tablo barları, parti can barları, yarı saydam mesaj kutusunun kenar çizgileri, Location noktaları, envanter ızgarası), bölgeler yerleştirilip okuyucularla doğrulanır; oyunun arayüz ölçeği ölçülür (`son_olcek`, ayarda `ui_scale`) ve bütün uzaklıklar onunla çarpılır |
 | `arayuz/` | Ana pencere `App` (bkz. aşağıdaki tablo) |
+| `web/` | Web arayüzü: `veri.py` anlık görüntüden tarayıcıya giden sözlükler (Tk'siz, saf), `sunucu.py` yerel sunucu (yalnız 127.0.0.1, açılışta üretilen anahtar, `Host` denetimi, CSP), `pencere.py` Edge / Chrome uygulama kipinde pencere |
+| `webui/` | Web arayüzünün sayfası: `index.html`, `app.css`, `app.js` (kütüphanesiz; exe'ye `--add-data "webui;webui"` ile gömülür). Kaynaktan çalışırken dosyalar her istekte diskten okunur: sayfayı yenilemek yeter |
 | `metinler.py` | Telegram ve özet metinleri: `/durum`, saatlik özet, bitiş özeti, gün / hafta özeti, "Diğer hesaplarım" blokları (Tk'siz, saf işlevler) |
 | `tracker.py` | `Tracker`: bütün durum alanları (`reset`), duraklatma, olay kaydı, zamanlayıcılar, Test Et (`diagnose`) |
 | `takip/` | `Tracker`'ın parçaları: `satirlar` (coin, drop, mob), `parti`, `slot` (konum, yakındakiler, KS), `tur` (envanter, satış), `pot` (pot, kendi can, ağırlık), `devam` (`devam.json`, geçmişten devam), `durum` (`snapshot`, `durum.json`) |
-| `detectors.py` | Mesaj kutusu satır okuyucu (`LineReader`), parti can barları, envanter, pot bulucu + rakam okuyucu |
+| `detectors.py` | Mesaj kutusu satır okuyucu (`LineReader`), parti paneli (`PartyHP`: mana barı + üstünde can barı yapısı; kişi sayısı, can, adlar), envanter, pot bulucu + rakam okuyucu |
 | `core.py` | Aşağıdaki beş dosyanın bütün adlarını verir (`core.parse_line`, `core.build_report` ...) |
 | `ayar.py` | Sürüm (`VERSION`), varsayılan ayarlar (`DEFAULT_CONFIG`), `load_config` (sınırlar), güncelleme yardımcıları |
 | `ocr.py` | Tesseract, tek / toplu OCR, mesaj kutusu satırlarını ayırma |
-| `isimler.py` | Ad karşılaştırma: `NameBook` (oyuncu adları), `ItemBook` (eşya adları) |
+| `isimler.py` | Ad karşılaştırma: `NameBook` (oyuncu adları; `nearest` / `twin`, `UNREAD` = 'Okunamayan ad'), `ItemBook` (eşya adları) |
 | `cozumle.py` | Okunan metni çözme: satır (`parse_line`), parti tablosu, altın, kesirler, konum |
 | `rapor.py` | Biçim (`fmt_coin`) ve rapor (txt / html / csv), olay adları (`EVENT_KINDS`) |
 | `capture.py` | Oyun penceresinden görüntü alma (WGC / PrintWindow / ekran) |
-| `ko_telegram.py` | Telegram gönderim kuyruğu ve komut dinleme |
-| `itemdb.py` | Eşya listesi (`esyalar.json`) ve oturum geçmişi |
-| `ko_piyasa.py` | Oyun pazarından eşya fiyatı (4.8: Pazar Fiyat API, `X-API-Key`; önceden enucuzgb.com): tekilleştirme, uç değer atma, medyan, önbellek |
+| `ko_telegram.py` | Telegram gönderim kuyruğu, komut ve düğme (callback) dinleme, düğmeli menü (`menu_markup`), komut listesi (`COMMANDS`) |
+| `itemdb.py` | Eşya listesi (`esyalar.json`) ve oturum geçmişi; + seviyesi: `split_grade` / `grade_label`, eşyada `lv` (seviye fiyatları) ve `bg` (düşen seviye), `ItemDB.resolve('Raptor (+7)')` → (asıl eşya, seviye) |
+| `ko_piyasa.py` | Oyun pazarından eşya fiyatı (4.8: Pazar Fiyat API, `X-API-Key`; önceden enucuzgb.com): tekilleştirme, uç değer atma, medyan, önbellek; `fetch_grades`: bir eşyanın bütün + seviyeleri tek istekte; `wait=false` kuyruğu (`Pending`: tazelenen kayıt sonra yeniden sorulur) |
 | `ortak_drop.py` | Ortak loot: ortak kasılan slotlarda değerli dropun partideki kişilere pay edilmesi, kişi başı net ve en az aktarımla hesaplaşma (takip/durum.py snapshot'ta çağırır) |
 | `analiz.py` | Geçmişten slot karşılaştırması, drop şansı, gün / hafta özeti ve haftalık grafik (arayüzden bağımsız) |
 | `ko_fiyat_pr.py` | Fiyat değişikliklerini depoya PR olarak gönderme |
@@ -124,6 +127,7 @@ git push
 | `pazar.py` | Pazar fiyatları, ortak eşya listesi eşitleme |
 | `guncelleme.py` | Güncelleme denetle / indir / uygula |
 | `mini_tepsi.py` | Mini ekran, sistem tepsisi, uyarı sesi |
+| `web.py` | Web arayüzünün bağlantısı: sunucuyu açar / kapatır, sunucudan gelen komutları (`_wk_<ad>`) arayüz iş parçacığında çalıştırır (`web_komut` → kuyruk → `_web_pump`). Web'e yeni komut: buraya `_wk_<ad>(self, b)` ekle; pencere açan (modal) yol kullanma, reddi `ValueError` ile bildir |
 | `ortak.py` | Ortak renkler, bölge açıklamaları |
 
 **Yeni bir ayar eklerken:**
@@ -158,3 +162,52 @@ Sürümü tek bir kişi yayınlasın.
    - `KO_Takip.exe`'yi dosya alanına sürükle → **Publish release**
 
 Sürüm numarası: küçük düzeltme `4.3.1`, yeni özellik `4.4`, büyük değişiklik `5.0`.
+
+## 7. İki programın birleştirilmesi (4.8)
+
+Bu program ile Engin'in `ko_analiz` 4.17'si (github.com/enginozturk28/ko_analiz) tek projede birleşti. Taban bu depodur
+(satır takibi, parti / ortak loot, slot, tur, test altyapısı); Engin'in programından daha iyi olan mantık alan alan
+taşındı. Karar ölçümle verildi (30.11.2026): programın kaydettiği 595 olay görüntüsü, iki gerçek ekran kaydı (10 dk,
+1800 kare), 9 saatlik satır günlüğü (8377 satır, 1511 drop) ve canlı pazar servisi. Engin'in kodu kopyalanmadı: aynı
+yöntem bizim yapıya yeniden yazıldı ve ölçümle doğrulandı.
+
+| Alan | Bizim | Engin'in | Karar |
+|---|---|---|---|
+| Mesaj kutusu satır okuma | satır hafızası, kayma algılama | toplu OCR, coin rakamı doğrulaması | Bizim + toplu OCR ve rakam doğrulaması (1. aşama) |
+| Eşya adı eşleştirme | kelime benzerliği (%65): 160 eşyada 4 yanlış bağlama | kelime başına harf farkı: 0 yanlış, 28 kaçırma | Engin'in kuralı + `rn`/`m` ve sondaki çöp harf düzeltmesi (1. aşama) |
+| Drop sahibi adı | 1511 dropta 0 kayıp, 0 şüpheli | okunamayan ad kovası, tam partide en yakın üye | Bizim + iki incelik (`_unknown_member`, `NameBook.nearest`) |
+| Parti paneli: kişi sayısı | 462 görüntünün 250'si (%54) tabloyla aynı | 384'ü (%83; panel görünürken %96) | Engin'in yöntemi (`detectors.PartyHP`); 596 görüntüde onunkiyle birebir |
+| Parti paneli: adlar | slotların %34'ü tabloyla aynı / benzer | %93 (ama yalnız %42'si birebir) | Engin'in yöntemi; üyelik için yine tablo |
+| Parti üyelerinin adı | Party War Board (adlar temiz) | panel (oylamayla) | Tablo; sayı tablo kapalıyken panelden |
+| Ölüm | ölüm yazısı: 32/32 | ölüm yazısı 32/32 + can barı 0: 28/32 | Yazı + ikinci sinyal (can SAYISI 0) |
+| Kendi can | sayı okuma: kesin (564/595 okundu) | bar: 572/595 bulundu, %5'i yanlış yüzde | Bizim |
+| Envanter | aynı okuyucu | aynı okuyucu | Aynı; dolmadan önce haber eklendi |
+| Masraf (pot) | envanterdeki simge + adet | 'Using …' satırları | Bizim: kayıtlarda 'Using' satırları skill, pot görünmüyor |
+| Yakalama oturumu | her açılışta yeni WGC | tek ortak oturum (çökme düzeltmesi) | Bizim: 25 aç / kapa turunda çökme yok (windows-capture 2.0.1) |
+| Oyun dondu / çökme kaydı / pencere başlığı | yok | var | Engin'inki |
+| Pazar: istek | bekleyen bağlantı (150 sn'ye kadar), eşya başına 2-4 istek | `wait=false` kuyruk, eşya başına 1 `contains` | Engin'in kuyruğu; satış + alış için 2 istek |
+| Pazar: fiyat seçimi | en düşük satış (tuzak ilan atılır) / en yüksek alış / orta | en ucuz 5 satıcının ortancası | Bizim (kullanıcı seçer; alış teklifleri de var) |
+| + seviyesi, TL karşılığı, oturum hedefi | yok | var | Engin'inki (2. aşama) |
+| Telegram | 30+ komut, özetler, sel koruması | düğmeli menü, komut listesi, başlat / durdur / güncelle | Bizim + onun düğmeleri ve komutları |
+| Web arayüzü | yok | var (tek arayüz) | Onun görünümü, ikinci pencere olarak (3. aşama) |
+| Spot kıyası, envanter ön uyarısı | yok | var | Engin'inki |
+| Ortak loot, slot, tur, KS, yan hesaplar, devam kaydı | var | yok | Bizim |
+| Güncelleme | GitHub release + SHA256, yerinde güncelle | version.json + LFS, `yayinla.py` | Bizim (yayın tek kişide, elle) |
+
+**Alınmayanlar ve nedeni**
+- *'Using' satırından masraf sayımı:* iki gerçek kayıtta bu satırlar skill adları; pot yalnız 5 kez görünüyor. Envanter
+  sayımı doğru sonuç veriyor.
+- *Tek ortak WGC oturumu:* onun gördüğü çökme bizim kütüphane sürümünde tekrarlanmadı; bizimki oyun yeniden açılınca
+  yeniden bağlanabiliyor.
+- *'Mesaj kutusu izlenemiyor' uyarısı:* bizim okuyucu satır hafızasıyla vazgeçmiyor; kesik satır uyarısı zaten var.
+- *Motor / web sunucu mimarisi (`engine.py`, `webserver.py`):* bizde karşılıkları var (`tracker` + `arayuz/` + `web/`).
+- *Takip sırasında bölgeleri yeniden bulan izleyici (`autodetect.Follower`):* bizde takip başında denetim + mesaj
+  kutusu kenar düzeltmesi var; sürekli izleme ayrı bir iş olarak duruyor.
+- *Telefon araması (CallMeBot / ikinci Telegram hesabı):* üçüncü taraf servise kullanıcı adı ve uyarı metni gider,
+  kurulum ister; karar kullanıcıda.
+- *Panel adlarından üyelik:* adların sonuna çöp harf ekleniyor ('SamGGya'), bu da yan hesap kuralıyla (2+ harf uzun ad
+  başka karakterdir) çakışıyor.
+
+**Engin'in verisi:** `ko_takip.json` (`regions.self` → `self_hp`, `gb_manual` → `gb_tl`, `market_url` → `market_api`),
+`esyalar.json` (`track` → `noearn`; `lv`, `bg` aynı) ve `gecmis.json` (`mobs` → `kills`, `cost_coin` → `pot_cost`)
+yüklenirken çevrilir (`ayar.engin_ayari`, `ItemDB.load`, `itemdb._session_compat`).

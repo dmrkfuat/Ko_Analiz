@@ -32,6 +32,7 @@ class AnaEkranSekmesi(object):
         f = self._tab("Ana ekran")
         body = tk.Frame(f, bg=BG)
         body.pack(fill="both", expand=True, padx=16, pady=(10, 12))
+        self._build_resume_card(f, body)                                # 4.8: yarım kalan takip (yalnız varken)
         body.grid_columnconfigure(0, weight=2, uniform="home")
         body.grid_columnconfigure(1, weight=1, uniform="home")
         body.grid_rowconfigure(0, weight=1)
@@ -60,6 +61,26 @@ class AnaEkranSekmesi(object):
         self.events_live.pack(side="left", fill="both", expand=True)
         self.events_live.bind("<Double-Button-1>", self._open_event_shot)
         self.events = self.events_live         # 4.8: Olaylar sekmesi kalktı; tek olay listesi burası
+
+    def spot_bench(self, s):
+        """4.8 (birleştirme): bu oturumun saatlik kazancı, aynı spotun geçmiş ortalamasına göre:
+        {"avg": geçmiş ort. / saat, "n": oturum sayısı, "pct": fark yüzdesi | None (ilk 10 dk)} ya da None (spot adı
+        yok / o spotta 10 dk'dan uzun geçmiş oturum yok). Arayüz saniyede bir sorar: ortalama, geçmiş değişince
+        yeniden hesaplanır."""
+        spot = (self.cfg.get("spot") or "").strip()
+        hist = self.__dict__.get("history")            # (pencere kurulmadan çağrılırsa geçmiş yoktur)
+        if not spot or not s or hist is None:
+            return None
+        key = (spot.casefold(), len(hist.sessions))
+        if (self.__dict__.get("_bench_c") or (None, None))[0] != key:
+            self._bench_c = (key, hist.spot_avg(spot))
+        avg, n = self._bench_c[1]
+        if not n or avg <= 0:
+            return None
+        sec = s.get("active_sec") or 0
+        if sec < 600:
+            return {"avg": int(avg), "n": n, "pct": None}
+        return {"avg": int(avg), "n": n, "pct": int(round((s["value_me"] * 3600.0 / sec / avg - 1) * 100))}
 
     def _render_valuable(self, s, force=False):
         if not hasattr(self, "lbl_valuable") or (not force and time.time() - self._valuable_t < 2.0):
@@ -153,6 +174,8 @@ class AnaEkranSekmesi(object):
             self._pill("● ÇALIŞIYOR", GREEN, "#10281d")
         if st.get("game"):
             self.chip_dc.set("OYUN KAPALI", BAD)
+        elif st.get("frozen"):                                   # 4.8 (birleştirme)
+            self.chip_dc.set("OYUN DONDU", BAD)
         else:
             self.chip_dc.set("KOPTU" if st["dc"] else "Bağlı", BAD if st["dc"] else GOOD)
         self.chip_dead.set(("ÖLDÜ" if st["dead"] else "Hayatta") if s["main"] == "Karakter" else
@@ -178,7 +201,9 @@ class AnaEkranSekmesi(object):
             self.chip_party.set("okunuyor…", FG, sub=who)
         else:
             ref = "/%d" % s["ref"] if s["ref"] else ""
-            self.chip_party.set("%d%s üye" % (s["party_now"], ref), WARN if st["party_low"] or tk_ else GOOD, sub=who)
+            src = " (panelden)" if s.get("party_src") == "panel" else ""        # 4.8: tablo kapalı, panelden sayılıyor
+            self.chip_party.set("%d%s üye%s" % (s["party_now"], ref, src), WARN if st["party_low"] or tk_ else GOOD,
+                                sub=who)
         net = s.get("gold_net")
         self.chip_coin.set(core.fmt_coin(s["coins"]) + (" · %s%s" % ("+" if net >= 0 else "−", core.fmt_coin(abs(net)))
                                                         if net is not None else ""), GOLD,
@@ -186,7 +211,13 @@ class AnaEkranSekmesi(object):
                            else ("başlangıç: envanteri aç" if self.worker else ""))
         act = max(1, s.get("active_sec", 0))
         rate = s["value_me"] * 3600.0 / act if act >= 120 else 0
-        self.chip_rate.set("~%s / sa" % core.fmt_coin(rate) if rate else "—", GREEN if rate else MUTED)
+        # 4.8 (birleştirme): saatlik hızın TL karşılığı ve oturum hedefi (girildiyse) kartın alt satırında
+        bn = self.spot_bench(s) if rate else None                  # 4.8 (birleştirme): spot ortalamasına göre
+        rsub = " · ".join(x for x in (core.tl_text(s.get("tl_rate"), rate, "≈ ") + " / sa" if rate and s.get("tl_rate") else "",
+                                      core.goal_text(s),
+                                      "spot ort. %+d%%" % bn["pct"] if bn and bn["pct"] is not None else "") if x)
+        self.chip_rate.set("~%s / sa" % core.fmt_coin(rate) if rate else "—", GREEN if rate else MUTED,
+                           sub=rsub if (rsub or self.chip_rate.sub is not None) else None)
         inv = s.get("inv") or {}
         if not self.cfg.get("inv_enabled"):
             self.chip_inv.set("izlenmiyor", MUTED)
@@ -219,6 +250,49 @@ class AnaEkranSekmesi(object):
                                                          "duraklatıldı" if s.get("paused") else (", ".join(s["active"]) or "sorun yok")))
 
     # ------------------------------------------------- 4.8: ortak loot kartı (soru / aç-kapat)
+    # ---- 4.8: yarım kalan takip kartı (program takip sürerken kapanmışsa açılışta; bkz. oturum._resume_boot)
+    def _build_resume_card(self, parent, before):
+        f = tk.Frame(parent, bg=PANEL)
+        self.rs_frame, self._rs_before, self._rs_on = f, before, False
+        tk.Frame(f, bg=AMBER, width=3).pack(side="left", fill="y")
+        inner = tk.Frame(f, bg=PANEL)
+        inner.pack(side="left", fill="both", expand=True, padx=(9, 7), pady=6)
+        top = tk.Frame(inner, bg=PANEL)
+        top.pack(fill="x")
+        tk.Label(top, text=ui.upper("Yarım kalan takip"), bg=PANEL, fg=ui.mix(AMBER, MUTED, 0.35),
+                 font=ui.font(8, "bold")).pack(side="left")
+        bar = tk.Frame(top, bg=PANEL)
+        bar.pack(side="right")
+        self.btn_rs_go = ui.Btn(bar, "▶ Kaldığı yerden devam", self._resume_continue, kind="green")
+        self.btn_rs_go.pack(side="left")
+        self.btn_rs_end = ui.Btn(bar, "Raporla ve bitir", self._resume_finish)
+        self.btn_rs_end.pack(side="left", padx=(6, 0))
+        self.lbl_rs = tk.Label(inner, text="", bg=PANEL, fg=AMBER, font=ui.font(11, "bold"), anchor="w", justify="left")
+        self.lbl_rs.pack(fill="x")
+        self.lbl_rs_sub = tk.Label(inner, text="", bg=PANEL, fg=MUTED, font=ui.font(9), anchor="w", justify="left")
+        self.lbl_rs_sub.pack(fill="x")
+        inner.bind("<Configure>", lambda e: self.lbl_rs_sub.config(wraplength=max(160, e.width - 4)))
+
+    def _resume_card_show(self, d):
+        """d: devam kaydı (kart görünür) ya da None (kart gizlenir)."""
+        f = getattr(self, "rs_frame", None)
+        if f is None:
+            return
+        if not d:
+            self._rs_data = None                         # 4.8: web arayüzündeki kart da kalkar
+            if self._rs_on:
+                f.pack_forget()
+                self._rs_on = False
+            return
+        head, why = self._resume_brief(d)
+        self._rs_data = {"baslik": head, "neden": why}
+        self.lbl_rs.config(text=head)
+        self.lbl_rs_sub.config(text="%s. Devam edersen kapalı kalınan süre duraklama sayılır; 'Raporla ve bitir' son "
+                                    "kayda kadar olanı rapora ve geçmişe yazar." % why)
+        if not self._rs_on:
+            f.pack(fill="x", padx=16, pady=(10, 0), before=self._rs_before)
+            self._rs_on = True
+
     def _build_loot(self, grid, row):
         """Kartların altında, iki sütun boyunca: partideyken 'ortak loot mu?' sorusu, açıkken kişiler ve payın."""
         lc = tk.Frame(grid, bg=PANEL)
@@ -561,7 +635,8 @@ class AnaEkranSekmesi(object):
         self.chip_value.set(core.fmt_int(val), GOLD if val else MUTED,
                             sub="coin %s · eşya %s%s" % (core.fmt_coin(coin_val), core.fmt_coin(items_val),
                                                          " · pot −%s" % core.fmt_coin(pot) if pot else "")
-                            + (" · %s" % ("bu tur" if s.get("_tur") else "oturum")))
+                            + (" · %s" % ("bu tur" if s.get("_tur") else "oturum"))
+                            + (" · " + core.tl_text(s.get("tl_rate"), val) if s.get("tl_rate") and val else ""))
         act = max(1, s.get("active_sec", 0))
         net = s.get("gold_net")
         if act >= 120:

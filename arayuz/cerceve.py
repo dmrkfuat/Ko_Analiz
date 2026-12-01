@@ -3,6 +3,8 @@
 (_poll / _drain), saniyelik ve dakikalık zamanlayıcılar, spot seçimi ve kapanış."""
 import datetime, queue, time, traceback
 
+import bekci
+
 import tkinter as tk
 from tkinter import messagebox, ttk
 
@@ -24,8 +26,9 @@ class Cerceve(object):
 
     POLL_MS = 400
 
-    def __init__(self, start_hidden=False, resume=False, updated=False):
+    def __init__(self, start_hidden=False, resume=False, updated=False, web=False):
         super().__init__()
+        self._web_init()                 # 4.8: web arayüzü (sunucu düğmeye basılınca açılır)
         ui.init_fonts(self)
         self.title("KO Takip v%s" % core.VERSION)
         self.geometry("1320x880")
@@ -56,11 +59,13 @@ class Cerceve(object):
         self._tg_err = ""
         self.tg = tgmod.Telegram(self.cfg, status_fn=self._tg_status, shot_fn=self._tg_shot,
                                  log_fn=lambda t: self.q.put(("ui", lambda: self._tg_error(t), None)),
-                                 cmd_fn=self._tg_command)
+                                 cmd_fn=self._tg_command,
+                                 state_fn=lambda: (bool(self.worker), bool(self.worker and self.worker.tracker.paused)))
         self._sum_base = None          # 4.2: Telegram özeti için son özetteki değerler
         self._min_t = time.time() - 50     # 4.6: dakikalık işler (açılıştan ~10 sn sonra ilk kez)
         self._dry_cache, self._dry_note = None, None
         self.market = ko_piyasa.Market(MARKET_PATH)          # 4.6.4
+        self._learn_base_grades()                            # 4.8: düşen + seviyesi, pazarın son kaydından
         self._market_force = True                            # 4.7.3: açılışta güncel pazar verisi (6 sa beklemeden)
         self._market_apply_until = 0                         # bu ana kadar gelen veri süren takibe de uygulanır
         self.lbl_market = None
@@ -68,6 +73,8 @@ class Cerceve(object):
         self._game_win = (None, 0.0)     # 4.8: takip yokken bulunan oyun penceresi (hwnd, aranma zamanı)
         self._remind = {}              # 4.2: süren kritik uyarı -> (ilk, son hatırlatma, kaçıncı)
         self._held_party = []          # 4.8: bekletilen parti değişimi bildirimleri [(zaman, metin)]
+        self._resume_t, self._resume_fail, self._resume_force = time.time(), False, False     # 4.8: devam kaydı
+        self._ui_beat = time.time()    # 4.8: arayüz döngüsünün son turu (kilitlenme bekçisi)
         self._build()
         self.attributes("-topmost", bool(self.cfg.get("topmost")))
         self._setup_tray()
@@ -92,6 +99,12 @@ class Cerceve(object):
                 core.VERSION, " — takip birazdan kaldığı yerden devam ediyor" if resume else ""))
         if resume:
             self.after(5000, self._resume_after_update)
+        else:
+            self.after(1200, self._resume_boot)      # 4.8: yarım kalan takip (çökme / zorla kapanma) var mı
+        self._bekci = bekci.Bekci(self._beats, self._stalled, self._unstalled)
+        self._bekci.start()
+        if web or self.cfg.get("web_auto"):
+            self.after(1500, self.web_ac)                # 4.8: açılışta web arayüzü ('--web' ya da ayar)
         if start_hidden:
             self.after(500, self.hide_to_tray if self.tray else self.iconify)
 
@@ -198,6 +211,10 @@ class Cerceve(object):
         self.cmb_spot.bind("<Return>", lambda e: self.focus_set())
         self.cmb_spot.bind("<<ComboboxSelected>>", lambda e: (self._spot_commit(), self.focus_set()))
         self._spot_placeholder(True)
+        # 4.8 (birleştirme): web arayüzü (ikinci pencere). Başlıkta en son yerleştirilir: pencere daralıp güncelleme
+        # bildirimi de görünürken yer kalmazsa önce bu düğme kırpılır, Spot kutusu ve Mini ekran yerinde kalır.
+        self.btn_web = ui.Btn(head, "◳  Web", self.web_ac)
+        self.btn_web.pack(side="right", padx=(8, 0))
 
         # --- kontrol çubuğu
         ctl = tk.Frame(self, bg=BG)
@@ -318,6 +335,9 @@ class Cerceve(object):
         self.banner.config(text=text, fg=fg, bg=bg)
 
     def add_event(self, text, kind="info"):
+        log = getattr(self, "_ev_log", None)
+        if log is not None:
+            log.append((time.time(), text, kind))        # 4.8: web arayüzünün 'Olaylar' sayfası aynı akışı okur
         line = "%s  %s" % (datetime.datetime.now().strftime("%H:%M:%S"), text)
         for lb in (getattr(self, "events_live", None),):
             if lb is None:
@@ -400,8 +420,12 @@ class Cerceve(object):
                 self.add_event("HATA: " + text, "warn")
             elif kind == "fatal":
                 self.add_event(text, "alarm")
+                w = self.worker
+                if w:
+                    # 4.8: takip kaybolmasın: son hâli kaydedilir, 'Başlat' kaldığı yerden sürdürür
+                    self._save_resume(w.tracker, reason="hata", paused=bool(w.tracker.paused))
                 self._finish_worker()
-                self.set_banner(text + " — 'Başlat' ile yeniden dene.", "white", "#b8433b")
+                self.set_banner(text + " — 'Başlat' ile yeniden dene (takip kaldığı yerden sürer).", "white", "#b8433b")
             elif kind == "test":
                 self._show_test(text)
             elif level == "notice":                      # 4.6: alarm çalmaz ama Telegram'a gider (parti değişimi)
@@ -453,8 +477,43 @@ class Cerceve(object):
     def _set(self, lbl, text, color):
         lbl.config(text=text, fg=color)
 
-    def _tick1s(self):
+    # ------------------------------------------------- 4.8: kilitlenme bekçisi (bkz. bekci.py)
+    def _beats(self):
+        """Bekçinin izlediği döngüler: arayüz (her saniye) ve takip (her kare; takip yokken izlenmez)."""
+        w = self.worker
+        return {"arayüz": self._ui_beat, "takip": w.last_tick if (w is not None and w.is_alive()) else None}
+
+    def _stalled(self, name, late, dump):
+        """Bekçi iş parçacığından çağrılır: döküm hata kaydına yazılır, Telegram'a ve olay akışına haber verilir."""
+        log_error("KİLİTLENME: %s döngüsü %d sn'dir ilerlemiyor — iş parçacıkları:" % (name, late), dump)
+        if name == "takip":
+            text = ("Takip döngüsü %d sn'dir ilerlemiyor: coin / drop okunmuyor olabilir. Kendiliğinden düzelmezse "
+                    "programı kapatıp aç, takip kaldığı yerden sürer. Ayrıntı: hata_kaydi.txt" % late)
+        else:
+            text = ("Program penceresi %d sn'dir yanıt vermiyor. Düzelmezse programı kapatıp aç, takip kaldığı yerden "
+                    "sürer. Ayrıntı: hata_kaydi.txt" % late)
+        self.tg.notify("⚠️ " + text, "info", kind="kilit")
+        self.q.put(("ui", lambda: self.add_event("⚠ " + text, "warn"), None))
+
+    def _unstalled(self, name, took):
+        self.q.put(("ui", lambda: self.add_event("%s döngüsü yeniden ilerliyor (%d sn takılı kaldı)" % (
+            "Takip" if name == "takip" else "Arayüz", took), "info"), None))
+
+    def destroy(self):
+        b = getattr(self, "_bekci", None)
+        if b is not None:
+            b.stop()
         try:
+            self.web_durdur()                            # 4.8: web sunucusu kapanır
+        except Exception:
+            pass
+        super().destroy()
+
+    def _tick1s(self):
+        self._ui_beat = time.time()
+        try:
+            if self.worker:
+                self._resume_tick()                          # 4.8: dakikalık devam kaydı (çökmeye karşı)
             if self.worker and self.started_at:
                 self.lbl_clock.config(text=core._hms(self.worker.tracker.active_seconds()))
                 mins = max(1, int(self.cfg.get("autosave_min", 5)))

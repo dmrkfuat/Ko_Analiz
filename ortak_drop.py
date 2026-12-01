@@ -22,6 +22,7 @@ import difflib
 import re
 
 SEN = "sen"
+OKUNAMAYAN = "Okunamayan ad"        # isimler.UNREAD_NAME: sahibinin adı okunamayan drop (kişi değildir, pay edilmez)
 
 
 def _key(name):
@@ -237,13 +238,14 @@ def pay_et(drops, kural, price_fn, is_valuable, timeline=None, slot_segs=None, s
             continue
         slot = slot_at(slot_segs, t, spot)
         chars = present_at(timeline, t)
-        holder = kural.person_of(who, chars)
+        holder = None if who == OKUNAMAYAN else kural.person_of(who, chars)
         rec = {"t": t, "slot": slot, "kim": who, "kisi": holder, "esya": label, "deger": v}
         if not aktif(t, slot):
             degil.append(dict(rec, neden="ortak loot kapalı"))
             continue
         if holder is None:
-            degil.append(dict(rec, neden="alan kişi listede yok"))
+            degil.append(dict(rec, neden="alan kişinin adı okunamadı (Drop'lar'da kişiye bağlanınca pay edilir)"
+                              if who == OKUNAMAYAN else "alan kişi listede yok"))
             continue
         if chars is None:
             persons = list(order)                                # çizelge yok: ayardaki kişiler

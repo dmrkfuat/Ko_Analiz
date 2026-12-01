@@ -118,10 +118,12 @@ class GecmisSekmesi(object):
         pick = [rows[i] for i in sel if i in rows] or list(rows.values())
         t = analiz.rows_total(pick)
         if t["n"]:
-            self.lbl_hist_sum.config(text="%s %d oturum · %s · %s mob · kazanç %s%s · net %s (saatte %s)" % (
+            rate = core.tl_rate(self.cfg)                         # 4.8: bugünkü GB fiyatıyla TL karşılığı
+            self.lbl_hist_sum.config(text="%s %d oturum · %s · %s mob · kazanç %s%s · net %s (saatte %s)%s" % (
                 "Seçili" if sel else "Listelenen", t["n"], core._hms(t["dur"]), core.fmt_int(t["kills"]),
                 core.fmt_coin(t["value"]), " · pot −%s" % core.fmt_coin(t["pot"]) if t["pot"] else "",
-                analiz.signed(t["net"]), analiz.signed(t["net_h"])), fg=GREEN if t["net"] >= 0 else ui.RED)
+                analiz.signed(t["net"]), analiz.signed(t["net_h"]),
+                " · " + core.tl_text(rate, t["net"]) if rate else ""), fg=GREEN if t["net"] >= 0 else ui.RED)
         else:
             self.lbl_hist_sum.config(text="")
         foc = self.hist_tree.focus()
