@@ -15,7 +15,7 @@ import core
 import detectors
 import ortak_drop
 import uyum
-from itemdb import ItemDB
+from itemdb import ItemDB, seed_from_bundle
 from takip import (ortak as _ortak, satirlar as _satirlar, parti as _parti, slot as _slot, tur as _tur, pot as _pot,
                    devam as _devam, durum as _durum)
 from takip.ortak import MAIN, trend_eta
@@ -37,6 +37,9 @@ SHOT_SLUG = {"oyun": "oyun", "dead": "olum", "dc": "baglanti", "parti": "parti",
 
 
 def default_itemdb(path=None):
+    if path and core.FROZEN:
+        # 4.8: exe'nin içindeki ortak liste: ilk açılışta yerel esyalar.json yoksa oradan başlanır (tabanıyla birlikte)
+        seed_from_bundle(path, core.RES_DIR, os.path.join(os.path.dirname(os.path.abspath(path)), "esyalar_sunucu.json"))
     return ItemDB.load(path, core.ITEM_VOCAB + core.load_items_txt())
 
 

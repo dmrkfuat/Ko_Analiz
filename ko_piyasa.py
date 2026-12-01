@@ -20,6 +20,7 @@ import json
 import os
 import re
 import statistics
+import sys
 import threading
 import time
 import urllib.error
@@ -37,6 +38,7 @@ MAX_WAIT = 600              # 4.8: sırada bekleyen eşyalar için bir turda en 
 PAGE = 1000                 # bir yanıttaki en çok ilan (servisin üst sınırı)
 MAX_PAGES = 5               # bir eşyanın bütün seviyeleri bu kadar sayfayı aşarsa kalanı okunmaz
 ENV_NAME = "PAZAR_API_KEY"   # 4.8: anahtar programın klasöründeki .env dosyasında (git'e gönderilmez)
+BUNDLE = getattr(sys, "_MEIPASS", None)   # 4.8: exe'nin içine gömülü dosyaların açıldığı klasör (exe değilse None)
 
 
 def read_env(path):
@@ -60,10 +62,13 @@ def read_env(path):
 
 def api_key(cfg, folder=None):
     """Kullanılacak anahtar: Ayarlar'daki (yazıldıysa), yoksa PAZAR_API_KEY ortam değişkeni, yoksa programın
-    klasöründeki .env dosyasındaki PAZAR_API_KEY."""
+    klasöründeki .env dosyasındaki PAZAR_API_KEY, o da yoksa exe'nin içine gömülü .env (programla gelen anahtar:
+    derlemede yerel .env'den alınır, depoda durmaz). Klasördeki .env gömülü olanın önüne geçer."""
     k = (cfg.get("market_api_key") or "").strip() or os.environ.get(ENV_NAME, "").strip()
     if not k and folder:
         k = read_env(os.path.join(folder, ".env")).get(ENV_NAME, "").strip()
+    if not k and BUNDLE:
+        k = read_env(os.path.join(BUNDLE, ".env")).get(ENV_NAME, "").strip()
     return k
 
 

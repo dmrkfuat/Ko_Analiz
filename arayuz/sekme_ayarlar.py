@@ -167,7 +167,7 @@ class AyarlarSekmesi(object):
             e = self._entry(p, strv("market_api_key"), 26)
             e.configure(show="•")
             return e
-        row(s, "API anahtarı", api_key, "boş = programın klasöründeki .env dosyasındaki PAZAR_API_KEY · başka bir "
+        row(s, "API anahtarı", api_key, "boş = programla gelen anahtar (klasörde .env varsa oradaki) · başka bir "
                                         "anahtar yazarsan o kullanılır (yalnız bu bilgisayarda ko_takip.json'da durur)")
         row(s, "Pazar eşyaları", lambda p: self._entry(p, strv("market_items"), 26),
             "Potlar'daki ad=pazardaki ad/paket adedi, ör. Genie=Spirit of Genie/10, Genie Hammer=Genie Hammer/30 · "

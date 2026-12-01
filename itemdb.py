@@ -110,7 +110,7 @@ class ItemDB(object):
         try:
             with open(path, encoding="utf-8") as f:
                 data = json.load(f)
-        except (OSError, ValueError):
+        except (OSError, ValueError, TypeError):     # TypeError: yol verilmedi (path=None): yerleşik adlarla başlanır
             pass
         if isinstance(data, dict) and isinstance(data.get("items"), list):
             for it in data["items"]:
@@ -359,6 +359,30 @@ def merge_remote(db, remote, base=None):
             if new != loc:
                 updated.append(name)
     return added, updated
+
+
+def seed_from_bundle(path, bundle_dir, base_path=None):
+    """4.8: exe'ye gömülü ortak eşya listesiyle ilk kurulum. Yerel esyalar.json yoksa ve bundle_dir'de bir tane varsa
+    oraya yazılır; aynı liste eşitleme tabanı (esyalar_sunucu.json) olarak da yazılır ki ilk eşitleme üç yollu olsun
+    (derlemeden sonra depoda değişen fiyat / işaretler de gelir). Eskiden yalnız exe ile açan 11 yerleşik adla
+    başlıyor, ilk eşitleme de onların değerli / değersiz işaretini almıyordu (ör. Kekuri Ring değerli gelmiyordu).
+    Var olan dosyalara dokunulmaz; gömülü liste bozuksa eski yol (yerleşik adlar) işler. True = liste yazıldı."""
+    if not path or not bundle_dir or os.path.exists(path):
+        return False
+    src = os.path.join(bundle_dir, "esyalar.json")
+    try:
+        if os.path.abspath(src) == os.path.abspath(path) or not os.path.isfile(src):
+            return False
+        with open(src, encoding="utf-8-sig") as f:
+            data = json.load(f)
+        if not parse_items_json(data):
+            return False
+        _atomic_write(path, data)
+        if base_path and not os.path.exists(base_path):
+            _atomic_write(base_path, data)
+        return True
+    except (OSError, ValueError):
+        return False
 
 
 def _session_compat(s):

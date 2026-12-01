@@ -47,8 +47,18 @@ copy /y "%TESS%\tessdata\eng.traineddata" build_tess\tessdata\ >nul
 if exist "%TESS%\tessdata\osd.traineddata" copy /y "%TESS%\tessdata\osd.traineddata" build_tess\tessdata\ >nul
 if exist "%TESS%\tessdata\configs" xcopy /e /i /q /y "%TESS%\tessdata\configs" build_tess\tessdata\configs >nul
 
+rem Pazar servisi anahtari: klasorde .env varsa YALNIZ PAZAR_API_KEY satiri exe'nin icine konur (depoya girmez).
+rem Ortak esya listesi (esyalar.json) de exe'nin icine konur: yalniz exe ile acan kisi tam listeyle baslar.
+set "ENVDATA="
+if exist build_env rmdir /s /q build_env
+if exist ".env" (
+  mkdir build_env
+  findstr /b /c:"PAZAR_API_KEY=" ".env" > "build_env/.env"
+  set ENVDATA=--add-data "build_env/.env;."
+)
+
 echo [3/3] KO_Takip.exe olusturuluyor (birkac dakika surebilir)...
-%PY% -m PyInstaller --noconfirm --clean --onefile --windowed --name KO_Takip --icon ikon.ico --add-data "build_tess;tesseract" --add-data "potlar;potlar" --add-data "webui;webui" --hidden-import pystray._win32 --hidden-import windows_capture ko_takip.py
+%PY% -m PyInstaller --noconfirm --clean --onefile --windowed --name KO_Takip --icon ikon.ico --add-data "build_tess;tesseract" --add-data "potlar;potlar" --add-data "webui;webui" --add-data "esyalar.json;." %ENVDATA% --hidden-import pystray._win32 --hidden-import windows_capture ko_takip.py
 if errorlevel 1 (
   echo Olusturma basarisiz oldu. Yukaridaki hatayi GitHub'da Issues bolumunden bildir.
   pause
@@ -58,6 +68,7 @@ if errorlevel 1 (
 copy /y dist\KO_Takip.exe KO_Takip.exe >nul
 rmdir /s /q build >nul 2>nul
 rmdir /s /q build_tess >nul 2>nul
+rmdir /s /q build_env >nul 2>nul
 rmdir /s /q dist >nul 2>nul
 del /q KO_Takip.spec >nul 2>nul
 echo.
